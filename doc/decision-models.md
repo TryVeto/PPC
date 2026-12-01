@@ -28,13 +28,19 @@ const result = await service.decide(context, {
 });
 ```
 
-The setup test is the only product caller in this release. Future callers must supply the existing budget enforcement hooks, handle unavailable/failure outcomes, and select their own thresholds. Boolean answers are probabilities, choice answers select a category, and scores use the ordered criteria's zero-based positions. Available distributions and provider confidence are preserved in returned answers. `succeeded` and `failed` results include an invocation ID and usage with reported, estimated, or unknown cost. Refusals and invalid responses never become invented answers.
+Product callers handle unavailable and failed decisions and select their own thresholds. Boolean answers are probabilities, choice answers select a category, and scores use the ordered criteria's zero-based positions. Available distributions and provider confidence are preserved in returned answers. `succeeded` and `failed` results include an invocation ID and usage with reported, estimated, or unknown cost. Refusals and invalid responses never become invented answers.
 
 `availability` reads local configuration and permissions only. It does not decrypt credentials, contact a provider, or promise reachability/budget admission. `availabilityForRequest()` returns a memoizing function; keep that function and its context object within one request. Dispatch never trusts this cached authorization.
 
 Human calls use the authenticated user and retain the connection's audience checks. Agent calls reread the active persisted run and its current responsible user, check that user's current membership/resource access, and require an applicable agent/company connection installation. Task and project references must belong to that run/company. Attribution snapshots the effective identity at dispatch. Explicit internal system contexts additionally require a feature registered with `{ background: true }` and company sponsorship. A denied user/agent call cannot fall back to system context.
 
 Credentials are resolved through the existing secret service immediately before admission, with the actual user/agent/system audit attribution. Authorization, connection/configuration revisions, current run identity, and budgets are rechecked before dispatch. Requests allow 1–20 named questions, text/JSON state, and at most 32 KB serialized request data. Execution is limited to 30 seconds and SDK paid retries are disabled.
+
+## Auto model selection for job types
+
+In **Settings → Agent defaults**, connection managers can define ordered job types with matching criteria, a shared connection, a current model, and optional reasoning effort. Auto model selection is off by default. When enabled, the background feature `model_router.job_type` asks one choice question for a task’s first run on an agent. It offers up to 19 job types plus a “none” choice and uses the company decision model’s background permission and accounting.
+
+A match selects the job type’s connection and model for the run. Paperclip Runner can switch between Codex and Claude profiles. A task model override takes precedence, and an existing session keeps its model. Decisions are retained per task and agent and shown in the run log. When Auto cannot match or apply a job type, the agent’s normal routing still applies.
 
 ## Accounting and privacy
 

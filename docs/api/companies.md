@@ -114,3 +114,14 @@ Returns whether agent trace export is set up for the company. Every member of th
 | `budgetMonthlyCents` | number | Monthly budget limit |
 | `createdAt` | string | ISO timestamp |
 | `updatedAt` | string | ISO timestamp |
+
+## Job type model settings
+
+```
+GET /api/companies/{companyId}/job-type-models
+PUT /api/companies/{companyId}/job-type-models
+```
+
+Board users can read the Auto model selection switch, ordered job types, and background decision-model availability. Connection managers also receive shared connection choices and can replace the settings with `PUT`.
+
+The request accepts `enabled` and an ordered `jobTypes` array. Each entry has a `name`, `useWhen`, `connectionId`, `grantId`, `model`, and optional `effort`. The shared connection must support the chosen current model. The array supports up to 19 entries because the decision question reserves a choice for tasks that match none.

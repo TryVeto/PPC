@@ -3,13 +3,17 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import express from "express";
+import request from "supertest";
 import { agents, companies, companyMemberships, createDb } from "@paperclipai/db";
 import { startEmbeddedPostgresTestDatabase } from "@paperclipai/db/test-embedded-postgres";
 import {
   agentRuntimeSettingsPatchSchema, aiConnectionPoolMemberSchema, applyDefaultModelToNewAgent, isOutdatedAgentModel,
   pickerAgentModels, updateCompanyDefaultModelSchema,
 } from "@paperclipai/shared";
+import { defaultModelRoutes } from "../routes/default-models.js";
+import { errorHandler } from "../middleware/index.js";
 import { aiConnectionService } from "../services/ai-connections.js";
 import { assertAgentModelAllowed, companyDefaultModelService } from "../services/company-default-models.js";
 import { codexCandidate } from "../services/model-router.js";
@@ -142,5 +146,46 @@ describe("company default models", () => {
       .rejects.toThrow(/does not run on/);
     expect(applyDefaultModelToNewAgent({ adapterType: "paperclip_runner", adapterConfig: {}, runtimeConfig: { aiConnection: { provider: "anthropic" } } },
       { category: "everyday", model: "gpt-6.2-sol", binding: null })).toBeNull();
+  });
+});
+
+describe("job type model settings API", () => {
+  it("validates, saves and reads the ordered settings with the default-model permission rules", async () => {
+    const f = await fixture();
+    const app = express();
+    app.use(express.json());
+    let membershipRole: "owner" | "viewer" = "owner";
+    app.use((req, _res, next) => {
+      req.actor = {
+        type: "board", userId: "alice", source: "session", companyIds: [f.companyId],
+        memberships: [{ companyId: f.companyId, status: "active", membershipRole }],
+      };
+      next();
+    });
+    app.use("/api", defaultModelRoutes(db));
+    app.use(errorHandler);
+    const url = `/api/companies/${f.companyId}/job-type-models`;
+    const job = {
+      name: "Designing frontends", useWhen: "Building pages",
+      connectionId: f.anthropic.connectionId, grantId: f.anthropic.grantId,
+      model: "claude-sonnet-5-5", effort: "low",
+    };
+    const valid = { enabled: true, jobTypes: [job, { ...job, name: "Writing docs" }] };
+    expect((await request(app).get(url)).body).toMatchObject({
+      enabled: false, jobTypes: [], canManage: true, availability: { available: false },
+    });
+    expect((await request(app).put(url).send({ ...valid, jobTypes: [{ ...job, effort: "ultra" }] })).status).toBe(400);
+    expect((await request(app).put(url).send({ ...valid, jobTypes: [{ ...job, model: "gpt-6.2-sol" }] })).status).toBe(422);
+    expect((await request(app).put(url).send({ ...valid, jobTypes: [{ ...job, grantId: randomUUID() }] })).status).toBe(403);
+    expect((await request(app).put(url).send(valid)).body).toEqual(valid);
+    expect((await request(app).get(url)).body).toMatchObject(valid);
+    expect((await request(app).get(`/api/companies/${randomUUID()}/job-type-models`)).status).toBe(403);
+
+    membershipRole = "viewer";
+    await db.update(companyMemberships).set({ membershipRole }).where(and(
+      eq(companyMemberships.companyId, f.companyId), eq(companyMemberships.principalId, "alice"),
+    ));
+    expect((await request(app).get(url)).body).toMatchObject({ ...valid, canManage: false, connections: [] });
+    expect((await request(app).put(url).send({ enabled: false, jobTypes: [] })).status).toBe(403);
   });
 });
