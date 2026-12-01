@@ -214,14 +214,6 @@ export function attentionCountsByProject(items: readonly AttentionItem[] | null 
 
 /* ── Project page ── */
 
-export function issueStatusTone(status: string): BetTone {
-  if (status === "in_progress") return "live";
-  if (status === "in_review") return "held";
-  if (status === "blocked") return "failed";
-  if (status === "done") return "done";
-  return "idle";
-}
-
 /** "in_review" to "In review". */
 export function issueStatusLabel(status: string): string {
   const words = status.replace(/_/g, " ");
@@ -240,22 +232,32 @@ export function issueProgress(issues: readonly Pick<Issue, "status">[]): { done:
   return { done, total };
 }
 
-const ISSUE_RAIL_ORDER: Record<string, number> = {
-  blocked: 0,
-  in_review: 1,
-  in_progress: 2,
-  todo: 3,
-  backlog: 4,
-  done: 5,
-  cancelled: 6,
-};
+export const PROJECT_TASK_STATUS_ORDER = ["in_review", "in_progress", "blocked", "todo", "backlog", "done"] as const;
 
-/** Open work first (blocked and in review before running), then the newest finished work. */
-export function railIssues<T extends Pick<Issue, "status" | "updatedAt">>(issues: readonly T[]): T[] {
-  return [...issues].sort((left, right) => {
-    const diff = (ISSUE_RAIL_ORDER[left.status] ?? 9) - (ISSUE_RAIL_ORDER[right.status] ?? 9);
-    return diff !== 0 ? diff : time(right.updatedAt) - time(left.updatedAt);
-  });
+export function projectTaskProgress(
+  issues: readonly Pick<Issue, "status" | "assigneeAgentId" | "assigneeUserId">[],
+  mode: "agent" | "status",
+) {
+  const groups = new Map<string, { key: string; done: number; total: number }>();
+  for (const issue of issues) {
+    if (issue.status === "cancelled") continue;
+    const key = mode === "status" ? issue.status : issue.assigneeAgentId ?? (issue.assigneeUserId ? "people" : "unassigned");
+    const group = groups.get(key) ?? { key, done: 0, total: 0 };
+    group.total += 1;
+    if (issue.status === "done") group.done += 1;
+    groups.set(key, group);
+  }
+  return mode === "status"
+    ? PROJECT_TASK_STATUS_ORDER.flatMap((status) => groups.get(status) ?? [])
+    : [...groups.values()].sort((left, right) => right.total - left.total || left.key.localeCompare(right.key));
+}
+
+export function splitProjectDescription(description: string | null) {
+  const value = description ?? "";
+  const lineBreak = /\r?\n/.exec(value);
+  return lineBreak
+    ? { summary: value.slice(0, lineBreak.index), rest: value.slice(lineBreak.index) }
+    : { summary: value, rest: "" };
 }
 
 export interface BetActivityEntry {

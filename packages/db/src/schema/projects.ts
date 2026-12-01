@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { pgTable, uuid, text, timestamp, date, index, jsonb, check, uniqueIndex } from "drizzle-orm/pg-core";
-import type { AgentEnvConfig } from "@paperclipai/shared";
+import type { AgentEnvConfig, ProjectHealth } from "@paperclipai/shared";
 import { companies } from "./companies.js";
 import { goals } from "./goals.js";
 import { agents } from "./agents.js";
@@ -19,6 +19,7 @@ export const projects = pgTable(
     privacyOwnerUserId: text("privacy_owner_user_id"),
     personalOwnerUserId: text("personal_owner_user_id"),
     status: text("status").notNull().default("backlog"),
+    health: text("health").$type<ProjectHealth>(),
     leadAgentId: uuid("lead_agent_id").references(() => agents.id),
     legacyEnvironmentId: uuid("environment_id").references(() => environments.id, { onDelete: "set null" }),
     // PAP-749 task 1d: the project's decision owner. A card on this project's

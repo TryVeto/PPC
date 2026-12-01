@@ -18,9 +18,8 @@ import { useToastActions } from "../context/ToastContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { ProjectProperties, type ProjectConfigFieldKey, type ProjectFieldSaveState } from "../components/ProjectProperties";
-import { ProjectLinearSettings, ProjectLinearStatus } from "../components/LinearBridge";
+import { ProjectLinearSettings } from "../components/LinearBridge";
 import { InlineEditor } from "../components/InlineEditor";
-import { StatusBadge } from "../components/StatusBadge";
 import { ProjectTile } from "../components/ProjectTile";
 import { BudgetPolicyCard } from "../components/BudgetPolicyCard";
 import { IssuesList } from "../components/IssuesList";
@@ -28,7 +27,6 @@ import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
 import { PageTabBar } from "../components/PageTabBar";
 import { ProjectWorkspacesContent } from "../components/ProjectWorkspacesContent";
-import { SummarySlotCard } from "../components/SummarySlotCard";
 import { MembershipAction } from "../components/MembershipAction";
 import { useCoordinatorWorkspaceEnabled } from "../hooks/useCoordinatorWorkspaceEnabled";
 import { StarToggle } from "../components/StarToggle";
@@ -56,7 +54,7 @@ import { ProjectBetOverview } from "../components/project-bets/ProjectBetOvervie
 
 /* ── Top-level tab types ── */
 
-type ProjectBaseTab = "list" | "plugin-operations" | "workspaces" | "configuration" | "budget";
+type ProjectBaseTab = "overview" | "activity" | "list" | "plugin-operations" | "workspaces" | "configuration" | "budget";
 type ProjectPluginTab = `plugin:${string}`;
 type ProjectTab = ProjectBaseTab | ProjectPluginTab;
 
@@ -69,7 +67,8 @@ function resolveProjectTab(pathname: string, projectId: string): ProjectTab | nu
   const projectsIdx = segments.indexOf("projects");
   if (projectsIdx === -1 || segments[projectsIdx + 1] !== projectId) return null;
   const tab = segments[projectsIdx + 2];
-  if (tab === "overview") return "configuration";
+  if (tab === "overview") return "overview";
+  if (tab === "activity") return "activity";
   if (tab === "configuration") return "configuration";
   if (tab === "budget") return "budget";
   if (tab === "issues") return "list";
@@ -249,6 +248,8 @@ function ProjectIssuesList({ projectId, companyId }: { projectId: string; compan
       projects={projects}
       liveIssueIds={liveIssueIds}
       projectId={projectId}
+      projectTaskView
+      rowPresentation="task"
       enableAgentCreatedVisibilityFilter
       toolbarPresentation="collection"
       viewStateKey="paperclip:project-issues-view"
@@ -364,10 +365,11 @@ export function ProjectDetail() {
     const tab = new URLSearchParams(location.search).get("tab");
     return isProjectPluginTab(tab) ? tab : null;
   }, [location.search]);
-  const activeTab = activeRouteTab ?? pluginTabFromSearch;
+  const activeTab = activeRouteTab ?? pluginTabFromSearch ?? "overview";
 
+  const projectQueryKey = [...queryKeys.projects.detail(routeProjectRef), lookupCompanyId ?? null];
   const projectQuery = useQuery({
-    queryKey: [...queryKeys.projects.detail(routeProjectRef), lookupCompanyId ?? null],
+    queryKey: projectQueryKey,
     queryFn: () => projectsApi.get(routeProjectRef, lookupCompanyId),
     enabled: canFetchProject,
     // Canonicalizing the same project's URL must not unmount its edit form
@@ -475,7 +477,13 @@ export function ProjectDetail() {
   const updateProject = useMutation({
     mutationFn: (data: Record<string, unknown>) =>
       projectsApi.update(projectLookupRef, data, resolvedCompanyId ?? lookupCompanyId),
+    onError: (error) => pushToast({
+      title: "Couldn’t save project",
+      body: error instanceof Error ? error.message : undefined,
+      tone: "error",
+    }),
     onSuccess: (updated, data) => {
+      queryClient.setQueryData(projectQueryKey, updated);
       const notice = configurationWarningMessages(updated);
       if (notice) pushToast({ title: "Project saved", body: notice, tone: "warn" });
       invalidateProject();
@@ -535,6 +543,10 @@ export function ProjectDetail() {
     if (routeProjectRef === canonicalProjectRef && !location.pathname.endsWith("/overview")) return;
     if (isProjectPluginTab(activeTab)) {
       navigate(`/projects/${canonicalProjectRef}?tab=${encodeURIComponent(activeTab)}`, { replace: true });
+      return;
+    }
+    if (activeTab === "activity") {
+      navigate(`/projects/${canonicalProjectRef}/activity`, { replace: true });
       return;
     }
     if (activeTab === "configuration") {
@@ -685,36 +697,6 @@ export function ProjectDetail() {
     return <Navigate to={`/projects/${canonicalProjectRef}/issues`} replace />;
   }
 
-  // Redirect bare /projects/:id to cached tab or default /issues
-  if (routeProjectRef && activeTab === null) {
-    let cachedTab: string | null = null;
-    if (project?.id) {
-      try { cachedTab = localStorage.getItem(`paperclip:project-tab:${project.id}`); } catch {}
-    }
-    if (cachedTab === "overview") {
-      return <Navigate to={`/projects/${canonicalProjectRef}/configuration`} replace />;
-    }
-    if (cachedTab === "configuration") {
-      return <Navigate to={`/projects/${canonicalProjectRef}/configuration`} replace />;
-    }
-    if (cachedTab === "budget") {
-      return <Navigate to={`/projects/${canonicalProjectRef}/budget`} replace />;
-    }
-    if (cachedTab === "plugin-operations" && project?.managedByPlugin) {
-      return <Navigate to={`/projects/${canonicalProjectRef}/plugin-operations`} replace />;
-    }
-    if (cachedTab === "workspaces" && workspaceTabDecisionLoaded && showWorkspacesTab) {
-      return <Navigate to={`/projects/${canonicalProjectRef}/workspaces`} replace />;
-    }
-    if (cachedTab === "workspaces" && !workspaceTabDecisionLoaded) {
-      return <PageSkeleton variant="detail" />;
-    }
-    if (isProjectPluginTab(cachedTab)) {
-      return <Navigate to={`/projects/${canonicalProjectRef}?tab=${encodeURIComponent(cachedTab)}`} replace />;
-    }
-    return <Navigate to={`/projects/${canonicalProjectRef}/issues`} replace />;
-  }
-
   if (isLoading || projectView.kind === "reconnecting") return <PageSkeleton variant="detail" />;
   if (projectView.kind === "error") {
     return <QueryErrorState size="page" error={error} action="load this project" onRetry={projectView.retry} retrying={projectView.isFetching} />;
@@ -731,15 +713,15 @@ export function ProjectDetail() {
   const projectJoinLeavePending = projectMembershipPending && membershipMutation.variables?.starred === undefined;
 
   const handleTabChange = (tab: ProjectTab) => {
-    // Cache the active tab per project
-    if (project?.id) {
-      try { localStorage.setItem(`paperclip:project-tab:${project.id}`, tab); } catch {}
-    }
     if (isProjectPluginTab(tab)) {
       navigate(`/projects/${canonicalProjectRef}?tab=${encodeURIComponent(tab)}`);
       return;
     }
-    if (tab === "workspaces") {
+    if (tab === "overview") {
+      navigate(`/projects/${canonicalProjectRef}`);
+    } else if (tab === "activity") {
+      navigate(`/projects/${canonicalProjectRef}/activity`);
+    } else if (tab === "workspaces") {
       navigate(`/projects/${canonicalProjectRef}/workspaces`);
     } else if (tab === "budget") {
       navigate(`/projects/${canonicalProjectRef}/budget`);
@@ -831,18 +813,8 @@ export function ProjectDetail() {
     </div>
   );
 
-  const summarySlot = (
-    <SummarySlotCard
-      companyId={resolvedCompanyId}
-      scopeKind="project"
-      scopeId={project.id}
-      title="Project summary"
-      description="Summarizer keeps the latest project status, next step, and operator-needed items here."
-    />
-  );
-
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       {showLeftProjectNotice ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-(--rf-held)/35 bg-(--rf-held-bg) px-3 py-2 text-sm text-(--rf-held)">
           <p className="min-w-0 flex-1">
@@ -878,46 +850,42 @@ export function ProjectDetail() {
         </div>
       ) : null}
 
-      {resolvedCompanyId ? (
-        <ProjectBetOverview
-          project={project}
-          companyId={resolvedCompanyId}
-          title={titleRow}
-          slots={summarySlot}
-          budgetCents={projectBudgetCents}
-          onOpenTasks={() => handleTabChange("list")}
-          onOpenConfiguration={() => handleTabChange("configuration")}
-          onOpenBudget={() => handleTabChange("budget")}
-        />
-      ) : (
-        <>
-          {titleRow}
-          {summarySlot}
-        </>
-      )}
-
-      {resolvedCompanyId ? <ProjectLinearStatus companyId={resolvedCompanyId} projectId={project.id} /> : null}
-
-      <div className="flex flex-col gap-5 border-t border-border pt-6">
-        <Tabs value={activeTab ?? "list"} onValueChange={(value) => handleTabChange(value as ProjectTab)}>
+      <div className="flex min-w-0 flex-col gap-6">
+        <Tabs className="border-b border-border pb-3" value={activeTab} onValueChange={(value) => handleTabChange(value as ProjectTab)}>
           <PageTabBar
             items={[
+              { value: "overview", label: "Overview" },
+              { value: "activity", label: "Activity" },
               { value: "list", label: "Tasks" },
-
-              ...(project.managedByPlugin ? [{ value: "plugin-operations", label: "Plugin operations" }] : []),
-              ...(showWorkspacesTab ? [{ value: "workspaces", label: "Workspaces" }] : []),
               { value: "configuration", label: "Configuration" },
               { value: "budget", label: "Budget" },
+              ...(showWorkspacesTab ? [{ value: "workspaces", label: "Workspaces" }] : []),
+              ...(project.managedByPlugin ? [{ value: "plugin-operations", label: "Plugin operations" }] : []),
               ...pluginTabItems.map((item) => ({
                 value: item.value,
                 label: item.label,
               })),
             ]}
             align="start"
-            value={activeTab ?? "list"}
+            value={activeTab}
+            ariaLabel="Project section"
             onValueChange={(value) => handleTabChange(value as ProjectTab)}
           />
         </Tabs>
+
+        {activeTab === "overview" || activeTab === "activity" ? (
+          <ProjectBetOverview
+            key={project.id}
+            project={project}
+            activityOnly={activeTab === "activity"}
+            title={titleRow}
+            budgetCents={projectBudgetCents}
+            onUpdate={(data) => updateProject.mutateAsync(data)}
+            onOpenActivity={() => handleTabChange("activity")}
+            onOpenConfiguration={() => handleTabChange("configuration")}
+            onOpenBudget={() => handleTabChange("budget")}
+          />
+        ) : titleRow}
 
         {activeTab === "list" && project?.id && resolvedCompanyId && (
           <ProjectIssuesList projectId={project.id} companyId={resolvedCompanyId} />

@@ -62,7 +62,7 @@ import {
   resolveIssueWorkspaceName,
   type InboxIssueColumn,
 } from "../lib/inbox";
-import { cn, formatDurationMs, formatTokens } from "../lib/utils";
+import { cn, formatDate, formatDurationMs, formatTokens } from "../lib/utils";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { collectSubtreeLiveCounts, issueWaitingOf } from "../lib/liveIssueIds";
 import {
@@ -74,6 +74,8 @@ import {
   issueTrailingColumns,
 } from "./IssueColumns";
 import { StatusIcon } from "./StatusIcon";
+import { PriorityIcon } from "./PriorityIcon";
+import { PROJECT_TASK_STATUS_ORDER } from "./project-bets/project-bets";
 import { EmptyState } from "./EmptyState";
 import { Identity } from "./Identity";
 import { IssueGroupHeader } from "./IssueGroupHeader";
@@ -289,14 +291,28 @@ function getIssueColumnsStorageKey(key: string): string {
 
 function loadIssueCollectionPreferences(
   location: TaskCollectionPreferenceLocation,
+  projectTaskView: boolean,
 ) {
-  return loadTaskCollectionPreferences<IssueViewState, InboxIssueColumn>({
+  const preferences = loadTaskCollectionPreferences<IssueViewState, InboxIssueColumn>({
     ...location,
     defaultViewState: defaultViewState,
     defaultColumns: DEFAULT_INBOX_ISSUE_COLUMNS,
     normalizeViewState: normalizeIssueViewState,
     normalizeColumns: (value) => normalizeInboxIssueColumns(Array.isArray(value) ? value : []),
   });
+  if (!projectTaskView) return preferences;
+  const { viewState, columns } = preferences;
+  return {
+    ...preferences,
+    viewState: {
+      ...viewState,
+      groupBy: "status" as const,
+      nestingEnabled: false,
+      showDateGroupSeparators: viewState.groupBy === "status" && viewState.showDateGroupSeparators,
+      collapsedGroups: viewState.groupBy === "status" ? viewState.collapsedGroups : ["done"],
+    },
+    columns: [...new Set([...columns, "id", "assignee", "updated"] as const)],
+  };
 }
 
 
@@ -513,6 +529,7 @@ interface IssuesListProps {
   onSearchChange?: (search: string) => void;
   /** Opt in per surface while the canonical task row rolls out across collections. */
   rowPresentation?: IssueRowPresentation;
+  projectTaskView?: boolean;
   /** Opt in per surface while the shared collection toolbar rolls out. */
   toolbarPresentation?: "legacy" | "collection";
   /**
@@ -720,7 +737,7 @@ const MOBILE_TREE_INDENT = ["", "pl-4 sm:pl-0", "pl-8 sm:pl-0", "pl-12 sm:pl-0",
 
 export function IssuesList(props: IssuesListProps) {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
-  return streamlinedUiEnabled ? <StreamlinedIssuesList {...props} /> : <LegacyIssuesList {...props} />;
+  return streamlinedUiEnabled || props.projectTaskView ? <StreamlinedIssuesList {...props} /> : <LegacyIssuesList {...props} />;
 }
 
 function StreamlinedIssuesList({
@@ -764,6 +781,7 @@ function StreamlinedIssuesList({
   onLoadMoreIssues,
   onSearchChange,
   rowPresentation = "legacy",
+  projectTaskView = false,
   toolbarContext,
   toolbarPresentation = "legacy",
   onUpdateIssue,
@@ -829,7 +847,7 @@ function StreamlinedIssuesList({
   const initialStatusesKey = initialStatuses ? `set:${initialStatuses.join("|")}` : "";
   const initialPreferencesRef = useRef<ReturnType<typeof loadIssueCollectionPreferences> | null>(null);
   if (initialPreferencesRef.current === null) {
-    initialPreferencesRef.current = loadIssueCollectionPreferences(preferenceLocation);
+    initialPreferencesRef.current = loadIssueCollectionPreferences(preferenceLocation, projectTaskView);
   }
   const initialPreferences = initialPreferencesRef.current;
 
@@ -882,7 +900,7 @@ function StreamlinedIssuesList({
     const nextContextKey = `${scopedKey}::${initialAssigneesKey}::${initialWorkspacesKey}::${initialStatusesKey}`;
     if (prevViewStateContextKey.current !== nextContextKey) {
       prevViewStateContextKey.current = nextContextKey;
-      const preferences = loadIssueCollectionPreferences(preferenceLocation);
+      const preferences = loadIssueCollectionPreferences(preferenceLocation, projectTaskView);
       setViewState(getInitialWorkspaceViewState(
         preferences,
         initialAssignees,
@@ -901,6 +919,7 @@ function StreamlinedIssuesList({
     initialStatuses,
     initialStatusesKey,
     defaultSortField,
+    projectTaskView,
     preferenceLocation.companyId,
     preferenceLocation.collectionKey,
     preferenceLocation.legacyViewStorageKey,
@@ -1279,7 +1298,8 @@ function StreamlinedIssuesList({
       updatedFilterNow,
     );
     const byId = new Map(searchScopedIssues.map(issue => [issue.id, issue]));
-    return sortIssues(filteredByControls, viewState, issue => {
+    const visible = projectTaskView ? filteredByControls.filter((issue) => issue.status !== "cancelled") : filteredByControls;
+    return sortIssues(visible, viewState, issue => {
       const parent = issue.parentId ? byId.get(issue.parentId) : null;
       return {
         createdBy: issue.createdByAgentId ? agentName(issue.createdByAgentId) ?? "Unknown agent" : companyUserLabelMap.get(issue.createdByUserId ?? "") ?? "Board",
@@ -1291,6 +1311,7 @@ function StreamlinedIssuesList({
     });
   }, [
     searchScopedIssues,
+    projectTaskView,
     viewState,
     currentUserId,
     enableAgentCreatedVisibilityFilter,
@@ -1388,8 +1409,8 @@ function StreamlinedIssuesList({
       return [{ key: "__all", label: null as string | null, items: filtered }];
     }
     if (viewState.groupBy === "status") {
-      const groups = groupBy(filtered, (i) => i.displayStatus ?? i.status);
-      return issueStatusOrder
+      const groups = groupBy(filtered, (i) => projectTaskView ? i.status : i.displayStatus ?? i.status);
+      return (projectTaskView ? PROJECT_TASK_STATUS_ORDER : issueStatusOrder)
         .filter((s) => groups[s]?.length)
         .map((s) => ({ key: s, label: issueFilterLabel(s), items: groups[s]! }));
     }
@@ -1465,6 +1486,7 @@ function StreamlinedIssuesList({
     }));
   }, [
     filtered,
+    projectTaskView,
     issueFilterWorkspaceContext,
     viewState.groupBy,
     agents,
@@ -2093,8 +2115,8 @@ function StreamlinedIssuesList({
             </Popover>
           )}
 
-          {/* Group (list view only) */}
-          {viewState.viewMode === "list" && (
+          {/* Project tasks have a fixed status order. */}
+          {viewState.viewMode === "list" && !projectTaskView && (
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="icon" className="h-8 w-8 shrink-0" title="Group">
@@ -2404,6 +2426,11 @@ function StreamlinedIssuesList({
                         ) : undefined}
                         statusSlot={rowPresentation === "task" ? (
                           <span className="relative inline-flex items-start self-stretch sm:items-center" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+                            {projectTaskView ? (
+                              <span className="mr-1.5 inline-flex items-center" role="img" aria-label={`Priority: ${issueFilterLabel(issue.priority)}`} title={`${issueFilterLabel(issue.priority)} priority`}>
+                                <PriorityIcon priority={issue.priority} />
+                              </span>
+                            ) : null}
                             <StatusIcon {...taskStatusIconProps(issue)} size="md" onChange={(s) => onUpdateIssue(issue.id, { status: s })} />
                             {hasChildren && isExpanded ? (
                               <span aria-hidden="true" className="pointer-events-none absolute top-5 -bottom-2.5 left-1/2 w-px bg-border sm:hidden" />
@@ -2463,12 +2490,17 @@ function StreamlinedIssuesList({
                             />
                           </>
                         ) : undefined}
-                        mobileTitleMeta={rowPresentation === "task" ? issueActivityTimestamp(issue) : undefined}
-                        mobileMeta={rowPresentation === "legacy" ? issueActivityText(issue).toLowerCase() : undefined}
+                        mobileTitleMeta={rowPresentation === "task" ? (projectTaskView ? formatDate(issue.updatedAt) : issueActivityTimestamp(issue)) : undefined}
+                        mobileMeta={projectTaskView ? (
+                          <span className="flex flex-wrap items-center gap-x-2">
+                            <span className="font-mono">{issue.identifier ?? issue.id.slice(0, 8)}</span>
+                            <span>{agentName(issue.assigneeAgentId) ?? assigneeUserLabel ?? "Unassigned"}</span>
+                          </span>
+                        ) : rowPresentation === "legacy" ? issueActivityText(issue).toLowerCase() : undefined}
                         trailingMeta={rowPresentation === "task"
                           && visibleIssueColumnSet.has("updated")
                           && availableIssueColumnSet.has("updated")
-                          ? issueActivityTimestamp(issue)
+                          ? (projectTaskView ? formatDate(issue.updatedAt) : issueActivityTimestamp(issue))
                           : undefined}
                         desktopTrailing={(
                           visibleTrailingIssueColumns.length > 0 ? (

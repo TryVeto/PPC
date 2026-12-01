@@ -664,6 +664,9 @@ export const PROJECT_STATUSES = [
 ] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
+export const PROJECT_HEALTH_VALUES = ["on_track", "at_risk", "off_track"] as const;
+export type ProjectHealth = (typeof PROJECT_HEALTH_VALUES)[number];
+
 /** Responsibilities (experimental, `enableResponsibilities`). */
 export const RESPONSIBILITY_STATUSES = ["proposed", "active", "let_go", "dismissed"] as const;
 export type ResponsibilityStatus = (typeof RESPONSIBILITY_STATUSES)[number];

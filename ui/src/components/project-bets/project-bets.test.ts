@@ -8,6 +8,8 @@ import {
   groupProjectBetRows,
   isOverBudget,
   issueProgress,
+  projectTaskProgress,
+  splitProjectDescription,
   projectBetState,
   projectCycle,
   sortProjectBetRows,
@@ -125,5 +127,35 @@ describe("attention and activity", () => {
     });
     expect(feed.map((entry) => entry.text)).toEqual(["Asked you: Approve the plan", "Finished PAP-1 Ship it", "Created PAP-1 Ship it"]);
     expect(feed[0]?.tone).toBe("held");
+  });
+});
+
+describe("project overview", () => {
+  it("edits the first line independently of the Markdown body", () => {
+    expect(splitProjectDescription("Short summary\r\n\r\n## Rollout\r\n- First step"))
+      .toEqual({ summary: "Short summary", rest: "\r\n\r\n## Rollout\r\n- First step" });
+    expect(splitProjectDescription("\nDescription only")).toEqual({ summary: "", rest: "\nDescription only" });
+    expect(splitProjectDescription(null)).toEqual({ summary: "", rest: "" });
+  });
+
+  it("breaks down non-canceled scope by project status order or assignee", () => {
+    const issues = [
+      { status: "done", assigneeAgentId: "alex", assigneeUserId: null },
+      { status: "todo", assigneeAgentId: "alex", assigneeUserId: null },
+      { status: "in_review", assigneeAgentId: null, assigneeUserId: "user" },
+      { status: "blocked", assigneeAgentId: null, assigneeUserId: null },
+      { status: "cancelled", assigneeAgentId: "dana", assigneeUserId: null },
+    ];
+    expect(projectTaskProgress(issues, "status")).toEqual([
+      { key: "in_review", done: 0, total: 1 },
+      { key: "blocked", done: 0, total: 1 },
+      { key: "todo", done: 0, total: 1 },
+      { key: "done", done: 1, total: 1 },
+    ]);
+    expect(projectTaskProgress(issues, "agent")).toEqual([
+      { key: "alex", done: 1, total: 2 },
+      { key: "people", done: 0, total: 1 },
+      { key: "unassigned", done: 0, total: 1 },
+    ]);
   });
 });
