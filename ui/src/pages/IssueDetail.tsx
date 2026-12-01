@@ -1279,7 +1279,7 @@ type IssueDetailChatTabProps = {
   initialHistoryPending?: boolean;
   initialMetadataPending?: boolean;
   initialHistoryError?: boolean;
-  onRetryInitialHistory?: () => void;
+  onRetryInitialHistory?: () => void | Promise<unknown>;
   locallyQueuedCommentRunIds: ReadonlyMap<string, string>;
   interactions: IssueThreadInteraction[];
   documents: IssueDocumentSummary[];
@@ -2091,6 +2091,7 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
           queueReason: undefined,
         };
       }
+      if (conversationMode) return nextComment;
       const locallyQueuedComment = applyLocalQueuedIssueCommentState(
         nextComment,
         {
@@ -2284,6 +2285,7 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
       ) {
         return [];
       }
+      if (conversationMode && !comment.id.startsWith("optimistic-")) return [];
       const targetRunId =
         locallyQueuedCommentRunIds.get(comment.id) ??
         ("clientStatus" in comment && comment.clientStatus === "queued"
@@ -2312,6 +2314,7 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
   }, [
     authoritativeQueuedCommentQueue,
     commentsWithRunMeta,
+    conversationMode,
     consumedQueuedCommentIds,
     discardedQueuedCommentIds,
     issueId,
@@ -2750,15 +2753,15 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
               liveRunsError ||
               (activeRunQueryEnabled && activeRunError)
             }
-            onRetryInitialHistory={() => {
-              onRetryInitialHistory?.();
-              void refetchActivity();
-              if (!historyExpanded && inputCommentIds.length) void inputFacts.refetch();
-              void refetchLinkedRuns();
-              if (conversationMode && observedRunIds.length) void commentRuns.refetch();
-              void refetchLiveRuns();
-              if (activeRunQueryEnabled) void refetchActiveRun();
-            }}
+            onRetryInitialHistory={() => Promise.allSettled([
+              onRetryInitialHistory?.(),
+              refetchActivity(),
+              !historyExpanded && inputCommentIds.length ? inputFacts.refetch() : undefined,
+              refetchLinkedRuns(),
+              conversationMode && observedRunIds.length ? commentRuns.refetch() : undefined,
+              refetchLiveRuns(),
+              activeRunQueryEnabled ? refetchActiveRun() : undefined,
+            ])}
             composerRef={composerRef}
             composerAccessory={<><WorkspaceRetryControl />{composerAccessory}</>}
             threadHeader={
@@ -8888,13 +8891,13 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef }: { tasksT
                     attachmentsError ||
                     workProductsError
                   }
-                  onRetryInitialHistory={() => {
-                    void (historyExpanded ? refetchComments() : recentComments.refetch());
-                    if (linkedCommentId && !historyExpanded) void linkedComment.refetch();
-                    void refetchInteractions();
-                    void refetchAttachments();
-                    void refetchWorkProducts();
-                  }}
+                  onRetryInitialHistory={() => Promise.allSettled([
+                    historyExpanded ? refetchComments() : recentComments.refetch(),
+                    linkedCommentId && !historyExpanded ? linkedComment.refetch() : undefined,
+                    refetchInteractions(),
+                    refetchAttachments(),
+                    refetchWorkProducts(),
+                  ])}
                   locallyQueuedCommentRunIds={locallyQueuedCommentRunIds}
                   interactions={interactions}
                   documents={issue.documentSummaries ?? []}

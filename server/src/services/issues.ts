@@ -13822,6 +13822,7 @@ export function issueService(db: Db) {
         completionReply?: boolean;
         sourceTrust?: typeof issueComments.$inferInsert.sourceTrust;
         createdAt?: Date | string | null;
+        agentChatReceipt?: boolean;
         clientRequestId?: string;
         proactiveChatMessage?: { sourceTaskId: string; userId: string };
         /** Server-only: authenticated Paperclip messages also belong in the Slack thread. */
@@ -13912,6 +13913,9 @@ export function issueService(db: Db) {
           if (existing.body !== redactedBody) throw conflict("Message request ID was already used for different content");
           return existing;
         }
+      }
+      if (options?.metadata?.agentChatReceipt || options?.metadata?.agentChatStopped) {
+        throw forbidden("Agent Chat turn metadata is server-owned");
       }
       if (options?.metadata?.chatMessage && !options.proactiveChatMessage) {
         throw forbidden("Chat message provenance is server-owned");
@@ -14085,7 +14089,9 @@ export function issueService(db: Db) {
                 options?.metadata ?? null,
                 options?.authorizationReason,
               )
-            : (options?.metadata ?? null),
+            : options?.agentChatReceipt && actor.userId && issue.conversationAgentId
+              ? { version: 1, sections: [], agentChatReceipt: { agentId: issue.conversationAgentId } }
+              : (options?.metadata ?? null),
         );
       let comment: typeof issueComments.$inferSelect | null = null;
       if (createdByRunId && !options?.proactiveChatMessage && !(actor.userId && options?.clientRequestId)) {
@@ -14192,6 +14198,10 @@ export function issueService(db: Db) {
         }));
       }
       if (!comment) throw new Error("Failed to create issue comment");
+      if (authorType === "agent" && issue.conversationAgentId && actor.agentId === issue.conversationAgentId && createdByRun && !options?.proactiveChatMessage) {
+        const { clearAgentChatReceipts } = await import("./agent-conversations.js");
+        await clearAgentChatReceipts(dbOrTx, issue.companyId, issueId, parseObject(createdByRun.contextSnapshot));
+      }
       if (options?.completionReply && actor.agentId && createdByRunId) await acknowledgeChatCompletionReply(dbOrTx, createdByRunId, comment.id);
 
       const boundAttachments: Array<{

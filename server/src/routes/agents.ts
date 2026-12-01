@@ -62,6 +62,7 @@ import { assertAiConnectionCreateAccess, canInstallSharedAiConnectionForNewAgent
 import { isAiConnectionCompatible } from "@paperclipai/shared";
 import { applyConnectorSkills, resolveConnectorAssignments, annotateConnectorSkills, isConnectorSkill } from "../services/connector-runtime.js";
 import { getExecutionBlocker } from "../services/execution-blocker.js";
+import { canRetrySilentAgentChatTurn } from "../services/agent-conversations.js";
 import { canRetryStoppedRun } from "../services/cancelled-native-startup.js";
 import { rejectedModelRetryRefusal } from "../services/native-runtime/model-rejected-retry.js";
 import { getNativeReviewAssignment, readNativeReviewAssignmentContext, type NativeReviewAssignmentContext } from "../services/native-runtime/native-review-participant.js";
@@ -6429,8 +6430,9 @@ export function agentRoutes(
           code: "native_session_cleanup_quarantined",
         });
       }
-      if (!(await canRetryStoppedRun(db, failedRun))) {
-        throw conflict("Only a failed run or a verified eligible cancellation can start a new attempt.");
+      if (!(await canRetryStoppedRun(db, failedRun)) &&
+          !(await canRetrySilentAgentChatTurn(db, failedRun, req.actor.userId))) {
+        throw conflict("This run is not eligible for another attempt.");
       }
       const failedContext = asRecord(failedRun.contextSnapshot) ?? {};
       const issueId =

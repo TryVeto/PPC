@@ -14,6 +14,7 @@ import { TaskDetailSurface } from "./IssueDetail";
 import { isUuidLike, type Issue } from "@paperclipai/shared";
 import { afterVisibleConversationPaint, OnboardingWelcomeContext, rememberOnboardingWelcome, seenOnboardingWelcome } from "@/lib/onboarding-chat";
 import { captureOnboardingStepFailed } from "@/lib/analytics/onboarding-analytics";
+import { useSuppressConnectionBanner } from "@/components/ConnectionStatusBanner";
 import { Button } from "@/components/ui/button";
 
 export function AgentChat() {
@@ -58,6 +59,7 @@ export function AgentChat() {
     },
     enabled: enabled && !!agent && session.isFetched,
   });
+  useSuppressConnectionBanner(enabled && !!agent && chat.data !== undefined);
   const sessionView = useQueryView(session);
   const historyView = useQueryView(historyAgent);
   const chatView = useQueryView(chat);

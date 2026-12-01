@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AgentChatReadProvider, useAgentChatRead } from "./useAgentChatRead";
+import { AgentChatReadProvider, useAgentChatRead, useAgentChatReadFailure } from "./useAgentChatRead";
 import { ApiError } from "@/api/client";
 const markRead = vi.hoisted(() => vi.fn());
 vi.mock("@/api/issues", () => ({ issuesApi: { markRead } }));
@@ -14,9 +14,13 @@ function Message({ id }: { id: string }) {
   const ref = useAgentChatRead(id, "2026-10-30T12:00:00.123Z", true);
   return <div ref={ref}>Digest</div>;
 }
+function ReadStatus() {
+  return <span data-read-degraded={useAgentChatReadFailure()} />;
+}
 async function render(ids = [first], companyId = "company-1", userId = "human-1", issueId = "chat-1") {
   await act(async () => root.render(<QueryClientProvider client={client}>
     <AgentChatReadProvider issueId={issueId} companyId={companyId} userId={userId}>
+      <ReadStatus />
       <div className="task-chat-scroll-viewport">{ids.map(id => <Message key={id} id={id} />)}</div>
     </AgentChatReadProvider>
   </QueryClientProvider>));
@@ -96,20 +100,20 @@ it("respects the server retry delay for a rate-limited read", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(markRead).toHaveBeenCalledTimes(2);
 });
-it("stops after bounded retries and recovers the retained cutoff on reconnect", async () => {
+it("reports three consecutive failures and keeps retrying until sync recovers", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   markRead.mockRejectedValue(new ApiError("Unavailable", 503, {}));
   await render();
-  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_999); });
+  expect(container.querySelector("[data-read-degraded=false]")).not.toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(markRead).toHaveBeenCalledTimes(3);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Couldn’t mark this chat read.");
-  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-  expect(markRead).toHaveBeenCalledTimes(3);
+  expect(container.querySelector("[data-read-degraded=true]")).not.toBeNull();
   markRead.mockResolvedValue({});
-  await act(async () => { window.dispatchEvent(new Event("online")); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_500); });
   expect(markRead).toHaveBeenCalledTimes(4);
   expect(markRead).toHaveBeenLastCalledWith("chat-1", first);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector("[data-read-degraded=false]")).not.toBeNull();
 });
 it.each(["company", "human", "chat", "unmount"])("cancels a pending retry after %s changes", async kind => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -124,17 +128,16 @@ it.each(["company", "human", "chat", "unmount"])("cancels a pending retry after 
 });
 it("resumes an exhausted cutoff when the chat becomes visible again", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  markRead.mockRejectedValue(new TypeError("Network unavailable"));
+  markRead.mockRejectedValue(new ApiError("Forbidden", 403, {}));
   await render();
-  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-  expect(markRead).toHaveBeenCalledTimes(3);
+  expect(markRead).toHaveBeenCalledTimes(1);
   markRead.mockResolvedValue({});
   visible = false;
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-  expect(markRead).toHaveBeenCalledTimes(3);
+  expect(markRead).toHaveBeenCalledTimes(1);
   visible = true;
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-  expect(markRead).toHaveBeenCalledTimes(4);
+  expect(markRead).toHaveBeenCalledTimes(2);
   expect(markRead).toHaveBeenLastCalledWith("chat-1", first);
 });
 it("does not retry a denied read receipt", async () => {
@@ -143,7 +146,7 @@ it("does not retry a denied read receipt", async () => {
   await render();
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
   expect(markRead).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Couldn’t mark this chat read.");
+  expect(container.querySelector("[data-read-degraded=false]")).not.toBeNull();
 });
 it("discards an in-flight failure after the human changes", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

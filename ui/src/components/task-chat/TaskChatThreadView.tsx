@@ -240,7 +240,7 @@ function renderItem(
         <TaskChatMarker
           item={item}
           onTryAgain={
-            item.id === retryableMarkerId && item.retryable !== false
+            (item.variant === "agent_chat_stopped" || item.id === retryableMarkerId) && item.retryable !== false
               ? item.runId && onRetryFailedRun
                 ? () => onRetryFailedRun(item.runId!)
                 : onTryAgainNoLiveExecutionPath

@@ -6,7 +6,10 @@ import { issuesApi } from "@/api/issues";
 import { queryKeys } from "@/lib/queryKeys";
 
 type Seen = { id: string; at: number };
-const READ_RETRY_DELAYS = [500, 1_500];
+const ChatReadFailureContext = createContext(false);
+export function useAgentChatReadFailure() {
+  return useContext(ChatReadFailureContext);
+}
 const ChatReadContext = createContext<((message: Seen) => void) | null>(null);
 
 export function AgentChatReadProvider({ issueId, companyId, userId, children }: {
@@ -27,14 +30,14 @@ export function AgentChatReadProvider({ issueId, companyId, userId, children }: 
         } catch (cause) {
           if (!scope.active) return;
           const retryable = !(cause instanceof ApiError) || cause.status === 408 || cause.status === 429 || cause.status >= 500;
-          const delay = READ_RETRY_DELAYS[scope.failures];
-          if (retryable && delay !== undefined) {
-            scope.failures += 1;
+          scope.failures += 1;
+          if (scope.failures >= 3) setError(true);
+          if (retryable) {
+            const delay = Math.min(30_000, 500 * 3 ** (scope.failures - 1));
             scope.retryTimer = setTimeout(() => { scope.retryTimer = null; void flush(); },
               Math.max(delay, cause instanceof ApiError ? cause.retryAfterMs ?? 0 : 0));
           } else {
             scope.exhausted = true;
-            setError(true);
           }
           return;
         }
@@ -65,8 +68,6 @@ export function AgentChatReadProvider({ issueId, companyId, userId, children }: 
     const retry = () => {
       if (document.visibilityState !== "visible" || !scope.active || !scope.exhausted || !scope.pending) return;
       scope.exhausted = false;
-      scope.failures = 0;
-      setError(false);
       void flush();
     };
     window.addEventListener("online", retry);
@@ -82,12 +83,11 @@ export function AgentChatReadProvider({ issueId, companyId, userId, children }: 
     if (!issueId || !scope.active || scope.seenIds.has(message.id) || message.at < scope.sentAt) return;
     scope.seenIds.add(message.id);
     if (!scope.pending || message.at >= scope.pending.at) scope.pending = message;
-    if (scope.exhausted) { scope.exhausted = false; scope.failures = 0; setError(false); }
+    if (scope.exhausted) scope.exhausted = false;
     if (!scope.busy && scope.retryTimer === null) queueMicrotask(() => { void flush(); });
   }, [issueId, scope, flush]);
   return <ChatReadContext.Provider value={issueId ? seen : null}>
-    {error && <p role="alert" className="text-sm text-destructive">Couldn’t mark this chat read.</p>}
-    {children}
+    <ChatReadFailureContext.Provider value={error}>{children}</ChatReadFailureContext.Provider>
   </ChatReadContext.Provider>;
 }
 

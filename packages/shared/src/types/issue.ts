@@ -1279,6 +1279,8 @@ export interface IssueCommentMetadataSection {
 export interface IssueCommentMetadata {
   version: 1;
   onboardingWelcomeAgentId?: string;
+  agentChatReceipt?: { agentId: string };
+  agentChatStopped?: { agentId: string; runId: string };
   chatMessage?: {
     sourceTaskId: string;
     sourceTaskIdentifier: string;
