@@ -1949,7 +1949,7 @@ function StreamlinedIssuesList({
             </button>
           </div>
 
-          {viewState.viewMode === "list" && (
+          {viewState.viewMode === "list" && !projectTaskView && (
             <Button
               type="button"
               variant="outline"

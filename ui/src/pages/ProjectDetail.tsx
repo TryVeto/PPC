@@ -194,7 +194,6 @@ function ProjectTilePicker({
 
 function ProjectIssuesList({ projectId, companyId }: { projectId: string; companyId: string }) {
   const showAgentCreatedTasks = useShowAgentCreatedTasks(companyId, "paperclip:project-issues-view");
-  const queryClient = useQueryClient();
 
   const { data: agents } = useQuery({
     queryKey: queryKeys.agents.list(companyId),
@@ -690,11 +689,11 @@ export function ProjectDetail() {
     if (!pluginTabDecisionLoaded) {
       return <PageSkeleton variant="detail" />;
     }
-    return <Navigate to={`/projects/${canonicalProjectRef}/issues`} replace />;
+    return <Navigate to={`/projects/${canonicalProjectRef}`} replace />;
   }
 
   if (activeTab === "workspaces" && workspaceTabDecisionLoaded && !showWorkspacesTab) {
-    return <Navigate to={`/projects/${canonicalProjectRef}/issues`} replace />;
+    return <Navigate to={`/projects/${canonicalProjectRef}`} replace />;
   }
 
   if (isLoading || projectView.kind === "reconnecting") return <PageSkeleton variant="detail" />;
@@ -759,7 +758,7 @@ export function ProjectDetail() {
           <InlineEditor
             value={project.name}
             onSave={(name) => updateProject.mutate({ name })}
-            as="h2"
+            as="h1"
             className="text-3xl font-semibold tracking-tight"
           />
         </div>

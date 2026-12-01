@@ -295,29 +295,6 @@ function useLinearLink(companyId: string, projectId: string) {
   });
 }
 
-/** The "Linked to Linear" line on the project page; renders nothing for an unlinked project. */
-export function ProjectLinearStatus({ companyId, projectId }: { companyId: string; projectId: string }) {
-  const queryClient = useQueryClient();
-  const { data } = useLinearLink(companyId, projectId);
-  const sync = useMutation({
-    mutationFn: () => linearBridgeApi.sync(companyId, projectId),
-    onSuccess: (res) => {
-      queryClient.setQueryData(queryKeys.linearBridge.link(companyId, projectId), { link: res.link });
-      void queryClient.invalidateQueries({ queryKey: ["issues"] });
-    },
-  });
-  if (!data?.link) return null;
-  return (
-    <LinearProjectStatusBar
-      link={data.link}
-      syncing={sync.isPending}
-      onSyncNow={() => sync.mutate()}
-      result={sync.data?.summary ?? null}
-      syncError={sync.error ? errorText(sync.error) : null}
-    />
-  );
-}
-
 /** Link settings in the project's Configuration tab. */
 export function ProjectLinearSettings({ companyId, projectId }: { companyId: string; projectId: string }) {
   const queryClient = useQueryClient();

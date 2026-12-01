@@ -159,7 +159,8 @@ export function ProjectBetOverview({
     describeEvent: (event: ActivityEvent) => {
       const actor = event.actorName ?? (event.actorType === "system" ? "Paperclip" : "Someone");
       const verb = formatActivityVerb(event.action, event.details);
-      return /\s(on|to|in|from)$/.test(verb) ? `${actor} ${verb} this project` : `${actor} ${verb}`;
+      const mentionsProject = verb === "created" || verb === "updated" || /\s(on|to|in|from)$/.test(verb);
+      return `${actor} ${verb}${mentionsProject ? " this project" : ""}`;
     },
     issueHref: (issue) => issueUrl(issue),
   }), [eventsQuery.data, issues, waiting]);
