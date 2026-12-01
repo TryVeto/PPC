@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DECISION_MODELS, type DecisionConnectionChoice, type DecisionModelSettings, type DecisionProvider, type DecisionResult, type UpdateDecisionModel } from "@paperclipai/shared";
+import { DECISION_FEATURES, DECISION_FEATURE_KEYS, DECISION_MODELS, normalizeDecisionFeatures, type DecisionConnectionChoice, type DecisionModelSettings, type DecisionProvider, type DecisionResult, type UpdateDecisionModel } from "@paperclipai/shared";
 import { Link } from "@/lib/router";
 import { decisionModelsApi } from "@/api/decision-models";
 import { describeError } from "@/api/errors";
@@ -18,6 +18,7 @@ const failureMessages: Record<string, string> = {
   access_denied: "This connection is not shared with you. Review its permissions.",
   incompatible_connection: "Choose a supported OpenAI, OpenRouter or TypeSafe API connection.",
   budget_blocked: "The company or task budget prevents this request. Review Costs and Budgets.",
+  feature_disabled: "This feature is turned off under Advanced settings.",
   provider_auth_failed: "The provider rejected the connection. Reconnect it and try again.",
   provider_rate_limited: "The provider is rate limited. Try again later.",
   timeout: "The provider did not respond in time. Billing is unresolved; review Costs.",
@@ -31,7 +32,11 @@ export function DecisionModelSettingsView({ settings, choices, saving, testing, 
 }) {
   const [draft, setDraft] = useState<Required<UpdateDecisionModel>>(settings);
   const appliedConnection = useRef<string | null>(null);
-  useEffect(() => { setDraft(settings); }, [settings.companyId, settings.connectionId, settings.grantId, settings.enabled, settings.allowBackground]);
+  const savedFeatures = normalizeDecisionFeatures(settings.features);
+  const savedFeaturesKey = JSON.stringify(savedFeatures);
+  useEffect(() => { setDraft({ ...settings, features: normalizeDecisionFeatures(settings.features) }); }, [settings.companyId, settings.connectionId, settings.grantId, settings.enabled, settings.allowBackground, savedFeaturesKey]);
+  const draftFeatures = normalizeDecisionFeatures(draft.features);
+  const featureGroups = [...new Set(DECISION_FEATURE_KEYS.map(key => DECISION_FEATURES[key].group))];
   useEffect(() => {
     if (!newlyConnectedId) { appliedConnection.current = null; return; }
     if (appliedConnection.current === newlyConnectedId) return;
@@ -42,7 +47,8 @@ export function DecisionModelSettingsView({ settings, choices, saving, testing, 
     }
   }, [newlyConnectedId, choices]);
   const selected = choices.find(row => row.grantId === draft.grantId);
-  const dirty = draft.enabled !== settings.enabled || draft.allowBackground !== settings.allowBackground || draft.grantId !== settings.grantId;
+  const dirty = draft.enabled !== settings.enabled || draft.allowBackground !== settings.allowBackground || draft.grantId !== settings.grantId
+    || DECISION_FEATURE_KEYS.some(key => draftFeatures[key] !== savedFeatures[key]);
   const unavailable = result && result.status !== "succeeded" ? failureMessages[result.status === "unavailable" ? result.reason : result.errorCode] ?? "The decision could not be completed. Review its entry in Costs." : null;
   return <section aria-labelledby="decision-model-heading" className="max-w-2xl space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -68,6 +74,18 @@ export function DecisionModelSettingsView({ settings, choices, saving, testing, 
         <ToggleField label="Allow company-sponsored background decisions" checked={draft.allowBackground} onChange={allowBackground => setDraft(value => ({ ...value, allowBackground }))} />
         <p className="text-xs text-muted-foreground">Background features can charge this connection without a responsible person. These requests appear as Paperclip services.</p>
       </div>
+      <details className="space-y-3 rounded-md border border-border p-3">
+        <summary className="cursor-pointer text-sm font-medium">Advanced settings</summary>
+        <p className="text-xs text-muted-foreground">Choose which features use the decision model. An answer can skip work or add a check, never grant access or approve anything.</p>
+        {featureGroups.map(group => <div key={group} className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
+          {DECISION_FEATURE_KEYS.filter(key => DECISION_FEATURES[key].group === group).map(key => <div key={key} className="space-y-1">
+            <ToggleField label={DECISION_FEATURES[key].label} checked={draftFeatures[key]}
+              onChange={checked => setDraft(value => ({ ...value, features: { ...normalizeDecisionFeatures(value.features), [key]: checked } }))} />
+            <p className="text-xs text-muted-foreground">{DECISION_FEATURES[key].description}</p>
+          </div>)}
+        </div>)}
+      </details>
     </fieldset>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {!dirty && unavailable && <p role="alert" className="text-sm text-destructive">{unavailable}</p>}

@@ -1,3 +1,5 @@
+import { decisionModelService } from "../decision-models.js";
+import { refineLivenessWithTurnOutcome, turnOutcomeFeature } from "../run-turn-outcome.js";
 import { ANTIGRAVITY_SWARM_UNAVAILABLE } from "../antigravity-swarm-refusal.js";
 import { notifyTerminalWorkspaceWork } from "../terminal-workspace-work.js";
 import { settleReattachRun } from "./run-admission.js";
@@ -3191,11 +3193,20 @@ export function createHeartbeatLifecycle(db: Db, dependencies: HeartbeatLifecycl
           return null;
         })
       : null;
-    const classification = classifyRunLiveness({
+    const livenessInput = {
       ...await buildRunLivenessInput(run, resultJson),
       authenticationRepairRequested: Boolean(authRepair?.interactionId),
       githubConnectionRequested: Boolean(githubConnectionRequest?.interactionId),
-    });
+    };
+    const regexClassification = classifyRunLiveness(livenessInput);
+    // Only a `plan_only` result is re-checked; see run-turn-outcome.ts.
+    const runIssueId = typeof run.contextSnapshot?.issueId === "string" ? run.contextSnapshot.issueId : undefined;
+    const classification = await refineLivenessWithTurnOutcome(regexClassification, livenessInput, (request) =>
+      decisionModelService(db).decide({ companyId: run.companyId, feature: turnOutcomeFeature, actor: { type: "system" }, issueId: runIssueId }, request))
+      .catch((error) => {
+        logger.warn({ err: error, runId: run.id }, "Turn outcome check failed; keeping the liveness classification");
+        return regexClassification;
+      });
     return db
       .update(heartbeatRuns)
       .set({

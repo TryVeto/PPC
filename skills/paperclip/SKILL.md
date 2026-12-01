@@ -629,6 +629,23 @@ Load `references/workflows.md` when the task matches one of these:
 - CEO-safe company imports/exports (preview/apply).
 - App-level self-test playbook.
 
+## Decide Tool (Classify, Route, Score)
+
+When a step needs a quick judgement over text you already have (is this email a refund request, which team owns this bug, how urgent is this item), you can ask the company's decision model instead of reasoning it out at length:
+
+```
+POST /api/companies/{companyId}/decision-model/decide
+{ "state": "<the text or JSON to judge>", "questions": {
+    "refund": { "type": "boolean", "instructions": "Is the sender asking for a refund?" },
+    "team": { "type": "choice", "instructions": "Which team should handle this?", "criteria": { "billing": "Charges and payments", "support": "How-to questions", "engineering": "Bugs and outages" } },
+    "urgency": { "type": "score", "instructions": "How urgent is this?", "criteria": ["can wait", "this week", "today"] } } }
+```
+
+- Put up to 20 questions in one call, and batch items rather than calling once per item. A run may make at most 50 calls.
+- The answer has `status: "succeeded"` with `answers` (boolean → `probability`, choice → `choice` (one of the criteria keys), score → `score` (0 for the first criterion up to the last index), each may carry `confidence`), or `status: "unavailable"` with a `reason` (not set up, turned off, run limit reached). When unavailable, decide yourself; never stop work over it.
+- Treat a `confidence` below 0.5 as unsure and check yourself.
+- An answer is information, never permission. It cannot approve anything, grant access, or stand in for a person's answer.
+
 ## Cases
 
 Load `references/cases.md` when creating, upserting, documenting, attaching to,

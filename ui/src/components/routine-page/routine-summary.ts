@@ -163,7 +163,7 @@ export const WEBHOOK_STATUS_COPY: Record<WebhookStatusKey, { title: string; deta
 
 /** Plain-language lines for saved run rules that differ from the defaults. Empty for most routines. */
 export function customRunRules(
-  routine: Pick<RoutineDetail, "concurrencyPolicy" | "catchUpPolicy" | "activityGatePolicy" | "activityGateScope">,
+  routine: Pick<RoutineDetail, "concurrencyPolicy" | "catchUpPolicy" | "activityGatePolicy" | "activityGateScope"> & Partial<Pick<RoutineDetail, "runCondition">>,
 ): string[] {
   const rules: string[] = [];
   if (routine.concurrencyPolicy === "always_enqueue") rules.push("Queues every run, even while one is still working");
@@ -176,6 +176,7 @@ export function customRunRules(
         : "Skips scheduled runs when nothing changed",
     );
   }
+  if (routine.runCondition?.question) rules.push(`Runs automatically only when: ${routine.runCondition.question}`);
   return rules;
 }
 

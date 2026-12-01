@@ -250,6 +250,19 @@ describe("company decision service", () => {
       expect(f.provider).toHaveBeenCalledOnce();
     } finally { finishProvider(); await pending.catch(() => undefined); }
   });
+  it("saves per-feature switches and refuses a feature whose switch is off", async () => {
+    const f = await fixture();
+    expect((await f.service.settings(f.companyId)).features).toEqual({ agentDecide: true, turnOutcome: false, routineConditions: true });
+    const gated = defineDecisionFeature("tests.gated", { background: true, toggle: "turnOutcome" });
+    const system = { companyId: f.companyId, feature: gated, actor: { type: "system" as const } };
+    expect(await f.service.availability(system)).toEqual({ available: false, reason: "feature_disabled" });
+    await f.service.configure(f.companyId, "alice", { ...f.config, features: { turnOutcome: true } });
+    expect((await f.service.settings(f.companyId)).features).toEqual({ agentDecide: true, turnOutcome: true, routineConditions: true });
+    expect(await f.service.availability(system)).toEqual({ available: true });
+    // A save without `features` keeps the saved switches.
+    await f.service.configure(f.companyId, "alice", { ...f.config, allowBackground: true });
+    expect((await f.service.settings(f.companyId)).features.turnOutcome).toBe(true);
+  });
   it("starts unconfigured with background sponsorship on and makes availability free", async () => {
     const f = await fixture();
     await db.delete(companyDecisionModels).where(eq(companyDecisionModels.companyId, f.companyId));

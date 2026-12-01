@@ -8,23 +8,65 @@ export const DECISION_MODELS = {
   typesafe: { id: "jev-1.13.0", name: "Jev 1.13" },
 } as const;
 export type DecisionProvider = keyof typeof DECISION_MODELS;
+
+/**
+ * Optional uses of the decision model, each with its own switch under the
+ * company's decision model settings. All are zero-authority: an answer can
+ * skip work or add a check, never grant access or approve anything.
+ * Adapted from Craft Agents' decision layer (Apache-2.0).
+ */
+export const DECISION_FEATURES = {
+  agentDecide: {
+    group: "Agents",
+    label: "Agent decide tool",
+    description: "Let agents classify, route and score items with the decision model during a run.",
+    // Acts only when an agent calls it.
+    defaultEnabled: true,
+  },
+  turnOutcome: {
+    group: "Agents",
+    label: "Turn outcome",
+    description: "When a run ends by asking you something or reporting a blocker, don't auto-continue it.",
+    // Changes run follow-up on its own, so it starts off.
+    defaultEnabled: false,
+  },
+  routineConditions: {
+    group: "Routines",
+    label: "Routine conditions",
+    description: "Let a routine check a yes/no condition before a scheduled or webhook run starts, and skip the run when the answer is no.",
+    // Acts only on routines that have a condition.
+    defaultEnabled: true,
+  },
+} as const satisfies Record<string, { group: string; label: string; description: string; defaultEnabled: boolean }>;
+export type DecisionFeatureKey = keyof typeof DECISION_FEATURES;
+export const DECISION_FEATURE_KEYS = Object.keys(DECISION_FEATURES) as DecisionFeatureKey[];
+export type DecisionFeatureToggles = Record<DecisionFeatureKey, boolean>;
+/** Fill each feature's default and drop unknown keys. Safe on any stored value. */
+export function normalizeDecisionFeatures(stored: unknown): DecisionFeatureToggles {
+  const source = stored !== null && typeof stored === "object" && !Array.isArray(stored) ? stored as Record<string, unknown> : {};
+  return Object.fromEntries(DECISION_FEATURE_KEYS.map(key => [key, typeof source[key] === "boolean" ? source[key] : DECISION_FEATURES[key].defaultEnabled])) as DecisionFeatureToggles;
+}
+export const decisionFeatureTogglesSchema = z.object(Object.fromEntries(DECISION_FEATURE_KEYS.map(key => [key, z.boolean().optional()])) as Record<DecisionFeatureKey, z.ZodOptional<z.ZodBoolean>>).strict();
+
 export const updateDecisionModelSchema = z.object({
   enabled: z.boolean(),
   connectionId: z.string().uuid().nullable(),
   grantId: z.string().uuid().nullable(),
   allowBackground: z.boolean().optional(),
+  features: decisionFeatureTogglesSchema.optional(),
 }).refine(v => Boolean(v.connectionId) === Boolean(v.grantId) && (!v.enabled || Boolean(v.connectionId)), {
   message: "Select a connection before enabling decisions",
 });
 export type UpdateDecisionModel = z.infer<typeof updateDecisionModelSchema>;
 export interface DecisionModelSettings extends UpdateDecisionModel {
   allowBackground: boolean;
+  features: DecisionFeatureToggles;
   companyId: string;
   provider: DecisionProvider | null;
   model: string | null;
 }
 export type DecisionConnectionChoice = AiManagedConnectionSummary & { decisionModel: string };
-export type DecisionUnavailableReason = "not_configured" | "disabled" | "connection_unavailable" | "incompatible_connection" | "access_denied" | "responsible_user_missing" | "background_disabled" | "budget_blocked";
+export type DecisionUnavailableReason = "not_configured" | "disabled" | "connection_unavailable" | "incompatible_connection" | "access_denied" | "responsible_user_missing" | "background_disabled" | "budget_blocked" | "feature_disabled" | "run_limit_reached";
 export type DecisionAvailability = { available: true } | { available: false; reason: DecisionUnavailableReason };
 const instructions = z.string().trim().min(1).max(8000);
 export const decisionQuestionSchema = z.discriminatedUnion("type", [

@@ -60,6 +60,7 @@ POST /api/companies/{companyId}/routines
 | `catchUpPolicy` | no | See below |
 | `activityGatePolicy` | no | `always` (default) or `require_external_activity`; see below |
 | `activityGateScope` | no | `company` (default) or `project`; see below |
+| `runCondition` | no | `{ "question": "...", "threshold": 0.5 }` or `null`; see **Run Conditions** |
 
 ---
 
@@ -83,6 +84,21 @@ Controls what happens with scheduled runs that were missed, for example during s
 |--------|-----------|
 | `skip_missed` **(default)** | Missed runs are dropped |
 | `enqueue_missed_with_cap` | Missed runs are enqueued, capped at 25 |
+
+---
+
+## Run Conditions
+
+`runCondition` asks the company's decision model a yes/no question before a **scheduled or webhook** run starts. Manual and API runs always start.
+
+```json
+{ "runCondition": { "question": "Does this webhook describe a new customer order (not a refund or a test)?", "threshold": 0.5 } }
+```
+
+- The model sees the routine's title and description, which trigger fired, the webhook payload (trimmed), and activity since the last run.
+- When the chance of "yes" is below `threshold` (0.05–0.95, default 0.5), the run is skipped and recorded with reason `condition_not_met`.
+- When the decision model is not set up, turned off, or fails, the run starts as usual. A condition can only skip a run, never start one.
+- Write the question so that "yes" means "run". Set `runCondition` to `null` to remove it.
 
 ---
 

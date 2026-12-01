@@ -39,6 +39,7 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   no_external_activity: "Skipped — no activity since last run",
   paused: "Skipped — loop paused",
   worktree_execution_cutoff: "Skipped — worktree execution cutoff",
+  condition_not_met: "Skipped — run condition not met",
 };
 
 /**
