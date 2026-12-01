@@ -127,7 +127,7 @@ export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
       <div className="flex items-center justify-between gap-2">
         <label htmlFor="auto-model-selection-enabled" className="text-sm">Route tasks by job type</label>
         <ToggleSwitch id="auto-model-selection-enabled" checked={current.enabled}
-          disabled={!view.canManage || saving}
+          disabled={!view.canManage || saving || (!view.availability.available && !current.enabled)}
           onCheckedChange={(enabled) => setDraft({ ...current, enabled })} />
       </div>
       {!view.availability.available && (
