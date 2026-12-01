@@ -1,16 +1,28 @@
 import type { Db } from "@paperclipai/db";
-import type { CaseWorkflowTransition } from "@paperclipai/shared";
+import type { CaseWorkflowTransition, WorkflowGraph } from "@paperclipai/shared";
+import { conflict } from "../errors.js";
 import { documentService } from "./documents.js";
 import { getWorkflow, getWorkflowMetadata } from "./workflows.js";
 import { persistActivity, type ActivityPublication } from "./activity-log.js";
 import type { CaseHandoffRow } from "./case-handoffs.js";
 
 export async function captureCaseWorkflow(db: Db, companyId: string,
-  current: { workflowId: string | null; phase: string | null }, issueId: string,
-  phase: string, workflowId?: string | null) {
+  current: { workflowId: string | null; phase: string | null; workflowGraph: WorkflowGraph | null }, issueId: string,
+  phase: string, workflowId?: string | null, agentId?: string) {
+  if (current.workflowGraph && workflowId !== undefined && workflowId !== current.workflowId) {
+    throw conflict("A case with a workflow graph keeps its original workflow until completion");
+  }
   const previous = current.workflowId ? await getWorkflowMetadata(db, companyId, current.workflowId) : null;
-  const selected = workflowId ? await getWorkflow(db, companyId, workflowId) : null;
-  const next = workflowId === undefined ? previous : selected;
+  const selected = workflowId && !current.workflowGraph ? await getWorkflow(db, companyId, workflowId) : null;
+  const next = workflowId === undefined || current.workflowGraph ? previous : selected;
+  if (selected?.graph) {
+    const start = selected.graph.nodes.find(node => !selected.graph!.edges.some(edge => edge.to === node.id));
+    if (start?.type !== "step" || start.id !== phase || start.agentId !== agentId) {
+      throw conflict("Start this workflow at its assigned first step", {
+        phase: start?.id, agentId: start?.type === "step" ? start.agentId : undefined,
+      });
+    }
+  }
   const document = await documentService(db).getIssueDocumentByKey(issueId, "workflow");
   const revisionId = document?.latestRevisionId ?? null;
   const transition: CaseWorkflowTransition = {
@@ -18,7 +30,7 @@ export async function captureCaseWorkflow(db: Db, companyId: string,
     to: { workflowId: next?.id ?? null, name: next?.name ?? null, phase },
     documentRevisionId: revisionId,
   };
-  return { workflowTransition: transition, workflowPrompt: selected?.prompt ?? null,
+  return { workflowGraph: selected?.graph ?? null, workflowTransition: transition, workflowPrompt: selected?.prompt ?? null,
     baseWorkflowDocumentRevisionId: revisionId };
 }
 

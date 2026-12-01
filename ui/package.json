@@ -29,6 +29,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@xyflow/react": "12.12.1",
     "@assistant-ui/react": "0.15.22",
     "@base-ui/react": "^1.7.0",
     "@codemirror/lang-yaml": "^6.1.3",

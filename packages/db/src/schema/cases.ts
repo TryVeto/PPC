@@ -20,7 +20,7 @@ import { issues } from "./issues.js";
 import { labels } from "./labels.js";
 import { projects } from "./projects.js";
 import { workflows } from "./workflows.js";
-import type { CaseWorkflowTransition } from "@paperclipai/shared";
+import type { CaseWorkflowTransition, WorkflowGraph } from "@paperclipai/shared";
 
 export const cases = pgTable(
   "cases",
@@ -30,6 +30,7 @@ export const cases = pgTable(
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     workIssueId: uuid("work_issue_id").references(() => issues.id, { onDelete: "restrict" }),
     phase: text("phase"),
+    workflowGraph: jsonb("workflow_graph").$type<WorkflowGraph>(),
     workflowId: uuid("workflow_id").references(() => workflows.id, { onDelete: "restrict" }),
     handoffVersion: integer("handoff_version").notNull().default(0),
     caseNumber: integer("case_number").notNull(),
@@ -207,6 +208,7 @@ export const caseHandoffs = pgTable("case_handoffs", {
   destinationKind: text("destination_kind").$type<"agent" | "done">().notNull().default("agent"),
   toAgentId: uuid("to_agent_id").references(() => agents.id, { onDelete: "restrict" }),
   phase: text("phase").notNull(),
+  workflowGraph: jsonb("workflow_graph").$type<WorkflowGraph>(),
   instructions: text("instructions").notNull(),
   commentId: uuid("comment_id"),
   actorType: text("actor_type").$type<"agent" | "user" | "system">().notNull(),

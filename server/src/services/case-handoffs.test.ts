@@ -5,7 +5,7 @@ import express from "express";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
-import { activityLog, agentApiKeys, agentWakeupRequests, agents, authSessions, authUsers, boardApiKeys, companyMemberships, principalPermissionGrants, caseAccessSources, caseEvents, caseHandoffs, caseIssueLinks, cases, companies, createDb, documentRevisions, documents, dotAgentBindings, heartbeatRuns, issueComments, issueDocuments, issues, issueWorkProducts } from "@paperclipai/db";
+import { activityLog, agentApiKeys, agentWakeupRequests, agents, authSessions, authUsers, boardApiKeys, companyMemberships, principalPermissionGrants, caseAccessSources, caseEvents, caseHandoffs, caseIssueLinks, cases, companies, createDb, documentRevisions, documents, dotAgentBindings, heartbeatRuns, issueComments, issueDocuments, issueThreadInteractions, issues, issueWorkProducts } from "@paperclipai/db";
 import { startEmbeddedPostgresTestDatabase } from "../__tests__/helpers/embedded-postgres.js";
 import { caseHandoffRoutes } from "../routes/case-handoffs.js";
 import { errorHandler } from "../middleware/error-handler.js";
@@ -26,6 +26,8 @@ import type { AuthorizationActor } from "./authorization.js";
 import { recoveryService } from "./recovery/service.js";
 import { enrichCaseWork } from "./case-work-summary.js";
 import { workflowService } from "./workflows.js";
+import { workflowGateKinds, type WorkflowGraph } from "@paperclipai/shared";
+import * as workflowRouting from "./workflow-routing.js";
 
 describe("durable same-task case handoffs", () => {
   let temporary: Awaited<ReturnType<typeof startEmbeddedPostgresTestDatabase>>;
@@ -61,6 +63,92 @@ describe("durable same-task case handoffs", () => {
       workflow_document_text: "# Workflow\nTriage → implementation → verification → corrections → done." };
     return { companyId, triage, engineer, verifier, service, input };
   }
+
+  it.each(workflowGateKinds)("requires a fresh board confirmation for the %s gate", async kind => {
+    const f = await fixture();
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: "triage", type: "step", label: "Triage", agentId: f.triage, instructions: "Prepare work." },
+        { id: "review", type: "gate", label: "Verify evidence", kind },
+        { id: "build", type: "step", label: "Build", agentId: f.engineer, instructions: "Complete work." },
+        { id: "finish", type: "end", label: "Complete" },
+      ],
+      edges: [
+        { from: "triage", to: "review", kind: "next" }, { from: "review", to: "build", kind: "next" },
+        { from: "build", to: "finish", kind: "next" },
+      ],
+    };
+    const service = workflowService(db);
+    const workflow = await service.write(f.companyId, board, { name: "Graph", graph });
+    expect(workflow.prompt).toContain("Approve workflow gate: review");
+    const { workflow_document_text: _text, ...kickoff } = f.input;
+    const started = await f.service.handoff(f.companyId, board, { ...kickoff, workflowId: workflow.id });
+    await queue(() => new Date(Date.now() + 60_000)).worker.sweepPending();
+    const [issue] = await db.select().from(issues).where(eq(issues.id, started.taskId));
+    const next = { case: { id: started.caseId }, phase: "build", toAgentId: f.engineer, idempotencyKey: randomUUID(),
+      expectedHandoffVersion: started.handoffVersion, expectedIssueStatusVersion: issue!.statusVersion, instructions: "Review the current build." };
+
+    // Redraw the reusable workflow without its gate. This case still uses its original graph.
+    await service.write(f.companyId, board, { graph: { nodes: graph.nodes.filter(node => node.type !== "gate"),
+      edges: [{ from: "triage", to: "build", kind: "next" }, { from: "build", to: "finish", kind: "next" }] } }, workflow.id);
+    await expect(f.service.handoff(f.companyId, board, { ...next, workflowId: null })).rejects.toThrow("original workflow");
+    await expect(f.service.handoff(f.companyId, board, { case: next.case, to: "done", phase: "done", idempotencyKey: randomUUID(),
+      expectedHandoffVersion: next.expectedHandoffVersion, expectedIssueStatusVersion: next.expectedIssueStatusVersion,
+      instructions: "Finish" })).rejects.toThrow("not reachable");
+    await expect(f.service.handoff(f.companyId, board, next)).rejects.toMatchObject({ details: { code: "workflow_gate_needs_human_approval", kind } });
+
+    const confirmation = { companyId: f.companyId, issueId: started.taskId, kind: "request_confirmation", status: "accepted",
+      title: "Approve workflow gate: review", payload: { version: 1 as const, prompt: "Verify the current build.", allowDeclineReason: true },
+      result: { version: 1 as const, outcome: "accepted" as const }, resolvedAt: new Date(), resolvedByUserId: "reviewer" };
+    await db.insert(issueThreadInteractions).values([
+      { ...confirmation, createdAt: new Date(0) },
+      { ...confirmation, resolvedByAgentId: f.verifier },
+    ]);
+    await expect(f.service.handoff(f.companyId, board, next)).rejects.toMatchObject({ details: { code: "workflow_gate_needs_human_approval" } });
+    await db.insert(issueThreadInteractions).values(confirmation);
+    const delivered = await f.service.handoff(f.companyId, board, next);
+    expect(delivered.handoffVersion).toBe(started.handoffVersion + 1);
+    const [current] = await db.select().from(cases).where(eq(cases.id, started.caseId));
+    expect(current?.phase).toBe("build");
+    expect(current?.workflowGraph).toEqual(graph);
+  });
+
+  it("uses the company decision branch and the existing delivery path", async () => {
+    const f = await fixture();
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: "triage", type: "step", label: "Triage", agentId: f.triage, instructions: "Check the result." },
+        { id: "decision", type: "decision", label: "Next step", question: "Which kind of work remains?" },
+        { id: "build", type: "step", label: "Build", agentId: f.engineer, instructions: "Implement." },
+        { id: "verify", type: "step", label: "Verify", agentId: f.verifier, instructions: "Validate." },
+        { id: "finish", type: "end", label: "Complete" },
+      ],
+      edges: [
+        { from: "triage", to: "decision", kind: "next" },
+        { from: "decision", to: "build", kind: "next", branch: "Fix" },
+        { from: "decision", to: "verify", kind: "next", branch: "Ready" },
+        { from: "build", to: "finish", kind: "next" }, { from: "verify", to: "finish", kind: "next" },
+      ],
+    };
+    const workflow = await workflowService(db).write(f.companyId, board, { name: "Decision graph", graph });
+    const { workflow_document_text: _text, ...kickoff } = f.input;
+    const started = await f.service.handoff(f.companyId, board, { ...kickoff, workflowId: workflow.id });
+    await queue(() => new Date(Date.now() + 60_000)).worker.sweepPending();
+    const [issue] = await db.select().from(issues).where(eq(issues.id, started.taskId));
+    const proposal = { case: { id: started.caseId }, phase: "build", toAgentId: f.engineer, idempotencyKey: randomUUID(),
+      expectedHandoffVersion: started.handoffVersion, expectedIssueStatusVersion: issue!.statusVersion, instructions: "The changes are ready." };
+    const decide = vi.spyOn(workflowRouting, "chooseWorkflowBranch").mockResolvedValue("verify");
+    try {
+      const routed = await f.service.handoff(f.companyId, board, proposal);
+      expect(decide).toHaveBeenCalledWith(db, f.companyId, board, expect.objectContaining({ issueId: issue!.id, evidence: proposal.instructions }));
+      const [handoff] = await db.select().from(caseHandoffs).where(eq(caseHandoffs.id, routed.handoffId));
+      expect(handoff).toMatchObject({ phase: "verify", toAgentId: f.verifier });
+      await expect(f.service.handoff(f.companyId, board, proposal)).resolves.toMatchObject({ handoffId: routed.handoffId, replayed: true });
+      expect(decide).toHaveBeenCalledTimes(1);
+    } finally {
+      decide.mockRestore();
+    }
+  });
 
   function queue(now: () => Date, crashAfterCommit = false) {
     const wakeup = vi.fn(async (agentId: string, options: any) => {

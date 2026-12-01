@@ -18,6 +18,7 @@ import { QueryErrorState, queryViewKind, useQueryView } from "@/components/Query
 import { CaseDocumentPreview } from "@/components/cases/CaseDocumentPreview";
 import { CaseHandoffHistory } from "@/components/cases/CaseHandoffHistory";
 import { CaseStatus } from "@/components/cases/CaseStatus";
+import { WorkflowCanvas } from "@/components/workflows/WorkflowCanvas";
 import { CaseWorkSummary } from "@/components/cases/CaseWorkSummary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,6 +66,8 @@ export function CaseDetail() {
   });
   const agents = useMemo(() => new Map((agentsQuery.data ?? []).map(agent => [agent.id, agent])), [agentsQuery.data]);
 
+  const agentNames = useMemo(() => new Map((agentsQuery.data ?? []).map(agent => [agent.id, agent.name])), [agentsQuery.data]);
+
   useEffect(() => {
     setBreadcrumbs([{ label: "Cases", href: listPath }, { label: caseData?.identifier ?? caseIdentifier ?? "Case" }]);
   }, [setBreadcrumbs, listPath, caseData?.identifier, caseIdentifier]);
@@ -108,6 +111,11 @@ export function CaseDetail() {
 
     <div className="min-w-0 space-y-8">
       <CaseWorkSummary caseData={caseData} agents={agents} />
+      {caseData.workflowGraph && <section className="space-y-3" aria-label="Case workflow">
+        <h2 className="text-sm font-semibold">{caseData.workflow?.name ?? "Workflow"}</h2>
+        <div className="h-80 overflow-hidden rounded-lg border"><WorkflowCanvas key={caseData.id}
+          graph={caseData.workflowGraph} agentNames={agentNames} phase={caseData.phase} /></div>
+      </section>}
       {fields.length > 0 && <section className="space-y-3" aria-label="Case details">
         <h2 className="text-sm font-semibold">Details</h2>
         <CaseFieldsTable fields={Object.fromEntries(fields)} />

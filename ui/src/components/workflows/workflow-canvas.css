@@ -1,0 +1,30 @@
+.workflow-canvas {
+  --xy-edge-stroke: var(--muted-foreground);
+  --xy-edge-stroke-selected: var(--foreground);
+  --xy-edge-label-color: var(--foreground);
+  --xy-edge-label-background-color: var(--background);
+  --xy-connectionline-stroke: var(--ring);
+  --xy-controls-button-background-color: var(--background);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-handle-background-color: var(--muted-foreground);
+  --xy-handle-border-color: var(--card);
+}
+
+.workflow-canvas .react-flow__handle {
+  width: 0.55rem;
+  height: 0.55rem;
+}
+
+.workflow-canvas .react-flow__handle-top.source,
+.workflow-canvas .react-flow__handle-bottom.source { left: 56%; }
+.workflow-canvas .react-flow__handle-top.target,
+.workflow-canvas .react-flow__handle-bottom.target { left: 44%; }
+.workflow-canvas .react-flow__handle-left.source,
+.workflow-canvas .react-flow__handle-right.source { top: 56%; }
+.workflow-canvas .react-flow__handle-left.target,
+.workflow-canvas .react-flow__handle-right.target { top: 44%; }
+.workflow-canvas .target { background: var(--card); border-color: var(--muted-foreground); }
+.workflow-canvas-readonly .react-flow__handle { opacity: 0; }

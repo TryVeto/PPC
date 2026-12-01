@@ -15,6 +15,7 @@ import {
   Network,
   Boxes,
   Repeat,
+  Workflow,
   Layers,
   GitBranch,
   Package,
@@ -275,6 +276,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
             </>
           ) : null}
           <SidebarNavItem to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          {showCases && <SidebarNavItem to="/workflows" label="Workflows" icon={Workflow} />}
           <SidebarNavItem to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />
           {showCases ? (

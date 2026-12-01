@@ -490,11 +490,13 @@ async function loadCaseDetail(db: CaseRouteDb, row: typeof cases.$inferSelect, a
   const linkDecisions = await authorizationService(db).decideReads(actor, linkRows.map(item => ({
     type: "issue" as const, companyId: row.companyId, issueId: item.issue.id,
   })));
-  const [workSummary] = await enrichCaseWork(db, row.companyId, [row], actor);
+  const { workflowGraph, ...caseSummary } = row;
+  const [workSummary] = await enrichCaseWork(db, row.companyId, [caseSummary], actor);
   const visibleLinks = linkRows.filter((_, index) => linkDecisions[index]?.allowed);
   const linkBlockerAttention = await listIssueStatusBlockerAttention(db as Db, row.companyId, visibleLinks.map((item) => item.issue));
   return {
     ...workSummary!,
+    ...(actor.type === "board" && workSummary?.workIssue && workflowGraph ? { workflowGraph } : {}),
     ...taskDocumentRollup,
     parent: visibleParent,
     labels: labelRows.map((item) => item.label),
@@ -535,15 +537,18 @@ async function loadCaseDocumentLink(db: CaseRouteDb, input: { companyId: string;
     .then((rows) => rows[0] ?? null);
 }
 
+const { workflowGraph: _workflowGraph, ...caseListColumns } = getTableColumns(cases);
+type CaseListRow = Omit<typeof cases.$inferSelect, "workflowGraph">;
+
 async function includeCaseAncestors(
   db: CaseRouteDb,
   companyId: string,
-  baseRows: Array<typeof cases.$inferSelect>,
+  baseRows: CaseListRow[],
   actor: AuthorizationActor,
 ) {
   const baseIds = new Set(baseRows.map((row) => row.id));
   const rowsById = new Map(baseRows.map((row) => [row.id, row]));
-  const ancestorRows: Array<typeof cases.$inferSelect> = [];
+  const ancestorRows: CaseListRow[] = [];
   let pending = [...new Set(
     baseRows
       .map((row) => row.parentCaseId)
@@ -555,7 +560,7 @@ async function includeCaseAncestors(
 
   while (pending.length > 0) {
     const ancestors = await filterCasesForActor(db, actor, await db
-      .select()
+      .select(caseListColumns)
       .from(cases)
       .where(and(eq(cases.companyId, companyId), inArray(cases.id, pending), await caseReadSqlCondition(db, actor))));
     const nextPending = new Set<string>();
@@ -861,12 +866,12 @@ export function caseRoutes(db: Db, storage: StorageService) {
       query.sortDir === "asc" ? asc(sortColumn) : desc(sortColumn),
       desc(cases.updatedAt), desc(cases.createdAt), desc(cases.id),
     ];
-    const rows: Array<typeof cases.$inferSelect> = [];
+    const rows: CaseListRow[] = [];
     let authorizedSeen = 0;
     // Privacy is pushed down in SQL. Scope restrictions use the canonical batched
     // authorizer; advance until the requested number of authorized rows is found.
     for (let offset = 0; rows.length < query.limit; offset += 200) {
-      const candidates = await db.select().from(cases).where(and(...filters))
+      const candidates = await db.select(caseListColumns).from(cases).where(and(...filters))
         .orderBy(...order).limit(200).offset(offset);
       const authorized = await filterCasesForActor(db, req.actor, candidates);
       rows.push(...authorized.slice(Math.max(0, query.offset - authorizedSeen)));

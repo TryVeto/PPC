@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { createWorkflowSchema, updateWorkflowSchema, listWorkflowsSchema, readWorkflowQuerySchema } from "@paperclipai/shared";
+import { caseWorkflowDocumentTextSchema, listWorkflowsSchema, readWorkflowQuerySchema } from "@paperclipai/shared";
 import type { Db } from "@paperclipai/db";
 import { badRequest } from "../../errors.js";
 import { casesDisabledError } from "../cases-disabled.js";
@@ -9,12 +9,14 @@ import { runnerApiCallSchema, type RunnerApiCall } from "./runner-api-client.js"
 
 const retryKey = z.string().min(1).max(240);
 const workflowId = z.string().guid();
+const promptFields = z.object({ name: z.string().trim().min(1).max(200), prompt: caseWorkflowDocumentTextSchema }).strict();
 const schemas = {
   list_workflows: listWorkflowsSchema,
   read_workflow: readWorkflowQuerySchema.extend({ workflowId, responseText: runnerApiCallSchema.shape.responseText })
     .refine(input => !input.responseText?.offsetBytes || Boolean(input.snapshot), "Continuation pages require the snapshot returned by the first read"),
-  create_workflow: createWorkflowSchema.extend({ idempotencyKey: retryKey }),
-  update_workflow: updateWorkflowSchema.safeExtend({ workflowId, idempotencyKey: retryKey }),
+  create_workflow: promptFields.extend({ idempotencyKey: retryKey }),
+  update_workflow: promptFields.partial().extend({ workflowId, idempotencyKey: retryKey })
+    .refine(input => input.name !== undefined || input.prompt !== undefined, "Provide name or prompt"),
 };
 
 export async function executeNativeWorkflowTool(input: {

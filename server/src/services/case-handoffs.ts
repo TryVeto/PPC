@@ -18,6 +18,8 @@ import { instanceSettingsService } from "./instance-settings.js";
 import { issueService } from "./issues.js";
 import { documentService } from "./documents.js";
 import { applyCaseWorkflow, captureCaseWorkflow } from "./case-workflows.js";
+import { assertWorkflowGate } from "./workflow-gates.js";
+import { chooseWorkflowBranch, routeWorkflowHandoff, WorkflowBranchRequired } from "./workflow-routing.js";
 import type { CurrentCloudOwnerAuthority } from "./cloud-tenant-authority.js";
 import { resolveActorSourceTrustForIssue } from "./source-trust.js";
 import { completeTerminalCaseHandoffsForIssue, pendingCaseHandoffForRun } from "./heartbeat/case-handoff-lifecycle.js";
@@ -26,10 +28,22 @@ import { assertCaseHandoffDispatchAuthority, caseHandoffActorContext, loadCaseHa
 export type CaseHandoffRow = typeof caseHandoffs.$inferSelect;
 type CaseRow = typeof cases.$inferSelect;
 type IssueRow = typeof issues.$inferSelect;
+
+async function routeGraph(tx: Db, caseRow: CaseRow, issue: IssueRow, destination: string, evidence: string,
+  branches: ReadonlyMap<string, string>) {
+  if (!caseRow.workflowGraph) return null;
+  if (!caseRow.phase) throw conflict("The case is not at an active workflow step");
+  return routeWorkflowHandoff(caseRow.workflowGraph, caseRow.phase, destination, {
+    issueId: issue.id, evidence, branches,
+    checkGate: gate => assertWorkflowGate(tx, {
+      companyId: caseRow.companyId, caseId: caseRow.id, issueId: issue.id, phase: caseRow.phase!,
+    }, gate),
+  });
+}
 const PENDING = ["awaiting_release", "pending_dispatch", "awaiting_completion"] as const;
 
 function publicHandoff(row: CaseHandoffRow) {
-  const { actorContext: _actorContext, workflowPrompt: _prompt, baseWorkflowDocumentRevisionId: _base, ...publicRow } = row;
+  const { actorContext: _actorContext, workflowPrompt: _prompt, workflowGraph: _graph, baseWorkflowDocumentRevisionId: _base, ...publicRow } = row;
   return publicRow;
 }
 
@@ -303,7 +317,7 @@ export function caseHandoffService(db: Db) {
       details: { previousAssigneeAgentId: issue.assigneeAgentId, previousAssigneeUserId: issue.assigneeUserId,
         assigneeAgentId: row.toAgentId, assigneeUserId: null, changed: issue.assigneeAgentId !== row.toAgentId || Boolean(issue.assigneeUserId),
         caseId: row.caseId, handoffId: row.id, status: updated.status, statusVersion: updated.statusVersion } })).publication);
-    await tx.update(cases).set({ phase: row.phase, ...(workflowTransition ? { workflowId: workflowTransition.to.workflowId } : {}),
+    await tx.update(cases).set({ phase: row.phase, ...(row.workflowGraph ? { workflowGraph: row.workflowGraph } : {}), ...(workflowTransition ? { workflowId: workflowTransition.to.workflowId } : {}),
       updatedAt: new Date() }).where(eq(cases.id, row.caseId));
     const [applied] = await tx.update(caseHandoffs).set({ state: "pending_dispatch", appliedIssueStatusVersion: updated.statusVersion,
       workflowTransition, assignmentAppliedAt: new Date(), updatedAt: new Date() }).where(eq(caseHandoffs.id, row.id)).returning();
@@ -313,7 +327,7 @@ export function caseHandoffService(db: Db) {
 
   async function acceptTerminal(tx: Db, companyId: string, actor: AuthorizationActor, input: DoneCaseHandoffInput,
     source: typeof heartbeatRuns.$inferSelect | null, sourceIssue: IssueRow | null, fingerprint: string,
-    publications: ActivityPublication[]) {
+    publications: ActivityPublication[], branches: ReadonlyMap<string, string>) {
     let caseRow = await visible(actor, input.case.id, tx);
     if (caseRow.companyId !== companyId) throw notFound("Case not found");
     if (!caseRow.workIssueId) throw unprocessable("Terminal handoff requires an existing primary task");
@@ -339,6 +353,10 @@ export function caseHandoffService(db: Db) {
     await assertCaseContentsFitTask(tx, caseRow, issue);
     if ((await tx.select({ id: caseHandoffs.id }).from(caseHandoffs).where(and(eq(caseHandoffs.caseId, caseRow.id),
       inArray(caseHandoffs.state, PENDING))).limit(1)).length) throw conflict("A handoff is already pending for this case");
+    const routed = await routeGraph(tx, caseRow, issue, "done", input.instructions, branches);
+    if (routed?.type === "step") throw conflict(`The decision model chose ${routed.label}. Hand off to that step.`, {
+      phase: routed.id, agentId: routed.agentId,
+    });
     const who = identity(actor);
     const trust = await resolveActorSourceTrustForIssue({ db: tx, issue, actor: { ...who,
       agentId: actor.type === "agent" ? actor.agentId! : null, runId: source?.id ?? null } });
@@ -348,10 +366,11 @@ export function caseHandoffService(db: Db) {
       userId: actor.type === "board" ? actor.userId ?? undefined : undefined, runId: source?.id,
     }, { sourceTrust: trust ?? undefined }, tx);
     const version = caseRow.handoffVersion + 1;
-    const workflow = await captureCaseWorkflow(tx, companyId, caseRow, issue.id, "done");
+    const phase = routed?.type === "end" ? routed.id : "done";
+    const workflow = await captureCaseWorkflow(tx, companyId, caseRow, issue.id, phase);
     await tx.update(cases).set({ handoffVersion: version, updatedAt: new Date() }).where(eq(cases.id, caseRow.id));
     const [row] = await tx.insert(caseHandoffs).values({ id: randomUUID(), companyId, caseId: caseRow.id, issueId: issue.id,
-      version, ...workflow, destinationKind: "done", fromAgentId: issue.assigneeAgentId, toAgentId: null, phase: "done",
+      version, ...workflow, destinationKind: "done", fromAgentId: issue.assigneeAgentId, toAgentId: null, phase,
       instructions: input.instructions, commentId: comment.id, ...who, actorContext: caseHandoffActorContext(actor, companyId), sourceRunId: source?.id ?? null,
       responsibleUserId: issue.responsibleUserId, expectedIssueStatusVersion: issue.statusVersion,
       idempotencyKey: input.idempotencyKey, inputFingerprint: fingerprint, wakeupRequestId: randomUUID(), state: "awaiting_completion",
@@ -369,11 +388,12 @@ export function caseHandoffService(db: Db) {
     } = {}): Promise<HandoffCaseResult> {
       await assertEnabled(db);
       if (!companyAllowed(actor, companyId)) throw notFound("Company not found");
-      const who = identity(actor), input = handoffCaseSchema.parse(rawInput);
-      const fingerprint = createHash("sha256").update(canonical(input)).digest("hex");
-      const publications: ActivityPublication[] = [];
-      const outcome = await db.transaction(async transaction => {
+      const who = identity(actor), requested = handoffCaseSchema.parse(rawInput);
+      const fingerprint = createHash("sha256").update(canonical(requested)).digest("hex");
+      const branches = new Map<string, string>();
+      const attempt = (publications: ActivityPublication[]) => db.transaction(async transaction => {
         const tx = transaction as unknown as Db;
+        let input = requested;
         if (input.to !== "done") await notifyDeliveryWork(tx, DELIVERY_QUEUES.caseHandoffs, companyId);
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`case-handoff:${companyId}:${who.actorType}:${who.actorId}:${input.idempotencyKey}`}, 0))`);
         const [prior] = await tx.select().from(caseHandoffs).where(and(eq(caseHandoffs.companyId, companyId), eq(caseHandoffs.actorType, who.actorType),
@@ -411,7 +431,7 @@ export function caseHandoffService(db: Db) {
           if (!sourceIssue || sourceIssue.assigneeAgentId !== actor.agentId || sourceIssue.assigneeUserId || sourceIssue.executionRunId !== source.id) throw conflict("Source run no longer owns its task");
           if (sourceIssue && sourceIssue.workMode !== "standard") throw unprocessable("Case handoff is available in standard work mode");
         }
-        if (input.to === "done") return acceptTerminal(tx, companyId, actor, input, source, sourceIssue, fingerprint, publications);
+        if (input.to === "done") return acceptTerminal(tx, companyId, actor, input, source, sourceIssue, fingerprint, publications, branches);
         let caseRow = "id" in input.case ? await visible(actor, input.case.id, tx) : null;
         const priorWorkIssueId = caseRow?.workIssueId ?? null;
         if (caseRow && caseRow.companyId !== companyId) throw notFound("Case not found");
@@ -442,6 +462,25 @@ export function caseHandoffService(db: Db) {
           [caseRow] = await tx.select().from(cases).where(and(eq(cases.id, caseRow.id), eq(cases.companyId, companyId))).for("update");
           if (!caseRow || caseRow.handoffVersion !== input.expectedHandoffVersion || caseRow.workIssueId !== priorWorkIssueId) throw conflict("Case routing changed; reload before handing off");
           await assertCaseTrustedForExecution(tx, caseRow);
+          if (issue && caseRow.workflowGraph) {
+            if (input.workflowId !== undefined && input.workflowId !== caseRow.workflowId) {
+              throw conflict("A case with a workflow graph keeps its original workflow until completion");
+            }
+            // Reuse regular handoff authorization before a decision can spend money.
+            await authorizeTask(tx, actor, companyId, issue, issue.projectId, input.toAgentId, { validateRecipient: false });
+            await assertCaseContentsFitTask(tx, caseRow, issue);
+            if ((await tx.select({ id: caseHandoffs.id }).from(caseHandoffs).where(and(
+              eq(caseHandoffs.caseId, caseRow.id), inArray(caseHandoffs.state, PENDING),
+            )).limit(1)).length) throw conflict("A handoff is already pending for this case");
+            const routed = await routeGraph(tx, caseRow, issue, input.phase, input.instructions, branches);
+            if (routed?.type === "end") throw conflict("The decision model chose an end. Request a terminal handoff with to: done.");
+            if (routed?.type === "step") {
+              if (routed.id === input.phase && routed.agentId !== input.toAgentId) {
+                throw conflict("Hand off to the agent assigned to this workflow step", { phase: routed.id, agentId: routed.agentId });
+              }
+              input = { ...input, phase: routed.id, toAgentId: routed.agentId };
+            }
+          }
         }
         let projectId = caseRow?.projectId ?? ("create" in input.case ? input.case.create.projectId ?? null : null);
         let casePrivacyParent: IssueRow | null = null;
@@ -542,7 +581,7 @@ export function caseHandoffService(db: Db) {
           agentId: actor.type === "agent" ? actor.agentId! : undefined, userId: actor.type === "board" ? actor.userId ?? undefined : undefined, runId: source?.id,
         }, { sourceTrust: trust ?? undefined }, tx);
         const sourceRunId = issue.executionRunId ?? issue.checkoutRunId;
-        const workflow = await captureCaseWorkflow(tx, companyId, caseRow!, issue.id, input.phase, input.workflowId);
+        const workflow = await captureCaseWorkflow(tx, companyId, caseRow!, issue.id, input.phase, input.workflowId, input.toAgentId);
         if ((workflow.workflowPrompt?.length ?? 0) + (input.initialDocuments ?? []).reduce((total, doc) => total + doc.body.length, 0) > 200_000) {
           throw unprocessable("Workflow and initial document bodies must total at most 200000 characters");
         }
@@ -559,8 +598,19 @@ export function caseHandoffService(db: Db) {
         await notifyDeliveryWork(tx, DELIVERY_QUEUES.caseHandoffs, row.id);
         return result(row, issue, actor, false);
       });
-      publications.forEach(publishActivity);
-      return outcome;
+      // Release the transaction before calling the provider. The next attempt
+      // locks the same task and case and revalidates versions and authority.
+      while (true) {
+        try {
+          const publications: ActivityPublication[] = [];
+          const outcome = await attempt(publications);
+          publications.forEach(publishActivity);
+          return outcome;
+        } catch (error) {
+          if (!(error instanceof WorkflowBranchRequired)) throw error;
+          branches.set(error.node.id, await chooseWorkflowBranch(db, companyId, actor, error));
+        }
+      }
     },
 
     async list(actor: AuthorizationActor, caseId: string, options: { limit?: number; before?: string; cursor?: string } = {}) {

@@ -1,14 +1,16 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
-import { workflows, type Db } from "@paperclipai/db";
+import { agents, workflows, type Db } from "@paperclipai/db";
 import type { z } from "zod";
-import type { createWorkflowSchema, updateWorkflowSchema } from "@paperclipai/shared";
-import { conflict, notFound } from "../errors.js";
+import { caseWorkflowDocumentTextSchema, type createWorkflowSchema, type updateWorkflowSchema } from "@paperclipai/shared";
+import { conflict, forbidden, notFound, unprocessable } from "../errors.js";
 import { casesDisabledError } from "./cases-disabled.js";
 import { instanceSettingsService } from "./instance-settings.js";
 import { authorizeCaseCreation } from "./case-mutation-authorization.js";
 import type { AuthorizationActor } from "./authorization.js";
 import { persistActivity, publishActivity } from "./activity-log.js";
+
+import { compileWorkflowGraph } from "./workflow-compiler.js";
 
 export async function requireCasesEnabled(db: Db) {
   if (!(await instanceSettingsService(db).getExperimental()).enableCases) throw casesDisabledError();
@@ -45,19 +47,34 @@ export function workflowService(db: Db) {
         const tx = transaction as unknown as Db;
         await requireCasesEnabled(tx);
         await authorizeCaseCreation(tx, actor, { companyId });
-        if (id) await getWorkflow(tx, companyId, id);
+        const [prior] = id ? await tx.select({ graph: workflows.graph }).from(workflows)
+          .where(and(eq(workflows.id, id), eq(workflows.companyId, companyId))).for("update") : [];
+        if (id && !prior) throw notFound("Workflow not found");
+        const { graph, ...values } = input;
+        if (graph) {
+          if (actor.type !== "board") throw forbidden("Only the board can edit workflow graphs");
+          const agentIds = [...new Set(graph.nodes.flatMap(node => node.type === "step" ? [node.agentId] : []))];
+          const matches = await tx.select({ id: agents.id }).from(agents)
+            .where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)));
+          if (matches.length !== agentIds.length) throw unprocessable("All workflow agents must belong to this company");
+          const compiled = caseWorkflowDocumentTextSchema.safeParse(compileWorkflowGraph(graph));
+          if (!compiled.success) throw unprocessable("The compiled workflow is too long");
+          values.prompt = compiled.data;
+        } else if (prior?.graph && values.prompt !== undefined) {
+          throw conflict("Edit the workflow graph to change its prompt");
+        }
         const who = actor.type === "agent" ? { actorType: "agent" as const, actorId: actor.agentId!, agentId: actor.agentId! }
           : { actorType: "user" as const, actorId: actor.userId ?? "board" };
         const [row] = id
-          ? await tx.update(workflows).set({ ...input, updatedAt: new Date() })
+          ? await tx.update(workflows).set({ ...values, graph, updatedAt: new Date() })
             .where(and(eq(workflows.id, id), eq(workflows.companyId, companyId))).returning()
-          : await tx.insert(workflows).values({ companyId, ...input as z.infer<typeof createWorkflowSchema>,
+          : await tx.insert(workflows).values({ companyId, name: values.name!, prompt: values.prompt!, graph,
             createdByAgentId: actor.type === "agent" ? actor.agentId : null,
             createdByUserId: actor.type === "board" ? actor.userId : null }).returning();
         if (!row) throw notFound("Workflow not found");
         const { publication } = await persistActivity(tx, { companyId, ...who, runId: actor.runId ?? null,
           action: id ? "workflow.updated" : "workflow.created", entityType: "workflow", entityId: row.id,
-          details: { name: row.name, promptChanged: input.prompt !== undefined } });
+          details: { name: row.name, promptChanged: values.prompt !== undefined } });
         return { row, publication };
       });
       publishActivity(result.publication);
