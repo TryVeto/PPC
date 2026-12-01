@@ -15,6 +15,7 @@ export type NavShortcutId =
   | "overview"
   | "files"
   | "chats"
+  | "sessions"
   | "agents"
   | "settings";
 
@@ -36,8 +37,9 @@ export const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: "loops", key: "l", label: "Loops", path: "/routines" },
   { id: "overview", key: "a", label: "Overview", path: "/overview" },
   { id: "files", key: "f", label: "Files", path: "/artifacts" },
-  { id: "chats", key: "m", label: "Chat", path: "/chats" },
-  { id: "agents", key: "e", label: "Agents", path: "/agents" },
+  { id: "chats", key: "m", label: "Agents", path: "/chats" },
+  { id: "sessions", key: "o", label: "Sessions", path: "/sessions" },
+  { id: "agents", key: "e", label: "All agents", path: "/agents" },
   { id: "settings", key: "s", label: "Settings", path: "/company/settings" },
 ];
 
@@ -81,18 +83,16 @@ export function modKeyLabel(): string {
 
 /** Bare-key shortcuts shown on buttons (the defaults). */
 export const NEW_TASK_KEYS = ["N"] as const;
-export const SIDEBAR_TOGGLE_KEYS = ["["] as const;
+
+/** Folds the sidebar to its icon rail and back. Bare [ still works too. */
+export function sidebarToggleKeys(): string[] {
+  return [modKeyLabel(), "\\"];
+}
 
 /** Keycaps for New task, honouring Settings › Shortcuts. */
 export function newTaskKeys(): string[] {
   const override = readShortcutOverrides().newTask;
   return override ? bindingKeycaps(override) : [...NEW_TASK_KEYS];
-}
-
-/** Keycaps for the sidebar toggle, honouring Settings › Shortcuts. */
-export function sidebarToggleKeys(): string[] {
-  const override = readShortcutOverrides().toggleSidebar;
-  return override ? bindingKeycaps(override) : [...SIDEBAR_TOGGLE_KEYS];
 }
 
 export function commandMenuKeys(): string[] {

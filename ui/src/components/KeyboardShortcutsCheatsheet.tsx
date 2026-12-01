@@ -36,6 +36,13 @@ export const PAGE_SHORTCUT_SECTIONS: ShortcutSection[] = [
     ],
   },
   {
+    title: "Sessions",
+    shortcuts: [
+      { keys: [modKeyLabel(), "T"], label: "New session pane", combo: true },
+      { keys: [modKeyLabel(), "W"], label: "Close focused pane", combo: true },
+    ],
+  },
+  {
     title: "Task detail",
     shortcuts: [
       { keys: ["y"], label: "Quick-archive back to inbox" },
@@ -66,6 +73,7 @@ function buildSections(overrides: ShortcutOverrides): ShortcutSection[] {
           const keys = bindingKeycaps(binding);
           return { keys, label: shortcut.label, combo: keys.length > 1 };
         })),
+        { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
         { keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true },
       ],
     },

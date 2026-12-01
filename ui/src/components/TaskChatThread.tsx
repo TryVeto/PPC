@@ -431,6 +431,8 @@ export type TaskChatThreadProps = ComponentProps<typeof IssueChatThread> & {
   onRetryInitialHistory?: () => void;
   onOpenSkill?: (skillId: string, name: string) => void;
   onDismissInteraction?: (interaction: IssueThreadInteraction) => Promise<void>;
+  /** Replaces the plain empty message once history has loaded with nothing in it. */
+  emptyState?: ReactNode;
 };
 
 type PendingComposerInput =
@@ -535,6 +537,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     composerPause,
     composerDisabledReason,
     emptyMessage = "No messages yet.",
+    emptyState,
     companyId,
     linkedRuns,
     liveRuns,
@@ -2932,6 +2935,11 @@ export function TaskChatThread(props: TaskChatThreadProps) {
   );
   const runtimeComposerDisabledReason = composerDisabledReason ?? undefined;
   const hasAgentAssignee = Boolean(submissionAgentId ?? issueAssigneeAgentId);
+  // Cmd/Ctrl+Enter sends wait in the queue; plain Enter sends steer the live run.
+  const [heldClientRequestIds, setHeldClientRequestIds] = useState<ReadonlySet<string>>(() => new Set());
+  const holdInQueue = useCallback((clientRequestId: string) => {
+    setHeldClientRequestIds(previous => new Set(previous).add(clientRequestId));
+  }, []);
   const handleThreadAdd = useCallback(
     async (...args: Parameters<typeof onAdd>) => {
       args[4] ??= crypto.randomUUID();
@@ -3489,9 +3497,11 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                             <CoordinatorChatHandoffStatus query={taskHandoffs} scroll={!!scrollingHistory} />
                           </div>
                         ) : null}
-                        <div role={historyPending ? "status" : undefined} className="px-3 py-10 text-center text-sm text-muted-foreground">
-                          {historyPending ? "Loading task history…" : emptyMessage}
-                        </div>
+                        {emptyState && !historyPending ? emptyState : (
+                          <div role={historyPending ? "status" : undefined} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                            {historyPending ? "Loading task history…" : emptyMessage}
+                          </div>
+                        )}
                         {bottomBlockerLinks ? (
                           <div
                             className={cn(
@@ -3688,6 +3698,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                           onEdit={beginQueuedEdit}
                           editingCommentId={queuedEdit?.commentId ?? null}
                           autoSteerDelayMs={queuedMessageAutoSteerDelayMs}
+                          heldClientRequestIds={heldClientRequestIds}
                           onReorder={async (orderedCommentIds, revision) => {
                             if (!onReorderQueuedComments)
                               throw new Error("Queue reordering is unavailable.");
@@ -3733,6 +3744,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                             !("clientStatus" in comment && comment.clientStatus)
                           ).map((comment) => comment.clientRequestId!))}
                           onStop={liveRun ? onCancelRun : undefined}
+                          onHoldInQueue={holdInQueue}
                           confirmedStoppedRunIds={confirmedStoppedRunIds}
                           stopPending={stopPending}
                           stopScope={stopScope}
