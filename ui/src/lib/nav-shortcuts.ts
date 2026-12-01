@@ -8,6 +8,7 @@
 export type NavShortcutId =
   | "home"
   | "inbox"
+  | "approvals"
   | "tasks"
   | "projects"
   | "loops"
@@ -31,6 +32,7 @@ export interface NavShortcut {
 export const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: "home", key: "h", label: "Home", path: "/home" },
   { id: "inbox", key: "i", label: "Inbox", path: "/inbox" },
+  { id: "approvals", key: "p", label: "Approvals", path: "/approvals" },
   { id: "tasks", key: "t", label: "Tasks", path: "/issues" },
   { id: "projects", key: "b", label: "Projects", path: "/projects" },
   { id: "loops", key: "l", label: "Loops", path: "/routines" },
@@ -72,6 +74,11 @@ function isApplePlatform(): boolean {
 export function modKeyLabel(): string {
   return isApplePlatform() ? "⌘" : "Ctrl";
 }
+
+export const HISTORY_SHORTCUTS = [
+  { key: "[", delta: -1, label: "Go back" },
+  { key: "]", delta: 1, label: "Go forward" },
+] as const;
 
 /** Bare-key shortcuts shown on buttons. N, C and Q all open the quick add. */
 export const NEW_TASK_KEYS = ["N"] as const;
