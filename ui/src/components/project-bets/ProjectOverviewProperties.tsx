@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { BetMark } from "./BetParts";
-import { formatTargetDate, issueStatusLabel } from "./project-bets";
+import { formatTargetDate, issueStatusLabel, plural } from "./project-bets";
 
 export function ProjectOverviewProperties({ project, agents, rail, onUpdate }: {
   project: Project;
@@ -108,7 +108,7 @@ export function ProjectOverviewProperties({ project, agents, rail, onUpdate }: {
         <ProjectAccessMembers
           project={project}
           canManage={canManageMembers}
-          trigger={chip("Members", members.data?.length ? `${members.data.length} members` : canManageMembers ? "Add members" : "View members", <UsersRound aria-hidden="true" />, !members.data?.length)}
+          trigger={chip("Members", members.data?.length ? plural(members.data.length, "member") : canManageMembers ? "Add members" : "View members", <UsersRound aria-hidden="true" />, !members.data?.length)}
         />
       ),
     },
