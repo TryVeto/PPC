@@ -86,6 +86,7 @@ export interface Routine {
   catchUpPolicy: string;
   activityGatePolicy: string;
   activityGateScope: string;
+  issueStateRouting?: boolean;
   originKind?: string;
   originId?: string | null;
   variables: RoutineVariable[];
@@ -131,6 +132,7 @@ export interface RoutineRevisionSnapshotRoutineV1 {
   catchUpPolicy: RoutineCatchUpPolicy;
   activityGatePolicy: RoutineActivityGatePolicy;
   activityGateScope: RoutineActivityGateScope;
+  issueStateRouting?: boolean;
   originKind?: string;
   originId?: string | null;
   variables: RoutineVariable[];
