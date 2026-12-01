@@ -145,7 +145,7 @@ describe("project overview", () => {
       { status: "in_review", assigneeAgentId: null, assigneeUserId: "user" },
       { status: "blocked", assigneeAgentId: null, assigneeUserId: null },
       { status: "cancelled", assigneeAgentId: "dana", assigneeUserId: null },
-    ];
+    ] as const;
     expect(projectTaskProgress(issues, "status")).toEqual([
       { key: "in_review", done: 0, total: 1 },
       { key: "blocked", done: 0, total: 1 },
