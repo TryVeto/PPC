@@ -61,7 +61,7 @@ import { SidebarCollapseToggle, SidebarRail, openCommandMenu } from "./SidebarRa
 import { Kbd } from "./Kbd";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
 import { useSidebar } from "../context/SidebarContext";
-import { NEW_TASK_KEYS, commandMenuKeys, navShortcutKeys } from "@/lib/nav-shortcuts";
+import { newTaskKeys, commandMenuKeys, navShortcutKeys } from "@/lib/nav-shortcuts";
 
 export function Sidebar({ children }: { children?: ReactNode }) {
   const { enabled } = useCoordinatorWorkspaceEnabled();
@@ -212,7 +212,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               <Plus className="size-3" />
             </span>
             <span className="min-w-0 flex-1 truncate text-left">New task</span>
-            <Kbd keys={NEW_TASK_KEYS} className="ml-0 pointer-coarse:hidden" />
+            <Kbd keys={newTaskKeys()} className="ml-0 pointer-coarse:hidden" />
           </button>
           <button
             type="button"

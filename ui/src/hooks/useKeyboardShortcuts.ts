@@ -5,7 +5,8 @@ import {
   isKeyboardShortcutTextInputTarget,
   isModifierOnlyKey,
 } from "../lib/keyboardShortcuts";
-import { findNavShortcutByKey, type NavShortcutId } from "../lib/nav-shortcuts";
+import { findNavShortcutByKey, navShortcutKey, type NavShortcutId } from "../lib/nav-shortcuts";
+import { GO_TO_PREFIX, globalShortcutForEvent } from "../lib/shortcut-bindings";
 
 interface ShortcutHandlers {
   onNewIssue?: () => void;
@@ -71,14 +72,14 @@ export function useKeyboardShortcuts({
       }
 
       const key = e.key.toLowerCase();
-      if (key === "g") {
+      if (key === GO_TO_PREFIX) {
         armGoChord();
         return true;
       }
       if (!goChordArmed) return false;
 
       disarmGoChord();
-      if (key === "i" && onGoToInbox) {
+      if (key === navShortcutKey("inbox") && onGoToInbox) {
         e.preventDefault();
         onGoToInbox();
         return true;
@@ -115,42 +116,26 @@ export function useKeyboardShortcuts({
         return;
       }
 
-      const bare = !e.metaKey && !e.ctrlKey && !e.altKey;
-
-      // / → Page search when available, otherwise quick search
-      if (e.key === "/" && bare) {
-        e.preventDefault();
-        if (!focusPageSearchShortcutTarget()) {
-          onSearch?.();
-        }
-        return;
-      }
-
-      // ? → Show keyboard shortcuts cheatsheet
-      if (e.key === "?" && bare) {
-        e.preventDefault();
-        onShowShortcuts?.();
-        return;
-      }
-
-      // N or C → New task
-      if ((e.key === "n" || e.key === "c") && bare) {
-        e.preventDefault();
-        onNewIssue?.();
-        return;
-      }
-
-      // [ → Collapse or expand the sidebar
-      if (e.key === "[" && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        onToggleSidebar?.();
-        return;
-      }
-
-      // ] → Toggle Panel
-      if (e.key === "]" && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        onTogglePanel?.();
+      const action = globalShortcutForEvent(e);
+      if (!action) return;
+      e.preventDefault();
+      switch (action) {
+        case "search":
+          // Page search when available, otherwise quick search
+          if (!focusPageSearchShortcutTarget()) onSearch?.();
+          return;
+        case "showShortcuts":
+          onShowShortcuts?.();
+          return;
+        case "newTask":
+          onNewIssue?.();
+          return;
+        case "toggleSidebar":
+          onToggleSidebar?.();
+          return;
+        case "togglePanel":
+          onTogglePanel?.();
+          return;
       }
     }
 

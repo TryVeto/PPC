@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
+  Keyboard,
+  UserRoundCog,
   ChevronLeft,
   Clock3,
   Cpu,
@@ -143,7 +145,9 @@ export function CompanySettingsSidebar() {
                 end
               />
             )}
+            <SidebarNavItem to="/company/settings/preferences" label="Preferences" icon={UserRoundCog} end />
             <SidebarNavItem to="/company/settings/notifications" label="Notifications" icon={Bell} end />
+            <SidebarNavItem to="/company/settings/shortcuts" label="Shortcuts" icon={Keyboard} end />
           </SidebarSection>
           <SidebarSection label="Instance">
             {showPage("instance.environments") && (

@@ -40,7 +40,7 @@ if (!support.supported) console.warn(`Workspace preference database tests unavai
 
   it("defaults to Coordinator without creating a row", async () => {
     const userId = randomUUID();
-    expect(await workspacePreferenceService(db).get(userId)).toEqual({ userId, coordinatorWorkspaceEnabled: true, timeZone: null, updatedAt: null });
+    expect(await workspacePreferenceService(db).get(userId)).toEqual({ userId, coordinatorWorkspaceEnabled: true, timeZone: null, timeZoneSetByUser: false, preferredName: null, city: null, country: null, notes: null, enterWhileWorking: "steer", updatedAt: null });
     expect(await db.select().from(userWorkspacePreferences).where(eq(userWorkspacePreferences.userId, userId))).toHaveLength(0);
   });
 
@@ -98,6 +98,26 @@ if (!support.supported) console.warn(`Workspace preference database tests unavai
     expect(events).toHaveLength(3);
   });
 
+  it("saves the personal preferences, keeps a chosen time zone over browser reports, and clears blank text", async () => {
+    const companyId = await company(), userId = randomUUID();
+    const saved = await request(app(actor(companyId, userId))).put(url(companyId))
+      .send({ preferredName: "  Mike ", city: "Austin", country: "United States", notes: "Short answers, please.", enterWhileWorking: "queue" }).expect(200);
+    expect(saved.body).toMatchObject({ userId, preferredName: "Mike", city: "Austin", country: "United States", notes: "Short answers, please.", enterWhileWorking: "queue", timeZoneSetByUser: false });
+    await request(app(actor(companyId, userId))).put(url(companyId)).send({ timeZone: "Europe/Lisbon", timeZoneSetByUser: true }).expect(200);
+    // A browser report (no timeZoneSetByUser) must not undo the person's choice.
+    const reported = await request(app(actor(companyId, userId))).put(url(companyId)).send({ timeZone: "America/Chicago" }).expect(200);
+    expect(reported.body).toMatchObject({ timeZone: "Europe/Lisbon", timeZoneSetByUser: true });
+    // Back to automatic: the browser's zone is saved and reports apply again.
+    await request(app(actor(companyId, userId))).put(url(companyId)).send({ timeZone: "America/Chicago", timeZoneSetByUser: false }).expect(200);
+    await request(app(actor(companyId, userId))).put(url(companyId)).send({ timeZone: "America/Denver" }).expect(200);
+    expect(await workspacePreferenceService(db).get(userId)).toMatchObject({ timeZone: "America/Denver", timeZoneSetByUser: false });
+    await request(app(actor(companyId, userId))).put(url(companyId)).send({ city: "   ", notes: null }).expect(200);
+    expect(await workspacePreferenceService(db).get(userId)).toMatchObject({ city: null, notes: null, preferredName: "Mike", enterWhileWorking: "queue" });
+    for (const body of [{ enterWhileWorking: "always" }, { preferredName: "x".repeat(81) }, { notes: "x".repeat(4001) }, { city: 5 }, { unknown: true }]) {
+      await request(app(actor(companyId, userId))).put(url(companyId)).send(body).expect(400);
+    }
+  });
+
   it("uses the explicit local board principal without creating a signed-in user's setting", async () => {
     const companyId = await company();
     const local: Express.Request["actor"] = { type: "board", source: "local_implicit", userId: "local-board", isInstanceAdmin: true };
@@ -109,6 +129,6 @@ if (!support.supported) console.warn(`Workspace preference database tests unavai
   it("rolls the preference back when the audit cannot be persisted", async () => {
     const userId = randomUUID();
     await expect(workspacePreferenceService(db).set(randomUUID(), userId, { coordinatorWorkspaceEnabled: true })).rejects.toThrow();
-    expect(await workspacePreferenceService(db).get(userId)).toEqual({ userId, coordinatorWorkspaceEnabled: true, timeZone: null, updatedAt: null });
+    expect(await workspacePreferenceService(db).get(userId)).toEqual({ userId, coordinatorWorkspaceEnabled: true, timeZone: null, timeZoneSetByUser: false, preferredName: null, city: null, country: null, notes: null, enterWhileWorking: "steer", updatedAt: null });
   });
 });

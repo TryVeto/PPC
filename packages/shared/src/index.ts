@@ -3164,7 +3164,7 @@ export * from "./prompt-injection-prevention.js";
 
 export * from "./workspace-provider.js";
 export * from "./workflows.js";
-export { isValidIanaTimeZone, updateWorkspacePreferenceSchema, WORKSPACE_PREFERENCE_TIME_ZONE_MAX_LENGTH, type UpdateWorkspacePreference, type WorkspacePreference } from "./workspace-preferences.js";
+export { ENTER_WHILE_WORKING_MODES, isValidIanaTimeZone, updateWorkspacePreferenceSchema, WORKSPACE_PREFERENCE_NAME_MAX_LENGTH, WORKSPACE_PREFERENCE_NOTES_MAX_LENGTH, WORKSPACE_PREFERENCE_PLACE_MAX_LENGTH, WORKSPACE_PREFERENCE_TIME_ZONE_MAX_LENGTH, type EnterWhileWorkingMode, type UpdateWorkspacePreference, type WorkspacePreference } from "./workspace-preferences.js";
 export * from "./agent-configuration.js";
 export {
   remoteWorkspaceSourceSchema,

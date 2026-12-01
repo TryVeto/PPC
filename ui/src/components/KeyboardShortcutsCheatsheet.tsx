@@ -1,7 +1,10 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Link } from "@/lib/router";
 import { NAV_SHORTCUTS, modKeyLabel } from "@/lib/nav-shortcuts";
+import { GLOBAL_SHORTCUTS, GO_TO_PREFIX, bindingsFor, goToShortcutId, useShortcutOverrides } from "@/lib/shortcut-bindings";
+import { bindingKeycaps, type ShortcutOverrides } from "@/lib/shortcut-overrides";
 
-interface ShortcutEntry {
+export interface ShortcutEntry {
   keys: string[];
   label: string;
   /** Render keys as a simultaneous chord (joined with "+") rather than a
@@ -9,72 +12,75 @@ interface ShortcutEntry {
   combo?: boolean;
 }
 
-interface ShortcutSection {
+export interface ShortcutSection {
   title: string;
   shortcuts: ShortcutEntry[];
 }
 
-function buildSections(): ShortcutSection[] {
+/** Shortcuts that belong to one page and keep fixed keys. */
+export const PAGE_SHORTCUT_SECTIONS: ShortcutSection[] = [
+  {
+    title: "Inbox",
+    shortcuts: [
+      { keys: ["j"], label: "Move down" },
+      { keys: ["↓"], label: "Move down" },
+      { keys: ["k"], label: "Move up" },
+      { keys: ["↑"], label: "Move up" },
+      { keys: ["←"], label: "Collapse selected group" },
+      { keys: ["→"], label: "Expand selected group" },
+      { keys: ["Enter"], label: "Open selected item" },
+      { keys: ["a"], label: "Archive item" },
+      { keys: ["y"], label: "Archive item" },
+      { keys: ["r"], label: "Mark as read" },
+      { keys: ["U"], label: "Mark as unread" },
+    ],
+  },
+  {
+    title: "Task detail",
+    shortcuts: [
+      { keys: ["y"], label: "Quick-archive back to inbox" },
+      { keys: ["g", "i"], label: "Go to inbox" },
+      { keys: ["g", "c"], label: "Focus comment composer" },
+    ],
+  },
+  {
+    title: "Decisions",
+    shortcuts: [
+      { keys: ["j"], label: "Move down" },
+      { keys: ["↓"], label: "Move down" },
+      { keys: ["k"], label: "Move up" },
+      { keys: ["↑"], label: "Move up" },
+      { keys: ["Enter"], label: "Open or close selected decision" },
+      { keys: ["x"], label: "Dismiss selected decision" },
+    ],
+  },
+];
+
+function buildSections(overrides: ShortcutOverrides): ShortcutSection[] {
   return [
     {
       title: "Global",
       shortcuts: [
         { keys: [modKeyLabel(), "K"], label: "Command menu", combo: true },
-        { keys: ["/"], label: "Search current page or quick search" },
-        { keys: ["n"], label: "New task" },
-        { keys: ["c"], label: "New task" },
-        { keys: ["["], label: "Collapse or expand sidebar" },
-        { keys: ["]"], label: "Toggle panel" },
-        { keys: ["?"], label: "Show keyboard shortcuts" },
+        ...GLOBAL_SHORTCUTS.flatMap((shortcut) => bindingsFor(shortcut.id, overrides).map((binding) => {
+          const keys = bindingKeycaps(binding);
+          return { keys, label: shortcut.label, combo: keys.length > 1 };
+        })),
         { keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true },
       ],
     },
     {
       title: "Go to",
       shortcuts: NAV_SHORTCUTS.map((shortcut) => ({
-        keys: ["g", shortcut.key],
+        keys: [GO_TO_PREFIX, bindingsFor(goToShortcutId(shortcut.id), overrides)[0] ?? shortcut.key],
         label: shortcut.label,
       })),
     },
-    {
-      title: "Inbox",
-      shortcuts: [
-        { keys: ["j"], label: "Move down" },
-        { keys: ["↓"], label: "Move down" },
-        { keys: ["k"], label: "Move up" },
-        { keys: ["↑"], label: "Move up" },
-        { keys: ["←"], label: "Collapse selected group" },
-        { keys: ["→"], label: "Expand selected group" },
-        { keys: ["Enter"], label: "Open selected item" },
-        { keys: ["a"], label: "Archive item" },
-        { keys: ["y"], label: "Archive item" },
-        { keys: ["r"], label: "Mark as read" },
-        { keys: ["U"], label: "Mark as unread" },
-      ],
-    },
-    {
-      title: "Task detail",
-      shortcuts: [
-        { keys: ["y"], label: "Quick-archive back to inbox" },
-        { keys: ["g", "i"], label: "Go to inbox" },
-        { keys: ["g", "c"], label: "Focus comment composer" },
-      ],
-    },
-    {
-      title: "Decisions",
-      shortcuts: [
-        { keys: ["j"], label: "Move down" },
-        { keys: ["↓"], label: "Move down" },
-        { keys: ["k"], label: "Move up" },
-        { keys: ["↑"], label: "Move up" },
-        { keys: ["Enter"], label: "Open or close selected decision" },
-        { keys: ["x"], label: "Dismiss selected decision" },
-      ],
-    },
+    ...PAGE_SHORTCUT_SECTIONS,
   ];
 }
 
-function KeyCap({ children }: { children: string }) {
+export function KeyCap({ children }: { children: string }) {
   return (
     <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-sm border border-input px-1 font-mono text-(length:--text-micro) font-medium text-muted-foreground">
       {children.length === 1 ? children.toUpperCase() : children}
@@ -82,8 +88,9 @@ function KeyCap({ children }: { children: string }) {
   );
 }
 
-export function KeyboardShortcutsCheatsheetContent() {
-  const sections = buildSections();
+export function KeyboardShortcutsCheatsheetContent({ onNavigate }: { onNavigate?: () => void } = {}) {
+  const overrides = useShortcutOverrides();
+  const sections = buildSections(overrides);
   return (
     <>
       <div className="divide-y divide-border border-t border-border">
@@ -119,7 +126,10 @@ export function KeyboardShortcutsCheatsheetContent() {
       </div>
       <div className="border-t border-border px-5 py-3">
         <p className="text-xs text-muted-foreground">
-          Press <KeyCap>Esc</KeyCap> to close &middot; Shortcuts are off while you type in a field
+          Press <KeyCap>Esc</KeyCap> to close &middot; Shortcuts are off while you type in a field &middot;{" "}
+          <Link to="/company/settings/shortcuts" onClick={onNavigate} className="underline underline-offset-2 hover:text-foreground">
+            Change shortcuts
+          </Link>
         </p>
       </div>
     </>
@@ -142,7 +152,7 @@ export function KeyboardShortcutsCheatsheet({
         <DialogHeader className="px-5 pt-5 pb-3">
           <DialogTitle className="text-base">Keyboard shortcuts</DialogTitle>
         </DialogHeader>
-        <KeyboardShortcutsCheatsheetContent />
+        <KeyboardShortcutsCheatsheetContent onNavigate={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

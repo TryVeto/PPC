@@ -9,6 +9,16 @@ export const userWorkspacePreferences = pgTable("user_workspace_preferences", {
   classicWorkspaceEnabled: boolean("classic_workspace_enabled").notNull().default(false),
   /** IANA zone reported by the person's browser, used to read their times and dates. */
   timeZone: text("time_zone"),
+  /** Set by the person on the Preferences page; a browser report never replaces it. */
+  timeZoneSetByUser: boolean("time_zone_set_by_user").notNull().default(false),
+  /** How agents should address the person. */
+  preferredName: text("preferred_name"),
+  city: text("city"),
+  country: text("country"),
+  /** Free-form context the person writes for their agents. */
+  notes: text("notes"),
+  /** What Enter does in a chat while the agent is working: "steer" or "queue". */
+  enterWhileWorking: text("enter_while_working").notNull().default("steer"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => ({

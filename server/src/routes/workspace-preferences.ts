@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { companies, type Db } from "@paperclipai/db";
 import { eq } from "drizzle-orm";
-import { updateWorkspacePreferenceSchema } from "@paperclipai/shared";
+import { updateWorkspacePreferenceSchema, type UpdateWorkspacePreference } from "@paperclipai/shared";
 import { forbidden, notFound } from "../errors.js";
 import { validate } from "../middleware/validate.js";
 import { workspacePreferenceService } from "../services/workspace-preferences.js";
@@ -30,9 +30,16 @@ export function workspacePreferenceRoutes(db: Db) {
       throw forbidden("User does not have active company access");
     }
     if (!await db.query.companies.findFirst({ where: eq(companies.id, companyId) })) throw notFound("Company not found");
+    const body = req.body as UpdateWorkspacePreference;
     res.json(await svc.set(companyId, req.actor.userId!, {
-      coordinatorWorkspaceEnabled: req.body.coordinatorWorkspaceEnabled,
-      timeZone: req.body.timeZone,
+      coordinatorWorkspaceEnabled: body.coordinatorWorkspaceEnabled,
+      timeZone: body.timeZone,
+      timeZoneSetByUser: body.timeZoneSetByUser,
+      preferredName: body.preferredName,
+      city: body.city,
+      country: body.country,
+      notes: body.notes,
+      enterWhileWorking: body.enterWhileWorking,
     }));
   });
   return router;

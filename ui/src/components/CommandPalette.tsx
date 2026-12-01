@@ -93,8 +93,8 @@ import {
   type SearchQueryParserContext,
 } from "../lib/search-query-parser";
 import {
-  NEW_TASK_KEYS,
-  SIDEBAR_TOGGLE_KEYS,
+  newTaskKeys,
+  sidebarToggleKeys,
   modKeyLabel,
   navShortcutKeys,
   resolveNavShortcutPath,
@@ -429,7 +429,7 @@ export function CommandPalette() {
       title: "New task",
       keywords: ["create task", "add issue", "new issue", "todo", "ticket"],
       icon: SquarePen,
-      keys: NEW_TASK_KEYS,
+      keys: newTaskKeys(),
       kind: "Action",
       description: "Opens the new task form.",
       run: () => {
@@ -513,7 +513,7 @@ export function CommandPalette() {
         title: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar",
         keywords: ["sidebar", "rail", "navigation", "collapse", "expand"],
         icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose,
-        keys: SIDEBAR_TOGGLE_KEYS,
+        keys: sidebarToggleKeys(),
         kind: "Action",
         description: "Shrinks the sidebar to an icon rail, or opens it again.",
         searchOnly: true,

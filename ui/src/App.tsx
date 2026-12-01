@@ -140,6 +140,8 @@ const InstanceExperimentalSettings = lazy(() => import("./pages/InstanceExperime
 const InstanceAccess = lazy(() => import("./pages/InstanceAccess").then((module) => ({ default: module.InstanceAccess })));
 const ProfileSettings = lazy(() => import("./pages/ProfileSettings").then((module) => ({ default: module.ProfileSettings })));
 const NotificationSettings = lazy(() => import("./pages/NotificationSettings").then((module) => ({ default: module.NotificationSettings })));
+const PreferencesSettings = lazy(() => import("./pages/PreferencesSettings").then((module) => ({ default: module.PreferencesSettings })));
+const ShortcutsSettings = lazy(() => import("./pages/ShortcutsSettings").then((module) => ({ default: module.ShortcutsSettings })));
 const PluginManager = lazy(() => import("./pages/PluginManager").then((module) => ({ default: module.PluginManager })));
 const PluginSettings = lazy(() => import("./pages/PluginSettings").then((module) => ({ default: module.PluginSettings })));
 const AdapterManager = lazy(() => import("./pages/AdapterManager").then((module) => ({ default: module.AdapterManager })));
@@ -183,6 +185,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="company/settings" element={<CompanySettings />} />
       <Route path="company/settings/connections" element={<CompanyConnections />} />
       <Route path="company/settings/notifications" element={<NotificationSettings />} />
+      <Route path="company/settings/preferences" element={<PreferencesSettings />} />
+      <Route path="company/settings/shortcuts" element={<ShortcutsSettings />} />
       <Route path="company/settings/instructions" element={<CompanyInstructions />} />
       <Route path="company/settings/environments" element={<Navigate to="/company/settings/instance/environments" replace />} />
       <Route path="company/settings/cloud-upstream" element={<Navigate to="/company/export" replace />} />

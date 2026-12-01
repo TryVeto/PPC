@@ -146,6 +146,7 @@ import { cn } from "@/lib/utils";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { Button } from "@/components/ui/button";
 import { useIssuePlanDocument } from "@/hooks/useIssuePlanDocument";
+import { useEnterWhileWorking } from "@/hooks/usePersonalPreferences";
 import { isRedundantAiRecoveryNotice, latestSameRunHandoffTimestamp } from "@/lib/issue-chat-messages";
 import { isLiveIssueRun, isTerminalIssueStatus } from "@/lib/liveIssueIds";
 import {
@@ -577,7 +578,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     onEditQueuedComment,
     onReorderQueuedComments,
     onSteerQueuedComment,
-    queuedMessageAutoSteerDelayMs = QUEUED_MESSAGE_AUTO_STEER_DELAY_MS,
+    queuedMessageAutoSteerDelayMs: queuedMessageAutoSteerDelayMsProp,
     onDiscardQueuedComment,
     blockedBy = [],
     blockerAttention,
@@ -586,6 +587,11 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     resumeAssigneePending = false,
     onOpenSkill,
   } = props;
+  // Preferences › Sending: "queue" keeps follow-ups queued until the turn ends.
+  const enterWhileWorking = useEnterWhileWorking();
+  const queuedMessageAutoSteerDelayMs = queuedMessageAutoSteerDelayMsProp !== undefined
+    ? queuedMessageAutoSteerDelayMsProp
+    : enterWhileWorking === "queue" ? null : QUEUED_MESSAGE_AUTO_STEER_DELAY_MS;
   const {
     data: planDocument,
     isLoading: planLoading,

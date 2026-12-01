@@ -5,6 +5,7 @@
  * palette, the shortcuts cheatsheet and the global keyboard handler, so a
  * hint can never disagree with the key that actually fires.
  */
+import { bindingKeycaps, isApplePlatform, readShortcutOverrides } from "./shortcut-overrides";
 export type NavShortcutId =
   | "home"
   | "inbox"
@@ -41,19 +42,24 @@ export const NAV_SHORTCUTS: readonly NavShortcut[] = [
 ];
 
 const BY_ID = new Map(NAV_SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
-const BY_KEY = new Map(NAV_SHORTCUTS.map((shortcut) => [shortcut.key, shortcut]));
 
 export function getNavShortcut(id: NavShortcutId): NavShortcut {
   return BY_ID.get(id)!;
 }
 
+/** The letter after G for this destination, honouring Settings › Shortcuts. */
+export function navShortcutKey(id: NavShortcutId): string {
+  return readShortcutOverrides()[`goto.${id}`] ?? getNavShortcut(id).key;
+}
+
 export function findNavShortcutByKey(key: string): NavShortcut | undefined {
-  return BY_KEY.get(key.toLowerCase());
+  const wanted = key.toLowerCase();
+  return NAV_SHORTCUTS.find((shortcut) => navShortcutKey(shortcut.id) === wanted);
 }
 
 /** Keycaps for a go-to shortcut, e.g. ["G", "I"]. */
 export function navShortcutKeys(id: NavShortcutId): string[] {
-  return ["G", getNavShortcut(id).key.toUpperCase()];
+  return ["G", navShortcutKey(id).toUpperCase()];
 }
 
 /**
@@ -68,19 +74,26 @@ export function resolveNavShortcutPath(
   return getNavShortcut(id).path;
 }
 
-function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-}
-
 /** The label for the platform's command modifier: ⌘ on Apple, Ctrl elsewhere. */
 export function modKeyLabel(): string {
   return isApplePlatform() ? "⌘" : "Ctrl";
 }
 
-/** Bare-key shortcuts shown on buttons. */
+/** Bare-key shortcuts shown on buttons (the defaults). */
 export const NEW_TASK_KEYS = ["N"] as const;
 export const SIDEBAR_TOGGLE_KEYS = ["["] as const;
+
+/** Keycaps for New task, honouring Settings › Shortcuts. */
+export function newTaskKeys(): string[] {
+  const override = readShortcutOverrides().newTask;
+  return override ? bindingKeycaps(override) : [...NEW_TASK_KEYS];
+}
+
+/** Keycaps for the sidebar toggle, honouring Settings › Shortcuts. */
+export function sidebarToggleKeys(): string[] {
+  const override = readShortcutOverrides().toggleSidebar;
+  return override ? bindingKeycaps(override) : [...SIDEBAR_TOGGLE_KEYS];
+}
 
 export function commandMenuKeys(): string[] {
   return [modKeyLabel(), "K"];
