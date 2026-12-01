@@ -10,6 +10,14 @@ export async function persistJobTypeDecision(db: Db, run: { id: string; companyI
 }
 
 export function jobTypeDecisionMessage(record: JobTypeDecisionRecord, configuredModel: string | null) {
+  if (record.version === 2) {
+    const model = currentAgentModel(record.chosenModel)?.label ?? record.chosenModel ?? "the harness default";
+    const effort = record.chosenEffort ? ` ${record.chosenEffort}` : "";
+    const cached = record.source === "cached" ? " (cached)" : "";
+    if (record.job) return `Auto model: "${record.job.name}" → ${model}${effort}${cached}`;
+    const fallback = record.fallbackReason && record.target ? " fallback" : "";
+    return `Auto model: ${record.reason}; using${fallback} ${model}${effort}${cached}`;
+  }
   const job = record.job;
   if (job) {
     return `Auto model: "${job.name}" → ${currentAgentModel(job.model)?.label ?? job.model}${job.effort ? ` at ${job.effort} effort` : ""}`;

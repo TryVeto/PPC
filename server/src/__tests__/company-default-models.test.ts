@@ -6,7 +6,7 @@ import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import express from "express";
 import request from "supertest";
-import { agents, companies, companyMemberships, createDb } from "@paperclipai/db";
+import { agents, companies, companyMemberships, createDb, heartbeatRuns } from "@paperclipai/db";
 import { startEmbeddedPostgresTestDatabase } from "@paperclipai/db/test-embedded-postgres";
 import {
   agentRuntimeSettingsPatchSchema, aiConnectionPoolMemberSchema, applyDefaultModelToNewAgent, isOutdatedAgentModel,
@@ -16,6 +16,8 @@ import { defaultModelRoutes } from "../routes/default-models.js";
 import { errorHandler } from "../middleware/index.js";
 import { aiConnectionService } from "../services/ai-connections.js";
 import { assertAgentModelAllowed, companyDefaultModelService } from "../services/company-default-models.js";
+import { persistJobTypeDecision } from "../services/heartbeat/job-type-routing.js";
+import { companyJobTypeModelService } from "../services/job-type-models.js";
 import { codexCandidate } from "../services/model-router.js";
 import { codexModelFallbackCandidates } from "../services/native-runtime/codex-model-fallback.js";
 
@@ -150,6 +152,43 @@ describe("company default models", () => {
 });
 
 describe("job type model settings API", () => {
+  it("reuses a persisted routing answer on redispatch and scopes it to the task and agent", async () => {
+    const { companyId, anthropic } = await fixture();
+    const [agent, otherAgent] = await db.insert(agents).values([
+      { companyId, name: "Router", adapterType: "paperclip_runner" },
+      { companyId, name: "Other router", adapterType: "paperclip_runner" },
+    ]).returning({ id: agents.id });
+    const issueId = randomUUID();
+    const taskKey = `issue:${issueId}`;
+    const input = {
+      companyId, agentId: agent!.id, issueId, taskKey, task: { title: "Build a card" },
+      adapterType: "paperclip_runner", responsibleUserId: "alice", humanModelOverride: false,
+      hasSession: false, recovering: false, persisted: null,
+    };
+    const target = { connectionId: anthropic.connectionId, grantId: anthropic.grantId, model: "claude-sonnet-5-5" };
+    const job = { ...target, name: "Frontend", useWhen: "Build a user interface" };
+    const decide = vi.fn(async () => ({
+      status: "succeeded" as const, invocationId: randomUUID(),
+      answers: { jobType: { type: "choice" as const, choice: "job_1", confidence: 0.95 } },
+      usage: { inputTokens: 1, outputTokens: 1, costCents: "0.1", costStatus: "reported" as const },
+    }));
+    const service = companyJobTypeModelService(db, { decide });
+    await service.configure(companyId, "alice", { enabled: true, jobTypes: [job] });
+    const first = await service.route(input);
+    expect(first?.record).toMatchObject({ source: "fresh", job });
+    const [run] = await db.insert(heartbeatRuns).values({
+      companyId, agentId: agent!.id, nativeIssueId: issueId, status: "succeeded",
+    }).returning({ id: heartbeatRuns.id, companyId: heartbeatRuns.companyId });
+    await persistJobTypeDecision(db, run!, first!.record);
+
+    expect(await service.route(input)).toMatchObject({ record: { source: "cached", job } });
+    expect(await service.route({ ...input, taskKey: issueId, hasSession: true })).toMatchObject({ record: { source: "cached", taskKey: issueId, job } });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(await service.route({ ...input, agentId: otherAgent!.id })).toMatchObject({ record: { source: "fresh" } });
+    expect(await service.route({ ...input, issueId: randomUUID() })).toMatchObject({ record: { source: "fresh" } });
+    expect(decide).toHaveBeenCalledTimes(3);
+  });
+
   it("validates, saves and reads the ordered settings with the default-model permission rules", async () => {
     const f = await fixture();
     const app = express();
@@ -170,13 +209,20 @@ describe("job type model settings API", () => {
       connectionId: f.anthropic.connectionId, grantId: f.anthropic.grantId,
       model: "claude-sonnet-5-5", effort: "low",
     };
-    const valid = { enabled: true, jobTypes: [job, { ...job, name: "Writing docs" }] };
+    const fallback = { connectionId: job.connectionId, grantId: job.grantId, model: "claude-haiku-5-5" };
+    const valid = { enabled: true, jobTypes: [job, { ...job, name: "Writing docs" }], confidenceBar: 0.9, fallback, holdFallback: null };
+    await f.service.configure(f.companyId, "alice", { category: "light", ...fallback });
     expect((await request(app).get(url)).body).toMatchObject({
       enabled: false, jobTypes: [], canManage: true, availability: { available: false },
+      lightDefault: { model: fallback.model, connectionName: "Anthropic shared", hasConnection: true },
     });
     expect((await request(app).put(url).send({ ...valid, jobTypes: [{ ...job, effort: "ultra" }] })).status).toBe(400);
     expect((await request(app).put(url).send({ ...valid, jobTypes: [{ ...job, model: "gpt-6.2-sol" }] })).status).toBe(422);
     expect((await request(app).put(url).send({ ...valid, jobTypes: [{ ...job, grantId: randomUUID() }] })).status).toBe(403);
+    expect((await request(app).put(url).send({ ...valid, confidenceBar: 1.1 })).status).toBe(400);
+    expect((await request(app).put(url).send({ ...valid, holdFallback: { ...fallback, effort: "low" } })).status).toBe(400);
+    expect((await request(app).put(url).send({ ...valid, fallback: { ...fallback, model: "gpt-6.2-sol" } })).status).toBe(422);
+    expect((await request(app).put(url).send({ ...valid, holdFallback: { ...fallback, grantId: randomUUID() } })).status).toBe(403);
     expect((await request(app).put(url).send(valid)).body).toEqual(valid);
     expect((await request(app).get(url)).body).toMatchObject(valid);
     expect((await request(app).get(`/api/companies/${randomUUID()}/job-type-models`)).status).toBe(403);

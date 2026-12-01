@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  currentAgentModel, jobTypeEfforts, MAX_JOB_TYPES, updateJobTypeModelsSchema,
-  type JobTypeModel, type JobTypeModelsView, type UpdateJobTypeModels,
+  currentAgentModel, defaultJobTypeEffort, DEFAULT_JOB_TYPE_CONFIDENCE_BAR, jobTypeEfforts, MAX_JOB_TYPES,
+  updateJobTypeModelsSchema,
+  type JobTypeFallback, type JobTypeModel, type JobTypeModelsView, type UpdateJobTypeModels,
 } from "@paperclipai/shared";
 import { jobTypeModelsApi } from "@/api/default-models";
 import { describeError } from "@/api/errors";
@@ -23,8 +24,70 @@ const selectClassName = "h-8 min-w-0 rounded-md border border-border bg-backgrou
 
 interface Draft {
   enabled: boolean;
+  confidenceBar: string;
+  fallback: JobTypeFallback | null;
+  holdFallback: JobTypeFallback | null;
   rows: { key: string; job: JobTypeModel }[];
 }
+
+function ModelFields({ target, connections, defaultLabel, onChange }: {
+  target: JobTypeFallback | null;
+  connections: JobTypeModelsView["connections"];
+  defaultLabel?: string;
+  onChange: (target: JobTypeFallback | null) => void;
+}) {
+  const connection = target && connections.find((choice) => connectionKey(choice) === connectionKey(target));
+  const model = target?.model ?? "";
+  const efforts = jobTypeEfforts(model);
+  return (
+    <>
+      <label className="grid min-w-0 flex-1 gap-1 text-xs">
+        Connection
+        <select className={`${selectClassName} ${ANALYTICS_MASK_CLASS}`} value={connection ? connectionKey(connection) : ""}
+          onChange={(event) => {
+            const choice = connections.find((item) => connectionKey(item) === event.target.value);
+            if (!choice) {
+              onChange(null);
+              return;
+            }
+            const keepModel = choice.models.includes(model);
+            onChange({
+              connectionId: choice.connectionId, grantId: choice.grantId,
+              model: keepModel ? model : choice.models[0] ?? "",
+              effort: keepModel ? target?.effort : undefined,
+            });
+          }}>
+          {target?.connectionId && !connection
+            ? <option value="" disabled>Connection unavailable</option>
+            : <option value="" disabled={!defaultLabel}>{defaultLabel ?? "Choose a connection"}</option>}
+          {connections.map((choice) => (
+            <option key={connectionKey(choice)} value={connectionKey(choice)} disabled={choice.status !== "connected"}>
+              {choice.name}{choice.status === "connected" ? "" : " (needs attention)"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs">
+        Model
+        <select className={selectClassName} value={model} disabled={!connection}
+          onChange={(event) => target && onChange({ ...target, model: event.target.value, effort: undefined })}>
+          {!connection?.models.includes(model) && <option value={model} disabled>{modelLabel(model) || "Default model"}</option>}
+          {connection?.models.map((id) => <option key={id} value={id}>{modelLabel(id)}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs">
+        Effort
+        <select className={selectClassName} value={target?.effort ?? ""} disabled={!efforts.length}
+          onChange={(event) => target && onChange({ ...target, effort: event.target.value || undefined })}>
+          <option value="">Default</option>
+          {efforts.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+        </select>
+      </label>
+    </>
+  );
+}
+
+const fallbackLabels = { fallback: "If unsure, use", holdFallback: "If no safe progress, use" } as const;
 
 export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
   view: JobTypeModelsView;
@@ -33,29 +96,38 @@ export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
   onSave: (value: UpdateJobTypeModels) => void;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const current = draft ?? { enabled: view.enabled, rows: view.jobTypes.map((job, index) => ({ key: String(index), job })) };
+  const current = draft ?? {
+    enabled: view.enabled,
+    confidenceBar: String(view.confidenceBar ?? DEFAULT_JOB_TYPE_CONFIDENCE_BAR),
+    fallback: view.fallback ?? null,
+    holdFallback: view.holdFallback ?? null,
+    rows: view.jobTypes.map((job, index) => ({ key: String(index), job })),
+  };
   const updateJob = (key: string, patch: Partial<JobTypeModel>) => setDraft({
     ...current,
     rows: current.rows.map((row) => row.key === key ? { ...row, job: { ...row.job, ...patch } } : row),
   });
   const validated = updateJobTypeModelsSchema.safeParse({
     enabled: current.enabled, jobTypes: current.rows.map((row) => row.job),
+    confidenceBar: current.confidenceBar === "" ? undefined : Number(current.confidenceBar),
+    fallback: current.fallback, holdFallback: current.holdFallback,
   });
 
-  const criteriaError = validated.error?.issues.find((issue) => issue.path.length === 1 && issue.path[0] === "jobTypes");
+  const settingsError = validated.error?.issues.find((issue) =>
+    issue.path[0] === "confidenceBar" || issue.path.length === 1 && issue.path[0] === "jobTypes");
 
   return (
     <section aria-labelledby="auto-model-selection-heading" className="space-y-3">
       <div className="space-y-1">
         <h2 id="auto-model-selection-heading" className="text-sm font-medium">Auto model selection</h2>
         <p className="text-xs text-muted-foreground">
-          Pick a model per kind of job. Before a task starts, the decision model matches it to a job type below. Tasks that match none use the agent’s usual model.
+          The decision model matches tasks to job types. A confident “none” answer keeps the agent’s usual model.
         </p>
       </div>
       <div className="flex items-center justify-between gap-2">
         <label htmlFor="auto-model-selection-enabled" className="text-sm">Route tasks by job type</label>
         <ToggleSwitch id="auto-model-selection-enabled" checked={current.enabled}
-          disabled={!view.canManage || !view.availability.available || saving}
+          disabled={!view.canManage || saving}
           onCheckedChange={(enabled) => setDraft({ ...current, enabled })} />
       </div>
       {!view.availability.available && (
@@ -66,6 +138,41 @@ export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
           <Link to="/company/settings/connections#decision-model-heading" className="underline">Decision model settings</Link>
         </p>
       )}
+      <div className="space-y-3">
+        <label className="grid w-fit gap-1 text-xs">
+          Confidence bar
+          <Input type="number" min={0} max={1} step="any" className="w-24 font-mono"
+            value={current.confidenceBar} placeholder={String(DEFAULT_JOB_TYPE_CONFIDENCE_BAR)}
+            readOnly={!view.canManage} disabled={saving}
+            onChange={(event) => setDraft({ ...current, confidenceBar: event.target.value })} />
+        </label>
+        {(Object.keys(fallbackLabels) as (keyof typeof fallbackLabels)[]).map((key) => {
+          const target = current[key];
+          const light = view.lightDefault;
+          const effort = defaultJobTypeEffort(light.model, key === "holdFallback");
+          const defaultModel = `${modelLabel(light.model)}${effort ? ` · ${effort} effort` : ""}`;
+          return (
+            <fieldset key={key} disabled={saving} className="space-y-1">
+              <legend className="text-sm font-medium">{fallbackLabels[key]}</legend>
+              {view.canManage ? (
+                <div className="flex flex-wrap items-end gap-2">
+                  <ModelFields target={target} connections={view.connections} defaultLabel="Light jobs default"
+                    onChange={(value) => setDraft({ ...current, [key]: value })} />
+                  {target && <Button variant="ghost" size="sm" onClick={() => setDraft({ ...current, [key]: null })}>Use default</Button>}
+                </div>
+              ) : target && (
+                <p className="text-xs">{modelLabel(target.model)}{target.effort ? ` · ${target.effort} effort` : ""}</p>
+              )}
+              {(!target || view.canManage) && (
+                <p className="text-xs text-muted-foreground">
+                  Default · {defaultModel}{light.connectionName ? ` · ${light.connectionName}` : ""}
+                  {!light.hasConnection && " · Uses the agent’s configured model until Light jobs has a connection"}
+                </p>
+              )}
+            </fieldset>
+          );
+        })}
+      </div>
       <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
         {current.rows.length === 0 && (
           <li className="space-y-1 px-3 py-3 text-sm text-muted-foreground">
@@ -74,8 +181,6 @@ export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
           </li>
         )}
         {current.rows.map(({ key, job }, index) => {
-          const connection = view.connections.find((choice) => connectionKey(choice) === connectionKey(job));
-          const efforts = jobTypeEfforts(job.model);
           if (!view.canManage) return (
             <li key={key} className={`space-y-1 px-3 py-3 ${ANALYTICS_MASK_CLASS}`}>
               <h3 className="text-sm font-medium">{job.name}</h3>
@@ -98,41 +203,8 @@ export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
                     rows={2} onChange={(event) => updateJob(key, { useWhen: event.target.value })} />
                 </label>
                 <div className="flex flex-wrap items-end gap-2">
-                  <label className="grid min-w-0 flex-1 gap-1 text-xs">
-                    Connection
-                    <select className={`${selectClassName} ${ANALYTICS_MASK_CLASS}`} value={connection ? connectionKey(connection) : ""}
-                      onChange={(event) => {
-                        const choice = view.connections.find((item) => connectionKey(item) === event.target.value);
-                        if (choice) updateJob(key, {
-                          connectionId: choice.connectionId, grantId: choice.grantId,
-                          model: choice.models.includes(job.model) ? job.model : choice.models[0] ?? "",
-                          effort: choice.models.includes(job.model) ? job.effort : undefined,
-                        });
-                      }}>
-                      <option value="" disabled>{job.connectionId ? "Connection unavailable" : "Choose a connection"}</option>
-                      {view.connections.map((choice) => (
-                        <option key={connectionKey(choice)} value={connectionKey(choice)} disabled={choice.status !== "connected"}>
-                          {choice.name}{choice.status === "connected" ? "" : " (needs attention)"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="grid gap-1 text-xs">
-                    Model
-                    <select className={selectClassName} value={job.model} disabled={!connection}
-                      onChange={(event) => updateJob(key, { model: event.target.value, effort: undefined })}>
-                      {!connection?.models.includes(job.model) && <option value={job.model} disabled>{modelLabel(job.model) || "Choose a model"}</option>}
-                      {connection?.models.map((id) => <option key={id} value={id}>{modelLabel(id)}</option>)}
-                    </select>
-                  </label>
-                  <label className="grid gap-1 text-xs">
-                    Effort
-                    <select className={selectClassName} value={job.effort ?? ""} disabled={!efforts.length}
-                      onChange={(event) => updateJob(key, { effort: event.target.value || undefined })}>
-                      <option value="">Default</option>
-                      {efforts.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
-                    </select>
-                  </label>
+                  <ModelFields target={job} connections={view.connections}
+                    onChange={(target) => { if (target) updateJob(key, target); }} />
                   <Button variant="ghost" size="sm" aria-label={`Remove job type ${index + 1}`}
                     onClick={() => setDraft({ ...current, rows: current.rows.filter((row) => row.key !== key) })}>Remove</Button>
                 </div>
@@ -141,7 +213,7 @@ export function JobTypeModelsSettingsView({ view, saving, error, onSave }: {
           );
         })}
       </ul>
-      {(error || criteriaError) && <p role="alert" className="text-sm text-destructive">{error ?? criteriaError?.message}</p>}
+      {(error || settingsError) && <p role="alert" className="text-sm text-destructive">{error ?? settingsError?.message}</p>}
       {view.canManage && (
         <div className="flex items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={saving || current.rows.length >= MAX_JOB_TYPES}
@@ -163,7 +235,11 @@ export function JobTypeModelsSettings({ companyId }: { companyId: string }) {
   const save = useMutation({
     mutationFn: (value: UpdateJobTypeModels) => jobTypeModelsApi.update(companyId, value),
     onSuccess: (value) => {
-      client.setQueryData<JobTypeModelsView>(queryKey, (previous) => previous && { ...previous, ...value });
+      client.setQueryData<JobTypeModelsView>(queryKey, (previous) => previous && {
+        ...previous,
+        ...value,
+        confidenceBar: value.confidenceBar,
+      });
       setSaveVersion((version) => version + 1);
     },
   });

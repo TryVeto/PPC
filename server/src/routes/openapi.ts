@@ -13301,7 +13301,7 @@ registerCurrentRoute({
 });
 registerCurrentRoute({
   method: "put", path: "/api/companies/{companyId}/job-type-models", tags: ["default-models"],
-  summary: "Save Auto model selection and its ordered job types", body: updateJobTypeModelsSchema,
+  summary: "Save Auto model selection, ordered job types, confidence bar, and fallbacks", body: updateJobTypeModelsSchema,
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
 });
 registerCurrentRoute({

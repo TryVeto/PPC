@@ -2828,7 +2828,6 @@ export function heartbeatService(
             persisted: context.jobTypeModelDecision,
           });
           if (jobTypeRouting && (!routerHasPersistedInput || !context.jobTypeModelDecision)) {
-            await persistJobTypeDecision(db, run, jobTypeRouting.record);
             context.jobTypeModelDecision = jobTypeRouting.record;
           }
         } catch (error) {
@@ -2965,6 +2964,14 @@ export function heartbeatService(
       }
       if (jobTypeRouting && !routerHasPersistedInput) {
         try {
+          const record = jobTypeRouting.record;
+          if (record.version === 2 && !record.target) {
+            const overrides = issueAssigneeOverrides?.adapterConfig;
+            record.chosenModel = readNonEmptyString(overrides?.model) ?? readNonEmptyString(config.model);
+            record.chosenEffort = readNonEmptyString(overrides?.modelReasoningEffort) ?? readNonEmptyString(overrides?.effort)
+              ?? readNonEmptyString(config.modelReasoningEffort) ?? readNonEmptyString(config.reasoningEffort) ?? readNonEmptyString(config.effort);
+          }
+          await persistJobTypeDecision(db, run, record);
           await appendRunEvent(run, {
             eventType: "lifecycle", stream: "system", level: "info",
             message: jobTypeDecisionMessage(jobTypeRouting.record,
