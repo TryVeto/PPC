@@ -72,6 +72,13 @@ configuration permission as saving the upgrade. The server checks the saved
 computer and its company binding. Company owners do not need instance-admin
 access for this step; general instance environment management remains restricted.
 
+Every agent run includes the company’s “How to write to people” section.
+Settings > Instructions adds company text and optional ADHD mode rules to
+the same layer. Fast chat acknowledgements also receive this layer.
+Custom process adapters can read the layer from the Markdown file named by
+`PAPERCLIP_COMPANY_INSTRUCTIONS_FILE`. HTTP and plugin adapters receive it in
+`context.companyInstructions` and can include it in their provider prompt.
+
 Paperclip supports several ways to run an agent's heartbeat:
 
 1. **Local CLI/session adapters** — Paperclip starts or resumes local coding-tool sessions such as Claude Code, Codex, Gemini, OpenCode, Pi, and Cursor, then tracks the run.

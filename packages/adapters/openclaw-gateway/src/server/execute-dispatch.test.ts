@@ -166,6 +166,17 @@ describe("openclaw_gateway execute dispatch boundary", () => {
     expect(prompt).not.toContain("GET /api/issues/{issueId}/comments");
   });
 
+  it("sends company instructions with a heartbeat that has no task brief", async () => {
+    const ctx = createContext();
+    const companyInstructions = "Company writing guidance.";
+    ctx.context = { companyInstructions };
+
+    expect((await execute(ctx)).exitCode).toBe(0);
+    const prompt = websocketState.messages[0]!;
+    expect(prompt.split(companyInstructions)).toHaveLength(2);
+    expect(prompt).toContain("Paperclip wake event for a cloud adapter.");
+  });
+
   it("sends assignment context on an ordinary gateway task turn", async () => {
     const ctx = createContext();
     ctx.context = createPromptContextFixture();

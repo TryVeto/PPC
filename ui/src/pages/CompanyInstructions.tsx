@@ -41,6 +41,7 @@ export function CompanyInstructionsView({ data, saving = false, onSave }: Compan
         <p className="text-sm text-muted-foreground">
           Write it once here and every agent in this company follows it, on every run.
         </p>
+        <p className="text-sm text-muted-foreground">Every run includes the “How to write to people” section.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
