@@ -28,6 +28,7 @@ const builtInPrefixItems: readonly CompanySettingsNavItem[] = [
   { value: "instance-profile", label: "Profile", href: `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`, hiddenKey: "instance.profile" },
   { value: "members", label: "Members", href: "/company/settings/members", hiddenKey: "company.members" },
   { value: "instructions", label: "Instructions", href: "/company/settings/instructions" },
+  { value: "labels", label: "Labels", href: "/company/settings/labels" },
 ];
 
 const builtInSuffixItems: readonly CompanySettingsNavItem[] = [
@@ -52,6 +53,7 @@ export type CompanySettingsTab =
   | "instance-environments"
   | "connections"
   | "instructions"
+  | "labels"
   | "instance-access"
   | "instance-experimental"
   | "instance-plugins"
@@ -78,6 +80,10 @@ export function getCompanySettingsTab(
 
   if (matchesSettingsPath(normalizedPath, "/company/settings/instructions")) {
     return "instructions";
+  }
+
+  if (matchesSettingsPath(normalizedPath, "/company/settings/labels")) {
+    return "labels";
   }
 
   if (matchesSettingsPath(normalizedPath, `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`)) {

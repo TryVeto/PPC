@@ -7813,6 +7813,37 @@ export function issueService(db: Db) {
     }
   }
 
+  // Labels nest one level deep: a group label holds leaf labels.
+  async function assertValidLabelParent(
+    companyId: string,
+    labelId: string | null,
+    parentId: string,
+  ) {
+    if (labelId && parentId === labelId) {
+      throw unprocessable("A label can't be its own group");
+    }
+    const [parent] = await db
+      .select({ id: labels.id, companyId: labels.companyId, parentId: labels.parentId })
+      .from(labels)
+      .where(eq(labels.id, parentId));
+    if (!parent || parent.companyId !== companyId) {
+      throw unprocessable("Group label not found for this company");
+    }
+    if (parent.parentId) {
+      throw unprocessable("Groups can only be one level deep");
+    }
+    if (labelId) {
+      const [child] = await db
+        .select({ id: labels.id })
+        .from(labels)
+        .where(eq(labels.parentId, labelId))
+        .limit(1);
+      if (child) {
+        throw unprocessable("This label is a group with labels under it, so it can't move into another group");
+      }
+    }
+  }
+
   async function syncIssueLabels(
     issueId: string,
     companyId: string,
@@ -13538,17 +13569,48 @@ export function issueService(db: Db) {
 
     createLabel: async (
       companyId: string,
-      data: Pick<typeof labels.$inferInsert, "name" | "color">,
+      data: Pick<typeof labels.$inferInsert, "name" | "color"> & {
+        description?: string | null;
+        parentId?: string | null;
+        autoApply?: boolean;
+      },
     ) => {
+      if (data.parentId) await assertValidLabelParent(companyId, null, data.parentId);
       const [created] = await db
         .insert(labels)
         .values({
           companyId,
           name: data.name.trim(),
           color: data.color,
+          description: data.description?.trim() || null,
+          parentId: data.parentId ?? null,
+          ...(data.autoApply === undefined ? {} : { autoApply: data.autoApply }),
         })
         .returning();
       return created;
+    },
+
+    updateLabel: async (
+      id: string,
+      data: {
+        name?: string;
+        color?: string;
+        description?: string | null;
+        parentId?: string | null;
+        autoApply?: boolean;
+      },
+    ) => {
+      const [existing] = await db.select().from(labels).where(eq(labels.id, id));
+      if (!existing) return null;
+      if (data.parentId) await assertValidLabelParent(existing.companyId, id, data.parentId);
+      const patch: Partial<typeof labels.$inferInsert> = { updatedAt: new Date() };
+      if (data.name !== undefined) patch.name = data.name.trim();
+      if (data.color !== undefined) patch.color = data.color;
+      if (data.description !== undefined) patch.description = data.description?.trim() || null;
+      if (data.parentId !== undefined) patch.parentId = data.parentId;
+      if (data.autoApply !== undefined) patch.autoApply = data.autoApply;
+      const [updated] = await db.update(labels).set(patch).where(eq(labels.id, id)).returning();
+      return updated ?? null;
     },
 
     deleteLabel: async (id: string) => db.transaction(async tx => {

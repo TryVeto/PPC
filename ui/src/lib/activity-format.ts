@@ -42,6 +42,7 @@ const ACTIVITY_ROW_VERBS: Record<string, string> = {
   "case.handoff_completed": "completed",
   "issue.created": "created",
   "issue.updated": "updated",
+  "issue.labels_auto_assigned": "labeled",
   "issue.read_marked": "read",
   "issue.read_unmarked": "marked unread",
   "issue.checked_out": "checked out",
@@ -157,6 +158,7 @@ const ACTIVITY_ROW_VERBS: Record<string, string> = {
 const ISSUE_ACTIVITY_LABELS: Record<string, string> = {
   "issue.created": "created the issue",
   "issue.updated": "updated the issue",
+  "issue.labels_auto_assigned": "added labels",
   "issue.checked_out": "checked out the issue",
   "issue.released": "released the issue",
   "issue.comment_added": "added a comment",

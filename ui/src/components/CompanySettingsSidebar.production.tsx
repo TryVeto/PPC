@@ -12,6 +12,7 @@ import {
   MonitorCog,
   Puzzle,
   ScrollText,
+  Tag,
   Shield,
   SlidersHorizontal,
   Upload,
@@ -115,6 +116,7 @@ export function CompanySettingsSidebar() {
               />
             )}
             <SidebarNavItem to="/company/settings/instructions" label="Instructions" icon={ScrollText} end />
+            <SidebarNavItem to="/company/settings/labels" label="Labels" icon={Tag} end />
             {companySettingsPluginSlots
               .filter((slot) => slot.routePath)
               .map((slot) => (
