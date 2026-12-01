@@ -1,4 +1,5 @@
 import {
+  MessagesSquare,
   ChartNoAxesColumn,
   CircleCheck,
   Compass,
@@ -19,7 +20,7 @@ import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
 import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
 import {
-  SIDEBAR_TOGGLE_KEYS,
+  sidebarToggleKeys,
   commandMenuKeys,
   navShortcutKeys,
 } from "@/lib/nav-shortcuts";
@@ -54,7 +55,7 @@ export function SidebarCollapseToggle({ className }: { className?: string }) {
   if (isMobile) return null;
   const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
-    <HotkeyTooltip label={label} keys={SIDEBAR_TOGGLE_KEYS} side={collapsed ? "right" : "bottom"}>
+    <HotkeyTooltip label={label} keys={sidebarToggleKeys()} side={collapsed ? "right" : "bottom"}>
       <button
         type="button"
         onClick={toggleCollapsed}
@@ -144,18 +145,19 @@ export function SidebarRail() {
           <SidebarNavItem
             compact
             to="/chats"
-            label="Chat"
+            label="Agents"
             icon={MessageCircle}
             badge={unreadChatCount}
             badgeLabel="unread chats"
             shortcut={navShortcutKeys("chats")}
           />
         ) : null}
+        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />
         <SidebarNavItem compact to="/projects" label="Projects" icon={FolderOpen} shortcut={navShortcutKeys("projects")} />
         <SidebarNavItem compact to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
         <SidebarNavItem compact to="/overview" label="Overview" icon={ChartNoAxesColumn} shortcut={navShortcutKeys("overview")} />
         <SidebarNavItem compact to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
-        <SidebarNavItem compact to="/agents" label="Agents" icon={Users} shortcut={navShortcutKeys("agents")} />
+        <SidebarNavItem compact to="/agents" label="All agents" icon={Users} shortcut={navShortcutKeys("agents")} />
       </nav>
 
       <div className="flex shrink-0 flex-col items-center pb-2">

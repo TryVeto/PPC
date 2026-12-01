@@ -250,6 +250,7 @@ describe("useKeyboardShortcuts", () => {
       ["a", "overview"],
       ["f", "files"],
       ["m", "chats"],
+      ["o", "sessions"],
       ["t", "tasks"],
       ["e", "agents"],
     ] as const) {
@@ -258,11 +259,11 @@ describe("useKeyboardShortcuts", () => {
       expect(event.defaultPrevented).toBe(true);
       expect(onGoTo).toHaveBeenLastCalledWith(destination);
     }
-    expect(onGoTo).toHaveBeenCalledTimes(9);
+    expect(onGoTo).toHaveBeenCalledTimes(10);
 
     // Bare letters do not navigate.
     pressKey("h");
-    expect(onGoTo).toHaveBeenCalledTimes(9);
+    expect(onGoTo).toHaveBeenCalledTimes(10);
     expect(onNewIssue).not.toHaveBeenCalled();
 
     act(() => {
@@ -332,6 +333,15 @@ describe("useKeyboardShortcuts", () => {
 
     pressKey("[");
     expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+
+    // Cmd+\ toggles too, even from a text field.
+    const field = document.createElement("textarea");
+    document.body.appendChild(field);
+    const metaBackslash = new KeyboardEvent("keydown", { key: "\\", metaKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(metaBackslash);
+    expect(metaBackslash.defaultPrevented).toBe(true);
+    expect(onToggleSidebar).toHaveBeenCalledTimes(2);
+    field.remove();
 
     act(() => {
       root.unmount();

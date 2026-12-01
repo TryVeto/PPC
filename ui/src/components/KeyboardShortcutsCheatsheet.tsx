@@ -23,6 +23,7 @@ function buildSections(): ShortcutSection[] {
         { keys: ["/"], label: "Search current page or quick search" },
         { keys: ["n"], label: "New task" },
         { keys: ["c"], label: "New task" },
+        { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
         { keys: ["["], label: "Collapse or expand sidebar" },
         { keys: ["]"], label: "Toggle panel" },
         { keys: ["?"], label: "Show keyboard shortcuts" },
@@ -50,6 +51,13 @@ function buildSections(): ShortcutSection[] {
         { keys: ["y"], label: "Archive item" },
         { keys: ["r"], label: "Mark as read" },
         { keys: ["U"], label: "Mark as unread" },
+      ],
+    },
+    {
+      title: "Sessions",
+      shortcuts: [
+        { keys: [modKeyLabel(), "T"], label: "New session pane", combo: true },
+        { keys: [modKeyLabel(), "W"], label: "Close focused pane", combo: true },
       ],
     },
     {
