@@ -26,6 +26,9 @@ describe("linearFeedbackService", () => {
   beforeEach(async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "pc-feedback-"));
     process.env.PAPERCLIP_FEEDBACK_DIR = dir;
+    delete process.env.PAPERCLIP_FEEDBACK_LINEAR_TEAM_ID;
+    delete process.env.PAPERCLIP_FEEDBACK_LINEAR_PROJECT_ID;
+    delete process.env.PAPERCLIP_FEEDBACK_LINEAR_LABEL_ID;
   });
 
   afterEach(async () => {
@@ -85,9 +88,50 @@ describe("linearFeedbackService", () => {
     const input = JSON.parse(calls[2]!.body!).variables.input;
     expect(input.title).toBe("Board won't scroll");
     expect(input.projectId).toBe("5bcba62c-0efd-4369-bf2c-9c7135d81eb9");
+    expect(input.labelIds).toBeUndefined();
     expect(input.description).toContain("![shot.png](https://assets.example/shot.png)");
     expect(input.description).toContain("[Board](https://paperclip.example/board)");
     expect(input.description).toContain("**From:** Sebastian");
+  });
+
+  it("uses the configured team, project, and label for a new report and a saved retry", async () => {
+    process.env.PAPERCLIP_FEEDBACK_LINEAR_API_KEY = "lin_test";
+    process.env.PAPERCLIP_FEEDBACK_LINEAR_TEAM_ID = "22163b7d-d002-4b85-99b2-6d9f96d3ee02";
+    process.env.PAPERCLIP_FEEDBACK_LINEAR_PROJECT_ID = "b3c12ec1-e61e-4c88-9cfe-30fbffb2ae39";
+    process.env.PAPERCLIP_FEEDBACK_LINEAR_LABEL_ID = " b2b4a106-7083-4ab9-bfbc-9e9854745712 ";
+    const issue = { identifier: "ORG-42", url: "https://linear.app/example/issue/ORG-42" };
+    const createIssue = vi.fn(async (_url: string, _init: RequestInit) =>
+      json({ data: { issueCreate: { success: true, issue } } }),
+    ).mockResolvedValueOnce(json({ errors: [{ message: "Temporarily unavailable" }] }, 503));
+    vi.stubGlobal("fetch", createIssue);
+
+    const service = linearFeedbackService(fakeDb("Test Reporter"));
+    const feedback = { pageUrl: "", attachments: [], userId: "u1" };
+    const saved = await service.submit({ ...feedback, body: "Calendar view flickers" });
+    expect(saved.status).toBe("saved");
+    const [pendingDir] = await readdir(dir);
+
+    const filed = await service.submit({ ...feedback, body: "Calendar view loses focus" });
+    expect(filed.status).toBe("filed");
+    await vi.waitFor(async () => {
+      const pending = JSON.parse(await readFile(path.join(dir, pendingDir!, "feedback.json"), "utf8"));
+      expect(pending.linear).toMatchObject(issue);
+      expect(pending.lastError).toBeUndefined();
+    });
+
+    const inputs = createIssue.mock.calls.map(([, init]) => JSON.parse(init.body as string).variables.input);
+    expect(inputs.map(({ title }) => title)).toEqual([
+      "Calendar view flickers",
+      "Calendar view loses focus",
+      "Calendar view flickers",
+    ]);
+    for (const input of inputs) {
+      expect(input).toMatchObject({
+        teamId: "22163b7d-d002-4b85-99b2-6d9f96d3ee02",
+        projectId: "b3c12ec1-e61e-4c88-9cfe-30fbffb2ae39",
+        labelIds: ["b2b4a106-7083-4ab9-bfbc-9e9854745712"],
+      });
+    }
   });
 
   it("keeps the note saved when Linear refuses the key", async () => {
