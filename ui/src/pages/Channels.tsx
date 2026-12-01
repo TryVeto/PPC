@@ -1,3 +1,4 @@
+import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -516,7 +517,9 @@ function ThreadView({
           >
             {mentions.menu}
             <div className="relative flex">
-              <textarea
+              <SnippetTextarea
+                unstyled
+                onInsertSnippet={(value) => { setDraft(value); mentions.close(); }}
                 ref={replyRef}
                 value={draft}
                 rows={open ? 4 : 1}
@@ -673,7 +676,9 @@ function NewThread({ channels, initialChannelId, companyId }: { channels: Channe
           {error ? <span role="alert" className="-mt-3 text-sm text-destructive">{error}</span> : null}
           <div className="relative">
             {mentions.menu}
-            <textarea
+            <SnippetTextarea
+              unstyled
+              onInsertSnippet={(value) => { setBody(value); mentions.close(); }}
               ref={bodyRef}
               value={body}
               onChange={(e) => { setBody(e.target.value); mentions.update(e.target.value, e.target.selectionStart); }}

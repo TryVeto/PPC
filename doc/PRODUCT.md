@@ -187,6 +187,15 @@ save restores its submitted draft and files. If another draft is open, it stays
 intact and offers a retry for the saved request. Each request retains its own
 creation key through retries and reloads.
 
+### Personal message snippets
+
+Type a semicolon at the start of a message or after whitespace to open the
+snippet picker in agent chat, task comments, rooms, and channels. Search by name
+or prompt text. Use the arrow keys to choose a snippet and Enter or Tab to insert
+it. Escape keeps the draft as typed. Settings → Snippets lets a board user add,
+edit, reorder, and delete their prompts. The prompts follow their account across
+companies and devices. The two starter prompts are seeded once.
+
 ### Routine responsibility
 
 The routine Overview shows its responsible user beside Default agent. People with
