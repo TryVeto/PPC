@@ -78,6 +78,7 @@ interface TaskChatThreadViewProps {
   /** Requeues a blocked task from its no-live-execution-path failure surfaces. */
   onTryAgainNoLiveExecutionPath?: () => Promise<void> | void;
   tryAgainNoLiveExecutionPathPending?: boolean;
+  onRetryAgentChatTurn?: (runId: string) => Promise<void> | void;
   onRetryFailedRun?: (runId: string) => Promise<void> | void;
   retryFailedRunId?: string | null;
   /** Content appended inside the transcript scroller after the settled thread. */
@@ -240,7 +241,7 @@ function renderItem(
         <TaskChatMarker
           item={item}
           onTryAgain={
-            (item.variant === "agent_chat_stopped" || item.id === retryableMarkerId) && item.retryable !== false
+            item.id === retryableMarkerId && item.retryable !== false
               ? item.runId && onRetryFailedRun
                 ? () => onRetryFailedRun(item.runId!)
                 : onTryAgainNoLiveExecutionPath
@@ -374,6 +375,7 @@ export function TaskChatThreadView({
   renderQueuedAction,
   onTryAgainNoLiveExecutionPath,
   tryAgainNoLiveExecutionPathPending = false,
+  onRetryAgentChatTurn,
   onRetryFailedRun,
   retryFailedRunId = null,
   tail,
@@ -401,6 +403,12 @@ export function TaskChatThreadView({
   // Streaming tail and header updates must not rebuild settled markdown/tool trees.
   const history = useMemo(() => {
     const renderVisibleItem = (item: TaskChatItem) => {
+      if (item.kind === "marker" && item.variant === "agent_chat_stopped") {
+        const runId = item.runId;
+        return <TaskChatMarker item={item}
+          onTryAgain={runId && onRetryAgentChatTurn ? () => onRetryAgentChatTurn(runId) : undefined}
+          tryAgainPending={Boolean(runId && retryFailedRunId === runId)} />;
+      }
       const marker = item.id === retryableMarkerId ? retryMarkers.get(item.id) : undefined;
       const runId = marker?.retryable !== false ? marker?.runId : undefined;
       const runRetry = !onTryAgainNoLiveExecutionPath && onRetryFailedRun && runId
@@ -472,7 +480,7 @@ export function TaskChatThreadView({
     visibleItems, retryMarkers, streamlined, onApprovalDecision, onRuntimeRequestDecision,
     renderInteraction, renderBrief, renderMessageActions, renderQueuedAction, onboardingWelcomeAnimation, historyVisible,
     onTryAgainNoLiveExecutionPath, tryAgainNoLiveExecutionPathPending,
-    retryableMarkerId, onRetryFailedRun, retryFailedRunId, attachments, onOpenSkill, onOpenBrowser,
+    retryableMarkerId, onRetryFailedRun, onRetryAgentChatTurn, retryFailedRunId, attachments, onOpenSkill, onOpenBrowser,
   ]);
   const body = (
     <div

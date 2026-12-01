@@ -1718,12 +1718,12 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
   const retryFailedRun = useMutation({
     mutationFn: async (runId: string) => {
       const failedRun = resolvedLinkedRuns.find((run) => run.runId === runId);
-      if (!failedRun) throw new Error("Failed run is no longer available.");
-      return agentsApi.retryFailedRun(
-        failedRun.agentId,
-        failedRun.runId,
-        companyId,
-      );
+      const stoppedTurn = conversationMode ? comments.find(comment =>
+        !comment.deletedAt && comment.authorType === "system" && comment.metadata?.agentChatStopped?.runId === runId,
+      )?.metadata?.agentChatStopped : undefined;
+      const agentId = failedRun?.agentId ?? stoppedTurn?.agentId;
+      if (!agentId) throw new Error("Failed run is no longer available.");
+      return agentsApi.retryFailedRun(agentId, runId, companyId);
     },
     onSuccess: (result) => {
       if (!result.runId) {

@@ -4,7 +4,7 @@ import { notifyStatusCardIssueChange } from "./status-card-notifications.js";
 import { notifyIssueRecovery } from "./issue-recovery-notifications.js";
 import { DELIVERY_QUEUES, notifyDeliveryWork } from "./delivery-work-notifications.js";
 import { notifyUnsafeWorkspaceExportRecovery } from "./unsafe-workspace-export-notifications.js";
-import { FAST_RESPONSE_AGENT_GUIDANCE, fastResponseHistoryBody, ONBOARDING_CHAT_ORIGIN_KIND } from "@paperclipai/shared";
+import { FAST_RESPONSE_AGENT_GUIDANCE, fastResponseHistoryBody, isUuidLike, ONBOARDING_CHAT_ORIGIN_KIND } from "@paperclipai/shared";
 import {
   persistActivity,
   publishActivity,
@@ -334,7 +334,7 @@ export async function prepareConversationTurn(
 
 function conversationReplyBoundary(context: Record<string, unknown>) {
   return [context.conversationReplyBoundaryCommentId, context.wakeCommentId, context.commentId]
-    .find((id): id is string => typeof id === "string") ?? null;
+    .find((id): id is string => typeof id === "string" && isUuidLike(id)) ?? null;
 }
 
 // Cover batched messages up to the reply boundary, leaving later queued messages alone.
@@ -354,7 +354,7 @@ export async function clearAgentChatReceipts(
       sql`${issueComments.metadata} ? 'agentChatReceipt'`,
       sql`(${issueComments.createdAt}, ${issueComments.id}) <= (
         select cursor.created_at, cursor.id from issue_comments cursor
-        where cursor.id::text = ${boundary} and cursor.issue_id = ${issueId}::uuid
+        where cursor.id = ${boundary}::uuid and cursor.issue_id = ${issueId}::uuid
       )`,
     )).returning({ id: issueComments.id });
   return changed.length > 0;
@@ -456,15 +456,13 @@ export async function settleConversationTurn(
       .select({ id: issueComments.id, authorUserId: issueComments.authorUserId, metadata: issueComments.metadata })
       .from(issueComments)
       .where(and(eq(issueComments.companyId, run.companyId), eq(issueComments.issueId, issueId),
-        sql`${issueComments.id}::text = ${wakeId}`))
+        eq(issueComments.id, wakeId)))
       : [];
     const clearedReceipt = await clearAgentChatReceipts(tx, run.companyId, issueId, context);
     const stopped = !response && !interaction && context.conversationReset !== true;
-    const greeting = context.wakeReason === ONBOARDING_CHAT_GREETING_REASON;
     let hasStoppedNotice = false;
-    if (stopped && run.status !== "cancelled" && issue.originKind !== "chat_channel" && (
-      greeting || (wake && wake.authorUserId === issue.conversationUserId && !wake.metadata?.sourceChannel)
-    )) {
+    if (stopped && run.status !== "cancelled" && issue.originKind !== "chat_channel" &&
+        wake && wake.authorUserId === issue.conversationUserId && !wake.metadata?.sourceChannel) {
       const [binding] = await tx.select({ id: chatConversations.id }).from(chatConversations).where(and(
         eq(chatConversations.companyId, run.companyId), eq(chatConversations.issueId, issueId),
       )).limit(1);
@@ -504,11 +502,15 @@ export async function settleConversationTurn(
         }
       }
     }
-    if ((run.status !== "succeeded" || stopped) && !hasStoppedNotice) {
-      if (clearedReceipt) publications.push((await persistActivity(tx as unknown as Db, {
+    const publishReceiptChange = async () => {
+      if (!clearedReceipt) return;
+      publications.push((await persistActivity(tx as unknown as Db, {
         companyId: run.companyId, actorType: "system", actorId: "conversation", action: "issue.updated",
         entityType: "issue", entityId: issueId, runId: run.id, details: { conversationReceiptCleared: true },
       })).publication);
+    };
+    if ((run.status !== "succeeded" || stopped) && !hasStoppedNotice) {
+      await publishReceiptChange();
       return false;
     }
     // The welcome has no synthetic human anchor. Every real user message
@@ -535,9 +537,11 @@ export async function settleConversationTurn(
     const conversationState = pending ? "active" : "waiting";
     if (
       issue.status === status &&
-      issue.conversationState === conversationState && !clearedReceipt
-    )
+      issue.conversationState === conversationState
+    ) {
+      await publishReceiptChange();
       return true;
+    }
     await notifyStatusCardIssueChange(tx, issue.companyId);
     await notifyDeliveryWork(tx, DELIVERY_QUEUES.issueMonitors);
     await notifyDeliveryWork(tx, DELIVERY_QUEUES.agentTimers);

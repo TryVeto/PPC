@@ -3563,6 +3563,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                           tryAgainNoLiveExecutionPathPending
                         }
                         onRetryFailedRun={retryFailedRunHandler}
+                        onRetryAgentChatTurn={conversationMode ? onRetryFailedRun : undefined}
                         retryFailedRunId={retryFailedRunId}
                         onOpenSkill={onOpenSkill}
                         onOpenBrowser={onOpenBrowser}
