@@ -82,13 +82,3 @@ export function BetPageHead({ title, sub, right }: { title: ReactNode; sub: Reac
     </div>
   );
 }
-
-/** One label/value line of the project page's right rail. */
-export function BetFact({ label, children, tone }: { label: string; children: ReactNode; tone?: "failed" }) {
-  return (
-    <div className="flex items-center justify-between gap-3 border-t border-border py-2.5">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <span className={cn("min-w-0 truncate text-right text-sm tabular-nums text-foreground", tone === "failed" && "text-(--rf-failed)")}>{children}</span>
-    </div>
-  );
-}

@@ -125,7 +125,7 @@ function ProjectItem({
 
   const link = (
     <NavLink
-      to={`/projects/${routeRef}/issues`}
+      to={`/projects/${routeRef}`}
       state={SIDEBAR_SCROLL_RESET_STATE}
       onClick={(e) => {
         if (isDragging) {

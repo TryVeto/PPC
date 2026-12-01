@@ -1,4 +1,4 @@
-import type { BudgetWindowKind, PauseReason, ProjectStatus } from "../constants.js";
+import type { BudgetWindowKind, PauseReason, ProjectHealth, ProjectStatus } from "../constants.js";
 import type {
   ProjectExecutionWorkspacePolicy,
   ProjectWorkspaceRuntimeConfig,
@@ -143,6 +143,7 @@ export interface Project {
   /** Only this user and administrators may change the project audience. */
   privacyOwnerUserId?: string | null;
   status: ProjectStatus;
+  health?: ProjectHealth | null;
   leadAgentId: string | null;
   /**
    * PAP-749 task 1d: the project's decision owner. A Needs You card on this

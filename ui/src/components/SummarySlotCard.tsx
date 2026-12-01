@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "@/lib/router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -39,6 +39,7 @@ export interface SummarySlotCardProps {
   slotKey?: SummarySlotKey;
   title: string;
   description?: string;
+  projectUpdate?: { health: ReactNode };
   className?: string;
 }
 
@@ -141,6 +142,7 @@ export function SummarySlotCard({
   slotKey = "header",
   title,
   description,
+  projectUpdate,
   className,
 }: SummarySlotCardProps) {
   const queryClient = useQueryClient();
@@ -228,6 +230,7 @@ export function SummarySlotCard({
     ? selectedRevision
     : null;
   const displayedBody = historicalRevision?.body ?? latestDocument?.body ?? "";
+  const displayedAt = historicalRevision?.createdAt ?? latestRevision?.createdAt ?? latestDocument?.updatedAt;
   const displayingHistoricalRevision = Boolean(historicalRevision);
   const historicalRevisionOptions = (latestDocument
     ? revisions.filter((revision) => revision.id !== latestDocument.latestRevisionId)
@@ -248,7 +251,7 @@ export function SummarySlotCard({
   const generationFailed = slotQuery.data?.slot?.status === "failed";
   const canGenerateFirstSummary = summarizerState?.status === "ready";
 
-  if (experimentalQuery.isLoading || !summariesEnabled) return null;
+  if (experimentalQuery.isLoading || (!summariesEnabled && !projectUpdate)) return null;
 
   const startGeneration = () => {
     if (!selector || generateMutation.isPending) return;
@@ -257,18 +260,19 @@ export function SummarySlotCard({
 
   return (
     <section className={cn("space-y-4", className)}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className={projectUpdate ? "flex flex-wrap items-center justify-between gap-2" : "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"}>
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            {!projectUpdate ? <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden="true" /> : null}
             <h2 className="text-sm font-semibold">{title}</h2>
             {isGenerating ? <Badge variant="secondary">Generating</Badge> : null}
             {displayingHistoricalRevision ? <Badge variant="outline">Historical revision</Badge> : null}
-            {latestDocument && !displayingHistoricalRevision ? <Badge variant="outline">Latest revision</Badge> : null}
+            {latestDocument && !displayingHistoricalRevision && !projectUpdate ? <Badge variant="outline">Latest revision</Badge> : null}
           </div>
           {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {projectUpdate?.health}
           {displayingHistoricalRevision ? (
             <Button
               type="button"
@@ -431,72 +435,96 @@ export function SummarySlotCard({
         </div>
       ) : null}
 
-      {slotReady && !latestDocument && !isGenerating && !generationFailed && canGenerateFirstSummary ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+      {((slotReady && !latestDocument && !isGenerating && !generationFailed && (canGenerateFirstSummary || projectUpdate))
+        || (projectUpdate && !summariesEnabled)) ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 p-4">
           <div className="space-y-1 text-sm">
-            <p className="font-medium text-foreground">No summary yet</p>
-            <p className="text-muted-foreground">Generate a concise status snapshot for this surface.</p>
+            <p className="font-medium text-foreground">{projectUpdate ? "Write first project update" : "No summary yet"}</p>
+            {!projectUpdate ? <p className="text-muted-foreground">Generate a concise status snapshot for this surface.</p> : null}
+            {projectUpdate && !summariesEnabled ? (
+              <Link className="text-muted-foreground underline underline-offset-4" to="/company/settings/instance/experimental">
+                Enable summaries in Settings
+              </Link>
+            ) : null}
           </div>
           <Button
             type="button"
             size="sm"
             onClick={startGeneration}
-            disabled={!selector || generateMutation.isPending}
+            disabled={!selector || generateMutation.isPending || !summariesEnabled || !canGenerateFirstSummary}
           >
             {generateMutation.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
-            {generateMutation.isPending ? "Generating..." : "Generate summary"}
+            {generateMutation.isPending ? "Generating..." : projectUpdate ? "Generate" : "Generate summary"}
           </Button>
         </div>
       ) : null}
 
       {latestDocument ? (
-        <div className="space-y-4">
+        <div className={cn("space-y-4", projectUpdate && "rounded-lg border border-border bg-card p-4 sm:p-5")}>
+          {projectUpdate && displayedAt ? (
+            <div className="flex items-center gap-3">
+              <span className="flex size-8 items-center justify-center rounded-md bg-(--rf-raised) text-muted-foreground">
+                <Bot className="size-4" aria-hidden="true" />
+              </span>
+              <div className="flex flex-col">
+                <span className="text-sm font-medium">Summarizer</span>
+                <time
+                  className="text-xs tabular-nums text-muted-foreground"
+                  dateTime={new Date(displayedAt).toISOString()}
+                >
+                  {formatDateTime(displayedAt)}
+                </time>
+              </div>
+            </div>
+          ) : null}
           <MarkdownBody className="text-sm leading-7 text-foreground">
             {displayedBody}
           </MarkdownBody>
 
-          <div className="flex flex-col gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <span title={formatDateTime(historicalRevision?.createdAt ?? latestRevision?.createdAt ?? latestDocument.updatedAt)}>
-              Updated {relativeTime(historicalRevision?.createdAt ?? latestRevision?.createdAt ?? latestDocument.updatedAt)}
-            </span>
+          {!projectUpdate || revisions.length > 1 ? (
+            <div className="flex flex-col gap-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+              {!projectUpdate ? <span title={formatDateTime(displayedAt ?? latestDocument.updatedAt)}>
+                Updated {relativeTime(displayedAt ?? latestDocument.updatedAt)}
+              </span> : null}
 
-            {revisions.length > 1 ? (
-              <Select
-                value={revisionSelectValue}
-                onValueChange={(value) => {
-                  setSelectedRevisionId(value === LATEST_REVISION_SELECT_VALUE ? null : value);
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  className="h-auto border-0 bg-transparent p-0 text-xs shadow-none hover:text-foreground focus-visible:ring-0"
-                  aria-label="Select summary revision"
-                  title={historicalRevision ? revisionOptionLabel(historicalRevision) : latestSelectLabel}
+              {revisions.length > 1 ? (
+                <Select
+                  value={revisionSelectValue}
+                  onValueChange={(value) => {
+                    setSelectedRevisionId(value === LATEST_REVISION_SELECT_VALUE ? null : value);
+                  }}
                 >
-                  <SelectValue>
-                    <History className="size-3.5" aria-hidden="true" />
-                    <span>{revisions.length} revisions</span>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent align="end" position="popper">
-                  <SelectItem value={LATEST_REVISION_SELECT_VALUE} className="text-xs">
-                    {latestSelectLabel}
-                  </SelectItem>
-                  {historicalRevisionOptions.length > 0 ? <SelectSeparator /> : null}
-                  {historicalRevisionOptions.map((revision) => (
-                    <SelectItem
-                      key={revision.id}
-                      value={revision.id}
-                      className="text-xs"
-                      title={formatDateTime(revision.createdAt)}
-                    >
-                      {revisionOptionLabel(revision)}
+                  <SelectTrigger
+                    size="sm"
+                    className="h-auto border-0 bg-transparent p-0 text-xs shadow-none hover:text-foreground focus-visible:ring-0"
+                    aria-label="Select summary revision"
+                    title={historicalRevision ? revisionOptionLabel(historicalRevision) : latestSelectLabel}
+                  >
+                    <SelectValue>
+                      <History className="size-3.5" aria-hidden="true" />
+                      <span>{revisions.length} revisions</span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="end" position="popper">
+                    <SelectItem value={LATEST_REVISION_SELECT_VALUE} className="text-xs">
+                      {latestSelectLabel}
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
-          </div>
+                    {historicalRevisionOptions.length > 0 ? <SelectSeparator /> : null}
+                    {historicalRevisionOptions.map((revision) => (
+                      <SelectItem
+                        key={revision.id}
+                        value={revision.id}
+                        className="text-xs"
+                        title={formatDateTime(revision.createdAt)}
+                      >
+                        {revisionOptionLabel(revision)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

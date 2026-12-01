@@ -151,7 +151,7 @@ function buildProject(overrides: Record<string, unknown> = {}) {
 
 // PAP-749 task 1d: a project's decision owner gets the project's ownerless
 // Needs You cards, so only a board user sets it, and only to an active member.
-describe("project decision owner routes", { timeout: 60_000 }, () => {
+describe("board-managed project fields", { timeout: 60_000 }, () => {
   beforeEach(() => {
     vi.resetModules();
     vi.doUnmock("../routes/projects.js");
@@ -235,6 +235,29 @@ describe("project decision owner routes", { timeout: 60_000 }, () => {
     const res = await request(app).patch("/api/projects/project-1").send({ decisionOwnerUserId: "user-2" });
 
     expect(res.status, JSON.stringify(res.body)).toBe(403);
+    expect(mockProjectService.update).not.toHaveBeenCalled();
+  });
+  it("lets a board user set project health and records the change", async () => {
+    mockProjectService.update.mockResolvedValue(buildProject({ health: "at_risk" }));
+    const app = await createApp();
+
+    const res = await request(app).patch("/api/projects/project-1").send({ health: "at_risk" });
+
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.health).toBe("at_risk");
+    expect(mockProjectService.update).toHaveBeenCalledWith("project-1", { health: "at_risk" });
+    expect(mockLogActivity).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: "project.updated",
+      details: expect.objectContaining({ changedKeys: ["health"] }),
+    }));
+  });
+
+  it("rejects invalid health and prevents agent health changes", async () => {
+    const board = await createApp();
+    const agent = await createApp({ type: "agent", agentId: "agent-1", companyId: "company-1", source: "agent_key" });
+
+    expect((await request(board).patch("/api/projects/project-1").send({ health: "great" })).status).toBe(400);
+    expect((await request(agent).patch("/api/projects/project-1").send({ health: "on_track" })).status).toBe(403);
     expect(mockProjectService.update).not.toHaveBeenCalled();
   });
 });
