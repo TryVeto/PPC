@@ -2290,7 +2290,7 @@ export function selectPaperclipPromptSections(
 ): { taskContextNote: string; wakePrompt: string } {
   const taskContextNote = selectPaperclipTaskMarkdown(context, options);
   return {
-    taskContextNote,
+    taskContextNote: joinPromptSections([asString(context?.paperclipCompanyGuardrails, "").trim(), taskContextNote]),
     wakePrompt: renderPaperclipWakePrompt(context?.paperclipWake, {
       resumedSession: options.resumedSession,
       includeExecutionContract: options.includeExecutionContract,

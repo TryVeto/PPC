@@ -15,6 +15,7 @@ export type InteractionResolverGovernance = Partial<
 >;
 
 export interface Company {
+  guardrailsInstructions?: string;
   id: string;
   name: string;
   description: string | null;

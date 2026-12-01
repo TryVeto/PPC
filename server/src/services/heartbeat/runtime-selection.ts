@@ -856,6 +856,7 @@ export async function selectHeartbeatRuntime(db: Db, input: HeartbeatRuntimeSele
               runId: run.id,
               issue: nativeReviewRequest ? { ...issueRef, title: `Review: ${issueRef.title}`, description: nativeReviewRequest } : issueRef,
               taskPrompt: [
+                readNonEmptyString(context.paperclipCompanyGuardrails),
                 nativeReviewRequest ?? readNonEmptyString(
                   selectPaperclipTaskMarkdown(context, {
                     resumedSession: false,

@@ -1,3 +1,4 @@
+import { companyGuardrailsPrompt } from "./company-guardrails.js";
 import { registerHeldPreparationResumer } from "./interrupted-preparation-hold-settlement.js";
 import { antigravitySwarmQuotaScope } from "./antigravity-swarm.js";
 import { registerCompletedTurnCleanupResumer } from "./native-runtime/completed-turn-cleanup-hold-settlement.js";
@@ -2296,6 +2297,7 @@ export function heartbeatService(
       const runtime = await timePreparation("runtime_state", () => ensureRuntimeState(agent));
       if (runtime.sessionId && await runContentDeleted(db, agent.companyId, runtime.lastRunId)) runtime.sessionId = null;
       const context = parseObject(run.contextSnapshot);
+      context.paperclipCompanyGuardrails = await companyGuardrailsPrompt(db, agent.companyId);
       // Workspace recovery can restart the failed run's sandbox to save its
       // files while this replay prepares. Wait for that stop to settle; the
       // retry authority still decides each attempt.

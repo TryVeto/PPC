@@ -1,3 +1,4 @@
+import { companyGuardrailsSchema } from "@paperclipai/shared";
 import { createAgentSetupProgressSchema, setAgentSetupChecklistSchema, updateAgentSetupItemSchema, finishAgentSetupSchema } from "@paperclipai/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@paperclipai/shared";
 import { MUSE_ASSET_VERSION, museStopBoundarySchema, museDetectorCleanupAttestationSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@paperclipai/shared";
@@ -2375,6 +2376,24 @@ registry.registerPath({
     401: r.unauthorized,
     404: r.notFound,
   },
+});
+
+const companyGuardrailsPath = "/api/companies/{companyId}/guardrails";
+registry.registerPath({
+  method: "get",
+  path: companyGuardrailsPath,
+  tags: ["companies"],
+  summary: "Get company guardrails",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+registry.registerPath({
+  method: "put",
+  path: companyGuardrailsPath,
+  tags: ["companies"],
+  summary: "Save company guardrails as a board user",
+  request: { params: z.object({ companyId: z.string() }), body: jsonBody(companyGuardrailsSchema) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
 });
 
 registry.registerPath({

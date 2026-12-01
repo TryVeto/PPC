@@ -321,3 +321,5 @@ export { externalInboxItems, externalInboxSources } from "./external_inbox_items
 export { bankConnections, bankAccounts, bankTransactions, creditScores } from "./bank_connections.js";
 export { channels, channelMembers, channelThreads, channelThreadStates } from "./channels.js";
 export { linearProjectLinks, linearIssueSyncs, linearCommentSyncs } from "./linear_bridge.js";
+
+export * from "./company_guardrail_spend.js";

@@ -8,6 +8,27 @@ import type { AdapterPostableMessage, LinkPreview, RawMessage } from "chat";
 import { slackSelectionMessage } from "./cards.js";
 
 export class PaperclipSlackAdapter extends SlackAdapter {
+  /** Current bot-authorized audience for an outbound guardrail check. */
+  async guardrailAudience(threadId: string) {
+    const { channel } = this.decodeThreadId(threadId);
+    const result = await this._client.conversations.info(await this.withToken({ channel }));
+    if (!result.channel || result.channel.id !== channel) throw new Error("Slack conversation is unavailable");
+    return {
+      channel: result.channel,
+      userEmail: async (user: string) => {
+        const result = await this._client.users.info(await this.withToken({ user }));
+        return result.user?.id === user ? result.user.profile?.email : null;
+      },
+      members: async () => {
+        const result = await this._client.conversations.members(await this.withToken({ channel, limit: 101 }));
+        if (!result.members || result.response_metadata?.next_cursor) throw new Error("Slack audience is incomplete");
+        const bot = await this._client.auth.test(await this.withToken({}));
+        if (!bot.user_id) throw new Error("Slack bot identity is unavailable");
+        return result.members.filter(id => id !== bot.user_id);
+      },
+    };
+  }
+
   override async openModal(triggerId: string, modal: ModalElement, contextId?: string): Promise<{ viewId: string }> {
     const current = slackFormOpenContext();
     if (!current) {

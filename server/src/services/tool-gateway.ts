@@ -1,3 +1,7 @@
+import {
+  enforceAskPerson, getCompanyGuardrails, GuardrailDenied, reserveGuardrailSpend,
+  settleGuardrailSpend, toolGuardrailDecision,
+} from "./company-guardrails.js";
 import { assertAgentToolAssignmentInteractions } from "./connection-management.js";
 import {
   AwsMcpCredentialError,
@@ -425,6 +429,7 @@ export type ToolGatewayProviderType =
 export interface ConnectedMcpGatewayMetadata {
   applicationId: string;
   applicationKey: string | null;
+  sourceTemplateKey?: string | null;
   applicationDisplayName: string;
   connectionId: string;
   catalogEntryId: string;
@@ -2120,6 +2125,8 @@ export function createToolGatewayService(
           applicationId: application.id,
           applicationKey,
           applicationDisplayName: application.name,
+          sourceTemplateKey: stringValue(connection.config.sourceTemplateKey) ?? stringValue(connection.transportConfig?.sourceTemplateKey)
+            ?? stringValue(application.metadata?.sourceTemplateKey) ?? stringValue(application.metadata?.source),
           connectionId: connection.id,
           catalogEntryId: catalogEntry.id,
           transport: connection.transport as ConnectedMcpGatewayMetadata["transport"],
@@ -3068,6 +3075,59 @@ export function createToolGatewayService(
     );
   }
 
+  function guardrailGatewayError(error: unknown): unknown {
+    return error instanceof GuardrailDenied
+      ? new ToolGatewayHttpError(error.status, error.message, error.code, asRecord(error.details) ?? {})
+      : error;
+  }
+
+  async function checkToolGuardrails(session: ToolGatewaySession, tool: ToolGatewayDescriptor, parameters: unknown, needsApproval = false, invocationId?: string) {
+    if ((!session.agentId || session.actorType === "user") && !session.originatingAgentId) return false;
+    const settings = await getCompanyGuardrails(db, session.companyId);
+    if (!settings) return false;
+    const metadata = asRecord(tool.providerMetadata);
+    try {
+      const amount = toolGuardrailDecision(settings, {
+        connector: stringValue(metadata?.sourceTemplateKey) ?? tool.applicationKey ?? tool.providerType,
+        agentOwnedSender: tool.providerType === "paperclip_slack_chat",
+        name: tool.upstreamToolName ?? tool.name,
+        risk: tool.risk,
+        annotations: asRecord(metadata?.annotations) ?? undefined,
+        arguments: parameters,
+      }, needsApproval);
+      return invocationId && amount !== null
+        ? await reserveGuardrailSpend(db, session.companyId, invocationId, amount)
+        : false;
+    } catch (error) {
+      throw guardrailGatewayError(error);
+    }
+  }
+
+  async function applyToolGuardrails(
+    decision: ToolAccessDecision, session: ToolGatewaySession, tool: ToolGatewayDescriptor, parameters: unknown,
+  ): Promise<ToolAccessDecision> {
+    try {
+      await checkToolGuardrails(session, tool, parameters, decision.decision === "require_approval");
+      return decision;
+    } catch (error) {
+      if (!(error instanceof ToolGatewayHttpError) || error.reasonCode !== "guardrail_denied") throw error;
+      return {
+        ...decision, allowed: false, decision: "deny", reasonCode: "guardrail_denied",
+        explanation: error.message,
+        policyExplanation: { ...decision.policyExplanation, guardrail: error.details.guardrail },
+      };
+    }
+  }
+
+  async function assertGatewayMayAsk(companyId: string, agentId?: string | null) {
+    if (!agentId) return;
+    try {
+      enforceAskPerson(await getCompanyGuardrails(db, companyId));
+    } catch (error) {
+      throw guardrailGatewayError(error);
+    }
+  }
+
   async function requestApprovalForRecordedToolCall(input: {
     invocation: typeof toolInvocations.$inferSelect;
     actionRequest: typeof toolActionRequests.$inferSelect | null;
@@ -3077,6 +3137,7 @@ export function createToolGatewayService(
     argumentsSummary: ReturnType<typeof summarizeToolValue>;
     policyDecision: ToolAccessDecision;
   }): Promise<never> {
+    await assertGatewayMayAsk(input.session.companyId, input.session.originatingAgentId ?? (input.session.actorType === "user" ? null : input.session.agentId));
     const canonicalArguments = canonicalToolArguments(input.parameters);
     const canonicalArgumentsHash = toolRequestIdentityHash(input.parameters, options.toolActionSigningSecret);
     const approvalSnapshot = await connectedRemoteApprovalSnapshot(
@@ -7158,6 +7219,7 @@ export function createToolGatewayService(
     companyId: string; issueId: string; agentId: string | null; appName: string;
     request: McpFormElicitation; idempotencyKey: string;
   }) {
+    await assertGatewayMayAsk(input.companyId, input.agentId);
     const built = buildElicitationQuestionSet({ appName: input.appName, request: input.request });
     if (!built.ok) throw elicitationRefusedError(input.appName, built);
     return interactions.create(
@@ -7315,6 +7377,7 @@ export function createToolGatewayService(
     spend?: { row: McpElicitationRow; responses: Record<string, McpElicitationResponse> };
   }): Promise<never> {
     const { session } = call;
+    await assertGatewayMayAsk(session.companyId, session.originatingAgentId ?? session.agentId);
     // The app already has the answered round's answers, even if this next one is refused.
     const spendFirst = async () => { if (input.spend) await settleElicitationRound(input.spend.row, call, input.spend.responses, input.invocationId); };
     for (const form of input.forms) {
@@ -10351,6 +10414,9 @@ export function createToolGatewayService(
     let connectedMcpExecution: Awaited<ReturnType<typeof executeRemoteHttpTool>> | Awaited<ReturnType<typeof executeLocalStdioTool>> | null;
     let resultValidation: Awaited<ReturnType<typeof validateToolContent>>;
     try {
+      const guardrailSession = delegatedTestCallerSession(args.session) ?? args.session;
+      const reservedSpend = await checkToolGuardrails(guardrailSession, args.tool, args.parameters, false, args.invocationId);
+
       await args.managementContext?.reauthorize();
       if (args.managementContext?.actor.type === "agent") {
         Object.assign(args.session, args.managementContext.workContext);
@@ -10396,6 +10462,9 @@ export function createToolGatewayService(
         );
       }
       const result = connectedMcpExecution.result;
+      if (reservedSpend && !asRecord(result)?.error && !asRecord(result)?.isError) {
+        await settleGuardrailSpend(db, args.companyId, args.invocationId);
+      }
       resultValidation = await validateToolContent({
         value: result,
         direction: "result",
@@ -11248,6 +11317,7 @@ export function createToolGatewayService(
 
     try {
       await assertCurrentGatewayIssuer(session, tool, parameters, invocation.id, true);
+      const reservedSpend = await checkToolGuardrails(session, tool, parameters, false, invocation.id);
       const executionTimeoutMs = timeoutMs(APPROVED_EXECUTION_TIMEOUT_MS);
       const connectedMcpExecution =
         (tool.providerType === "mcp_remote_http" || tool.providerType === "provider_rest")
@@ -11284,6 +11354,9 @@ export function createToolGatewayService(
                 "approved_execution_unsupported",
               );
             })();
+      if (reservedSpend && !asRecord(result)?.error && !asRecord(result)?.isError) {
+        await settleGuardrailSpend(db, session.companyId, invocation.id);
+      }
       const resultValidation = await validateToolContent({
         value: result,
         direction: "result",
@@ -11535,6 +11608,7 @@ export function createToolGatewayService(
         });
     }
     if (actionRequest.status === "pending") {
+      await assertGatewayMayAsk(input.session.companyId, input.session.originatingAgentId ?? input.session.agentId);
       await throwApprovalRequired({
         invocationId: invocation.id,
         actionRequestId: actionRequest.id,
@@ -12633,6 +12707,7 @@ export function createToolGatewayService(
         consumedRateAdmissions: targetDecision.policyExplanation?.consumedRateAdmissions,
         delegatedCallerConsumedRateAdmissions: callerDecision?.policyExplanation?.consumedRateAdmissions,
       } };
+      if (callerSession) await checkToolGuardrails(callerSession, tool, requestedParameters, accessDecision.decision === "require_approval");
       if (callerDecisionInput && callerDecision) await policyService.writeAudit(callerDecisionInput, callerDecision);
       if (accessDecision.allowed || accessDecision.decision === "require_approval") await assertDelegatedTestCredentialAccess(session, tool);
       const recorded = await recordToolInvocation(
@@ -14066,6 +14141,7 @@ export function createToolGatewayService(
         if (accessDecision.allowed && tool.providerType === "paperclip_slack_chat" && SLACK_TOOLS.some(t => t.name === tool.upstreamToolName && t.risk === "approval")) {
           accessDecision = { ...accessDecision, allowed: false, decision: "require_approval", reasonCode: "requires_approval_policy", explanation: "Slack destructive actions, channel creation and invitations require approval." };
         }
+        accessDecision = await applyToolGuardrails(accessDecision, session, tool, effectiveParameters);
         const unreachableGitHubTarget = accessDecision.decision === "require_approval" && tool.risk !== "read"
           ? await checkManagedGitHubWriteReachability(session, governedRemote, effectiveParameters)
           : null;
@@ -14081,7 +14157,7 @@ export function createToolGatewayService(
         const recorded = await recordToolInvocation(
           decisionInput,
           accessDecision,
-          accessDecision.reasonCode === "github_repo_outside_app_installations"
+          ["github_repo_outside_app_installations", "guardrail_denied"].includes(accessDecision.reasonCode)
             ? { claimIdempotencyKey: false }
             : undefined,
         );
@@ -14147,6 +14223,9 @@ export function createToolGatewayService(
             if (!canRepeatPreflight || !exactRequest)
               throw new ToolGatewayHttpError(409, "The saved GitHub publication is not available yet", "github_publication_unavailable");
           }
+        }
+        if (accessDecision.reasonCode === "guardrail_denied" && recorded.replayed) {
+          throw new ToolGatewayHttpError(403, accessDecision.explanation, accessDecision.reasonCode, { code: accessDecision.reasonCode, guardrail: accessDecision.policyExplanation?.guardrail });
         }
         if (recorded.replayed && !retryingSlackRateLimit && !retryingGitHubPublication && !retryingMcpTask) {
           if (gitHubPublicationReplay && !gitHubReplayPolicyAllowed)
@@ -14219,6 +14298,7 @@ export function createToolGatewayService(
               decision: accessDecision.decision,
               matchedPolicyIds: accessDecision.matchedPolicyIds,
               rateLimitState: accessDecision.rateLimitState ?? null,
+              ...(accessDecision.reasonCode === "guardrail_denied" ? { code: accessDecision.reasonCode, guardrail: accessDecision.policyExplanation?.guardrail } : {}),
             },
           );
         }
@@ -14256,6 +14336,7 @@ export function createToolGatewayService(
 
       try {
         await assertCurrentGatewayIssuer(session, tool, effectiveParameters, invocationId, !!input.approvedActionRequestId);
+        const reservedSpend = await checkToolGuardrails(session, tool, effectiveParameters, false, invocationId);
         const executionTimeoutMs = timeoutMs(input.timeoutMs, tool);
         if (
           tool.providerType === "paperclip_plugin" &&
@@ -14318,6 +14399,9 @@ export function createToolGatewayService(
                 executionTimeoutMs,
               ));
 
+        if (reservedSpend && !asRecord(result)?.error && !asRecord(result)?.isError) {
+          await settleGuardrailSpend(db, session.companyId, invocationId);
+        }
         const resultValidation = await validateToolContent({
           value: result,
           direction: "result",
@@ -14453,7 +14537,7 @@ export function createToolGatewayService(
                 err.reasonCode,
                 err.details,
               )
-            : err;
+            : guardrailGatewayError(err);
         const status =
           normalizedError instanceof ToolGatewayHttpError
             ? normalizedError.status
@@ -14654,14 +14738,18 @@ export function createToolGatewayService(
         parameters: requestedParameters,
         consumeRateLimit: true,
       });
-      const accessDecision = await policyService.decide(decisionInput);
+      const accessDecision = await applyToolGuardrails(await policyService.decide(decisionInput), sessionLike, tool, requestedParameters);
       const recorded = await recordToolInvocation(
         decisionInput,
         accessDecision,
+        accessDecision.reasonCode === "guardrail_denied" ? { claimIdempotencyKey: false } : undefined,
       );
       await policyService.writeAudit(decisionInput, accessDecision);
       invocationId = recorded.invocation.id;
 
+      if (accessDecision.reasonCode === "guardrail_denied" && recorded.replayed) {
+        throw new ToolGatewayHttpError(403, accessDecision.explanation, accessDecision.reasonCode, { code: accessDecision.reasonCode, guardrail: accessDecision.policyExplanation?.guardrail });
+      }
       if (recorded.replayed) {
         return recorded.invocation.resultSummary;
       }
@@ -14710,6 +14798,7 @@ export function createToolGatewayService(
             decision: accessDecision.decision,
             matchedPolicyIds: accessDecision.matchedPolicyIds,
             rateLimitState: accessDecision.rateLimitState ?? null,
+            ...(accessDecision.reasonCode === "guardrail_denied" ? { code: accessDecision.reasonCode, guardrail: accessDecision.policyExplanation?.guardrail } : {}),
           },
         );
       }
@@ -14742,11 +14831,15 @@ export function createToolGatewayService(
 
       const startedAt = Date.now();
       try {
+        const reservedSpend = await checkToolGuardrails(sessionLike, tool, requestedParameters, false, invocationId);
         const result = await pluginToolDispatcher.executeTool(
           input.tool,
           requestedParameters,
           input.runContext,
         );
+        if (reservedSpend && !asRecord(result)?.error && !asRecord(result)?.isError) {
+          await settleGuardrailSpend(db, sessionLike.companyId, invocationId);
+        }
         const resultValidation = await validateToolContent({
           value: result,
           direction: "result",

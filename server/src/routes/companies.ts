@@ -1,3 +1,4 @@
+import { describeCompanyGuardrails } from "@paperclipai/shared";
 import { createHash, randomUUID } from "node:crypto";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
@@ -497,7 +498,8 @@ export function companyRoutes(db: Db, storage?: StorageService, options?: Compan
       res.status(404).json({ error: "Company not found" });
       return;
     }
-    res.json(company);
+    const { guardrails, ...companyInfo } = company;
+    res.json({ ...companyInfo, guardrailsInstructions: describeCompanyGuardrails(guardrails) });
   });
 
   router.get("/:companyId/feedback-traces", async (req, res) => {

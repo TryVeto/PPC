@@ -1,3 +1,4 @@
+import { assertAgentDelete } from "./company-guardrails.js";
 import { notifyStatusCardIssueChange } from "./status-card-notifications.js";
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { notifyIssueRecovery, notifyIssueGraphRecovery } from "./issue-recovery-notifications.js";
@@ -893,6 +894,9 @@ export function documentService(db: Db) {
         await assertAgentInteraction(tx, {
           companyId: existing.companyId, actorAgentId, operation: "edit", issueId, lock: true,
         });
+        if (actorAgentId) {
+          await assertAgentDelete(tx as unknown as Db, existing.companyId, actorAgentId, existing.createdByAgentId);
+        }
         if (existing.lockedAt) {
           throw conflict("Document is locked", {
             key: existing.key,

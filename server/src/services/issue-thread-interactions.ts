@@ -1,3 +1,4 @@
+import { enforceAskPerson, getCompanyGuardrails } from "./company-guardrails.js";
 import { randomUUID } from "node:crypto";
 import { completionReviewStageEntry } from "./issue-execution-policy.js";
 import { agentConfigurationChangeTargetId } from "./change-consent-gate.js";
@@ -3208,6 +3209,7 @@ export function issueThreadInteractionService(
         idempotencyKey: string;
       },
     ) => {
+      enforceAskPerson(await getCompanyGuardrails(db, issue.companyId));
       const payload = connectionIntentPayloadSchema.parse(input.payload);
       const sameSavedSetup = (candidate: typeof payload) =>
         candidate.agentSetup === payload.agentSetup
@@ -4920,6 +4922,12 @@ export function issueThreadInteractionService(
       const data = normalizeCreateInteractionInput(
         createIssueThreadInteractionSchema.parse(input),
       );
+      if (actor.agentId && [
+        "ask_user_questions", "request_confirmation", "request_checkbox_confirmation",
+        "request_item_verdicts", "suggest_tasks", "connection_intent",
+      ].includes(data.kind)) {
+        enforceAskPerson(await getCompanyGuardrails(db, issue.companyId));
+      }
       const qualityItems = data.kind === "request_confirmation" && data.payload.qualityReview
         ? [data.payload] : data.kind === "request_item_verdicts"
           ? data.payload.items.filter(item => item.qualityReview) : [];

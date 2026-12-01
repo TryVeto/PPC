@@ -1,3 +1,5 @@
+import { companyGuardrailsRoutes } from "./routes/company-guardrails.js";
+import { agentDeleteGuardrails } from "./middleware/agent-delete-guardrails.js";
 import { authorizationReadScope } from "./services/authorization-read-scope.js";
 import type { IdleDeadlineOwners } from "./services/idle-deadline-types.js";
 import { startMcpClientMirrorSync } from "./services/public-mcp/client-mirror-sync.js";
@@ -787,6 +789,8 @@ export async function createApp(
   const agentAvatars = agentAvatarRoutes();
   api.use(agentAvatars.router);
   api.use(boardMutationGuard());
+  api.use(agentDeleteGuardrails(db));
+  api.use(companyGuardrailsRoutes(db));
   api.use("/health", health);
   api.use(openApiRoutes());
   api.use("/cloud", cloudRoutes());
