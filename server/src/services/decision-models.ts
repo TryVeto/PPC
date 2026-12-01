@@ -6,9 +6,9 @@ import {
   decisionInvocations, heartbeatRuns, issues, projects, companySecrets, type Db,
 } from "@paperclipai/db";
 import {
-  DECISION_MODELS, decisionProviderForConnection, decisionRequestSchema, updateDecisionModelSchema,
+  DECISION_MODELS, normalizeDecisionFeatures, decisionProviderForConnection, decisionRequestSchema, updateDecisionModelSchema,
   centsToUnits, unitsToCents, type DecisionAvailability, type DecisionConnectionChoice, type DecisionHistoryEntry,
-  type DecisionModelSettings, type DecisionProvider, type DecisionRequest, type DecisionResult, type DecisionUnavailableReason, type UpdateDecisionModel,
+  type DecisionFeatureKey, type DecisionModelSettings, type DecisionProvider, type DecisionRequest, type DecisionResult, type DecisionUnavailableReason, type UpdateDecisionModel,
 } from "@paperclipai/shared";
 import { HttpError, forbidden, unprocessable } from "../errors.js";
 import { aiConnectionService } from "./ai-connections.js";
@@ -25,13 +25,19 @@ import { decisionReceipt, runDecisionProvider, type DecisionProviderOutcome } fr
 
 const registeredFeatures = new WeakSet<object>();
 /** Register once in a server module. Feature handles cannot be supplied over JSON/API. */
-export function defineDecisionFeature(id: string, options: { background?: boolean } = {}) {
+export function defineDecisionFeature(id: string, options: { background?: boolean; toggle?: DecisionFeatureKey } = {}) {
   if (!/^[a-z][a-z0-9_.-]{0,99}$/.test(id)) throw new Error("Invalid decision feature identifier");
-  const feature = Object.freeze({ id, background: options.background === true });
+  // `toggle`: the company's per-feature switch (DECISION_FEATURES) that must be on for this feature to run.
+  const feature: Readonly<{ id: string; background: boolean; toggle?: DecisionFeatureKey | null }> =
+    Object.freeze({ id, background: options.background === true, toggle: options.toggle ?? null });
   registeredFeatures.add(feature);
   return feature;
 }
 export const settingsDecisionTest = defineDecisionFeature("settings.test");
+/** Agents asking the decision model directly during a run. Charged to the run's responsible person. */
+export const agentDecideFeature = defineDecisionFeature("agent.decide", { toggle: "agentDecide" });
+/** Most agent decide calls one run may make, so a looping agent can't run up the connection. */
+export const AGENT_DECIDE_RUN_LIMIT = 50;
 export interface DecisionContext {
   companyId: string;
   feature: ReturnType<typeof defineDecisionFeature>;
@@ -57,8 +63,8 @@ export function decisionModelService(db: Db, options: { provider?: typeof runDec
   const providerCall = options.provider ?? runDecisionProvider;
   async function settings(companyId: string): Promise<DecisionModelSettings> {
     const [row] = await db.select().from(companyDecisionModels).where(eq(companyDecisionModels.companyId, companyId));
-    return row ? { ...row, provider: row.provider as DecisionProvider | null } : {
-      companyId, enabled: false, allowBackground: true, connectionId: null, grantId: null, provider: null, model: null,
+    return row ? { ...row, features: normalizeDecisionFeatures(row.features), provider: row.provider as DecisionProvider | null } : {
+      companyId, enabled: false, allowBackground: true, features: normalizeDecisionFeatures(null), connectionId: null, grantId: null, provider: null, model: null,
     };
   }
   async function choices(companyId: string, userId: string): Promise<DecisionConnectionChoice[]> {
@@ -78,7 +84,8 @@ export function decisionModelService(db: Db, options: { provider?: typeof runDec
       const row = !disabling && data.connectionId && data.grantId ? await aiConnectionService(tx).selectDecision({ companyId,
         userId, connectionId: data.connectionId, grantId: data.grantId }) : null;
       const provider = (disabling ? previous?.provider : row?.provider) as DecisionProvider | null | undefined;
-      const values = { ...data, allowBackground: data.allowBackground ?? previous?.allowBackground ?? true, companyId, provider: provider ?? null, model: provider ? DECISION_MODELS[provider].id : null, updatedAt: new Date() };
+      const features = normalizeDecisionFeatures({ ...normalizeDecisionFeatures(previous?.features), ...data.features });
+      const values = { ...data, features, allowBackground: data.allowBackground ?? previous?.allowBackground ?? true, companyId, provider: provider ?? null, model: provider ? DECISION_MODELS[provider].id : null, updatedAt: new Date() };
       await tx.insert(companyDecisionModels).values(values).onConflictDoUpdate({ target: companyDecisionModels.companyId, set: values });
       await logActivity(tx, { companyId, actorType: "user", actorId: userId, action: "decision_model.configured", entityType: "company", entityId: companyId,
         details: { ...data, provider: values.provider, model: values.model } }, publications);
@@ -91,6 +98,7 @@ export function decisionModelService(db: Db, options: { provider?: typeof runDec
     const [config] = await (lockAdmission ? configQuery.for("share") : configQuery);
     if (!config?.connectionId || !config.grantId) throw new DecisionUnavailable("not_configured");
     if (!config.enabled) throw new DecisionUnavailable("disabled");
+    if (context.feature.toggle && !normalizeDecisionFeatures(config.features)[context.feature.toggle]) throw new DecisionUnavailable("feature_disabled");
     let userId: string | null = null, agentId: string | null = null, runId: string | null = null, identityContextId: string | null = null;
     let issueId = context.issueId ?? null;
     let actor = context.actor;
@@ -137,6 +145,12 @@ export function decisionModelService(db: Db, options: { provider?: typeof runDec
     return { config, connection, userId, agentId, runId, identityContextId, issueId, projectId, admissionAgent,
       actorType: actor.type === "board" ? "user" as const : actor.type === "agent" ? "agent" as const : "system" as const,
       actorId: actor.type === "system" ? "paperclip-decisions" : agentId ?? userId! };
+  }
+  /** How many decisions a run has already made for one feature. */
+  async function runCallCount(companyId: string, runId: string, feature: ReturnType<typeof defineDecisionFeature>) {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(decisionInvocations).where(and(
+      eq(decisionInvocations.companyId, companyId), eq(decisionInvocations.runId, runId), eq(decisionInvocations.feature, feature.id)));
+    return row?.count ?? 0;
   }
   async function availability(context: DecisionContext): Promise<DecisionAvailability> {
     try { await resolve(context); return { available: true }; }
@@ -326,5 +340,5 @@ export function decisionModelService(db: Db, options: { provider?: typeof runDec
         costCents: cost.costStatus === "unpriced" ? null : cost.costCents, costStatus: cost.costStatus };
     }));
   }
-  return { settings, choices, configure, availability, availabilityForRequest, decide, recoverInterrupted, history };
+  return { settings, choices, configure, availability, availabilityForRequest, decide, runCallCount, recoverInterrupted, history };
 }

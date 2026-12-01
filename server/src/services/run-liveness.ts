@@ -157,6 +157,11 @@ function combinedOutput(input: RunLivenessClassificationInput) {
   return [...highSignalSources(input), ...rawSources(input)].join("\n").trim();
 }
 
+/** The run's closing words (summary, result, comments), falling back to raw output. */
+export function runOutcomeText(input: RunLivenessClassificationInput) {
+  return actionabilityText(input);
+}
+
 function actionabilityText(input: RunLivenessClassificationInput) {
   const highSignal = highSignalSources(input).join("\n").trim();
   if (highSignal) return highSignal;

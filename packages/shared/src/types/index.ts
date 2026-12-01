@@ -1008,6 +1008,7 @@ export type {
 export type {
   Routine,
   RoutineEnvConfig,
+  RoutineRunCondition,
   RoutineManagedByPlugin,
   RoutineDescriptionDocument,
   RoutineVariable,

@@ -69,6 +69,17 @@ export interface RoutineVariable {
 
 export type RoutineEnvConfig = Record<string, EnvBinding>;
 
+/**
+ * Yes/no question the company decision model answers before an automatic
+ * (schedule or webhook) run starts. A "yes" probability below `threshold`
+ * (default 0.5) skips the run; no answer (feature off, model unavailable)
+ * runs it as if there were no condition.
+ */
+export interface RoutineRunCondition {
+  question: string;
+  threshold?: number;
+}
+
 export interface Routine {
   id: string;
   companyId: string;
@@ -86,6 +97,7 @@ export interface Routine {
   catchUpPolicy: string;
   activityGatePolicy: string;
   activityGateScope: string;
+  runCondition?: RoutineRunCondition | null;
   originKind?: string;
   originId?: string | null;
   variables: RoutineVariable[];
@@ -131,6 +143,7 @@ export interface RoutineRevisionSnapshotRoutineV1 {
   catchUpPolicy: RoutineCatchUpPolicy;
   activityGatePolicy: RoutineActivityGatePolicy;
   activityGateScope: RoutineActivityGateScope;
+  runCondition?: RoutineRunCondition | null;
   originKind?: string;
   originId?: string | null;
   variables: RoutineVariable[];

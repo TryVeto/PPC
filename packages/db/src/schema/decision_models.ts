@@ -11,6 +11,8 @@ export const companyDecisionModels = pgTable("company_decision_models", {
   grantId: uuid("grant_id"),
   enabled: boolean("enabled").notNull().default(false),
   allowBackground: boolean("allow_background").notNull().default(true),
+  // Per-feature switches (see DECISION_FEATURES in @paperclipai/shared). Missing keys use each feature's default.
+  features: jsonb("features").$type<Record<string, boolean>>().notNull().default({}),
   provider: text("provider"),
   model: text("model"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

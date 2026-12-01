@@ -94,6 +94,8 @@ import { logActivity } from "./activity-log.js";
 import type { PluginWorkerManager } from "./plugin-worker-manager.js";
 import { runtimePublicOrigin } from "./cloud-runtime-identity.js";
 import { planTriggerUpdate } from "./routine-trigger-update-plan.js";
+import { decisionModelService } from "./decision-models.js";
+import { evaluateRoutineRunCondition, routineConditionFeature } from "./routine-run-condition.js";
 
 const OPEN_ISSUE_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked"];
 const LIVE_HEARTBEAT_RUN_STATUSES = ["queued", "running", "scheduled_retry"];
@@ -584,6 +586,7 @@ function routineRevisionSnapshotRoutine(routine: RoutineRow): RoutineRevisionSna
     catchUpPolicy: routine.catchUpPolicy as RoutineRevisionSnapshotV1["routine"]["catchUpPolicy"],
     activityGatePolicy: routine.activityGatePolicy as RoutineRevisionSnapshotV1["routine"]["activityGatePolicy"],
     activityGateScope: routine.activityGateScope as RoutineRevisionSnapshotV1["routine"]["activityGateScope"],
+    runCondition: routine.runCondition ?? null,
     variables: routine.variables ?? [],
     env: routine.env ?? null,
     responsibleUserId: routine.responsibleUserId ?? null,
@@ -1388,6 +1391,33 @@ export function routineService(
     return { eligible: true };
   }
 
+  /**
+   * Ask the decision model whether an automatic run should start (the routine's
+   * runCondition). Returns null when the run should start, or details for the
+   * suppressed run when the answer is no. Missing setup or any failure starts the run.
+   */
+  async function checkRunCondition(routine: typeof routines.$inferSelect, source: "schedule" | "webhook", payload?: unknown) {
+    if (!routine.runCondition) return null;
+    const lastRun = await db.select({ triggeredAt: routineRuns.triggeredAt }).from(routineRuns).where(and(
+      eq(routineRuns.companyId, routine.companyId), eq(routineRuns.routineId, routine.id),
+      sql`${routineRuns.status} not in ('skipped', 'coalesced')`,
+    )).orderBy(desc(routineRuns.triggeredAt), desc(routineRuns.id)).limit(1).then((rows) => rows[0] ?? null);
+    const recentActivity = lastRun ? await db.select({ action: activityLog.action, entityType: activityLog.entityType, createdAt: activityLog.createdAt })
+      .from(activityLog).where(and(eq(activityLog.companyId, routine.companyId), gt(activityLog.createdAt, lastRun.triggeredAt)))
+      .orderBy(desc(activityLog.createdAt)).limit(20) : [];
+    const verdict = await evaluateRoutineRunCondition({
+      routine, source, payload, lastRunAt: lastRun?.triggeredAt ?? null,
+      recentActivity: recentActivity.map((row) => ({ action: row.action, entityType: row.entityType, at: row.createdAt.toISOString() })),
+    }, (request) => decisionModelService(db).decide({ companyId: routine.companyId, feature: routineConditionFeature,
+      actor: { type: "system" }, projectId: routine.projectId ?? undefined }, request));
+    if (!verdict.checked) {
+      if (verdict.reason === "failed") logger.warn({ routineId: routine.id, detail: verdict.detail }, "routine run condition check failed; running anyway");
+      return null;
+    }
+    if (verdict.fire) return null;
+    return { runCondition: { verdict: "not_met", probability: verdict.probability, threshold: verdict.threshold, decisionInvocationId: verdict.invocationId } };
+  }
+
   async function evaluateActivityGate(routine: typeof routines.$inferSelect, now: Date) {
     const lastDispatchedRun = await db
       .select({ triggeredAt: routineRuns.triggeredAt })
@@ -1582,7 +1612,9 @@ export function routineService(
           ? "skipped_paused"
           : input.reason === "no_external_activity"
             ? "skipped_no_activity"
-            : "skipped_worktree_execution_cutoff",
+            : input.reason === "condition_not_met"
+              ? "skipped_condition_not_met"
+              : "skipped_worktree_execution_cutoff",
         nextRunAt: input.nextRunAt,
       }, txDb);
       return createdRun;
@@ -2544,6 +2576,7 @@ export function routineService(
             catchUpPolicy: input.catchUpPolicy,
             activityGatePolicy: input.activityGatePolicy ?? "always",
             activityGateScope: input.activityGateScope ?? "company",
+            runCondition: input.runCondition ?? null,
             variables,
             env,
             responsibleUserId,
@@ -2691,6 +2724,7 @@ export function routineService(
           catchUpPolicy: patch.catchUpPolicy ?? locked.catchUpPolicy,
           activityGatePolicy: patch.activityGatePolicy ?? locked.activityGatePolicy,
           activityGateScope: patch.activityGateScope ?? locked.activityGateScope,
+          runCondition: patch.runCondition === undefined ? locked.runCondition : patch.runCondition,
           variables: nextVariables,
           env: nextEnv,
           responsibleUserId: patch.responsibleUserId ?? locked.responsibleUserId ?? responsibleUserId,
@@ -2760,6 +2794,7 @@ export function routineService(
             catchUpPolicy: candidate.catchUpPolicy,
             activityGatePolicy: candidate.activityGatePolicy,
             activityGateScope: candidate.activityGateScope,
+            runCondition: candidate.runCondition,
             variables: candidate.variables,
             env: candidate.env,
             responsibleUserId: candidate.responsibleUserId,
@@ -3145,6 +3180,7 @@ export function routineService(
             catchUpPolicy: routineSnapshot.catchUpPolicy,
             activityGatePolicy: routineSnapshot.activityGatePolicy,
             activityGateScope: routineSnapshot.activityGateScope,
+            runCondition: routineSnapshot.runCondition ?? null,
             variables: routineSnapshot.variables,
             env: routineSnapshot.env,
             updatedByAgentId: actor.agentId ?? null,
@@ -3442,6 +3478,21 @@ export function routineService(
         });
       }
 
+      const conditionNotMet = await checkRunCondition(routine, "webhook", payload);
+      if (conditionNotMet) {
+        return recordSuppressedAutomaticRun({
+          routine,
+          trigger,
+          source: "webhook",
+          reason: "condition_not_met",
+          details: conditionNotMet,
+          idempotencyKey: deliveryKey,
+          createdByRunId,
+          routineIdempotency: input.idempotencyScope === "routine",
+          rejectIdempotencyReplay: hmacReplayKey !== null,
+        });
+      }
+
       return dispatchRoutineRun({
         routine,
         trigger,
@@ -3668,6 +3719,19 @@ export function routineService(
                 matchedActivityId: null,
               },
             },
+          });
+          continue;
+        }
+
+        const conditionNotMet = await checkRunCondition(row.routine, "schedule");
+        if (conditionNotMet) {
+          await recordSuppressedAutomaticRun({
+            routine: row.routine,
+            trigger: row.trigger,
+            source: "schedule",
+            reason: "condition_not_met",
+            nextRunAt: claimedNextRunAt,
+            details: conditionNotMet,
           });
           continue;
         }

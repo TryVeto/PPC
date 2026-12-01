@@ -1611,6 +1611,7 @@ POST /api/responsibilities/{responsibilityId}/status-report
 | GET    | `/api/companies/:companyId/costs/by-project` | Costs by project                   |
 | GET    | `/api/companies/:companyId/activity`         | Activity log                       |
 | GET    | `/api/companies/:companyId/dashboard`        | Company health summary             |
+| POST   | `/api/companies/:companyId/decision-model/decide` | Agent decide tool: `{ state, questions }` → answers (agents in a run only; 50 calls per run; see **Decide Tool** in `SKILL.md`) |
 
 ### Secrets
 
