@@ -67,7 +67,7 @@ export async function assertAgentIssueDelete(db: Db, companyId: string, issueId:
 }
 
 const normalize = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_");
-const financialConnectors = new Set(["stripe", "mercury", "finance", "finances", "paypal", "square", "shopify", "google_ads", "meta_ads", "wallet", "1password"]);
+const financialConnectors = new Set(["stripe", "mercury", "finance", "finances", "paypal", "square", "shopify", "google_ads", "meta_ads", "wallet"]);
 const financialReads = new Set([
   "stripe:list_customers", "stripe:list_products", "stripe:list_prices", "stripe:list_invoices", "stripe:list_payment_intents",
   "stripe:list_subscriptions", "stripe:list_disputes", "stripe:retrieve_balance", "stripe:search_stripe_resources",
@@ -92,7 +92,8 @@ export function isSpendTool(tool: GuardrailTool) {
   const connector = normalize(tool.connector);
   const leaf = name.startsWith(connector + "_") ? name.slice(connector.length + 1) : name;
   if (tool.annotations?.spendHint === true || tool.annotations?.financialHint === true) return true;
-  if (financialConnectors.has(connector)) return !financialReads.has(`${connector}:${leaf}`);
+  // Read-only calls on a money connector (reports, balances, listings) never move money.
+  if (financialConnectors.has(connector)) return !(financialReads.has(`${connector}:${leaf}`) || (tool.risk === "read" && readVerb.test(leaf)));
   if (connector === "browser_use_cloud") return tool.risk !== "read";
   return spendTerms.test(name) && !(tool.risk === "read" && readVerb.test(name));
 }
