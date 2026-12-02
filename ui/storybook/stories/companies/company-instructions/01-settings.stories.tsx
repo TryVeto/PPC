@@ -16,6 +16,11 @@ export const fixture: CompanyInstructions = {
   companyId: "company-storybook",
   instructions: "# How we work\n\n- Run the typecheck, lint and tests before you open a pull request.\n- One pull request per task. Put the task key in the title.\n- Write comments in plain words: what you did, what you need, what you did not check.\n- Never push to main. Never force-push.",
   adhdMode: true,
+  writingGuide: "",
+  defaultWritingGuide: "## How to write to people\n\nLead with the point. Use plain words.",
+  nativeTurnGuidance: "Use Paperclip tools for coordination. Save work before sending your final reply.",
+  defaultAdapterPromptTemplate: "You are agent {{agent.id}} ({{agent.name}}).",
+  repoInstructionFiles: { default: "off", agentOverrides: { "growth-lead": "on" } },
   updatedAt: "2026-12-01T15:04:00.000Z",
   updatedByUserId: "user-storybook",
   maxChars: 20000,
@@ -47,7 +52,15 @@ const meta = {
       </main>
     ),
   ],
-  args: { data: fixture, onSave: fn() },
+  args: {
+    data: fixture,
+    agents: [
+      { id: "chief-of-staff", name: "Chief of Staff", role: "general" },
+      { id: "engineer", name: "Engineer", role: "engineer" },
+      { id: "growth-lead", name: "Growth Lead", role: "general" },
+    ],
+    onSave: fn(),
+  },
 } satisfies Meta<typeof CompanyInstructionsView>;
 
 export default meta;

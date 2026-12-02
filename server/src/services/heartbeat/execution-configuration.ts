@@ -1,3 +1,4 @@
+import { MAX_SELECTED_SKILLS } from "../skill-selector.js";
 import { supportsPaperclipRunnerPreconfiguredHome } from "../native-runtime/provider-profile.js";
 import { agentHarnessType } from "@paperclipai/shared";
 import { observabilitySecretValues } from "@paperclipai/adapter-utils/agent-observability";
@@ -27,7 +28,7 @@ import { prepareConnectionInstructionDelivery } from "../connection-instructions
 import { applyConnectorSkills, prepareConnectorSkillDelivery, resolveConnectorAssignments } from "../connector-runtime.js";
 import { resolveManagedGitHubIdentitySelection } from "../git-credentials.js";
 import { resolveAssignedConnectionInstructionsForRun, resolveMcpConnectionSkillsForRun } from "../native-runtime/assigned-mcp-tools.js";
-import { applyMcpConnectionSkills } from "../mcp-skill-runtime.js";
+import { applyMcpConnectionSkills, isMcpSkillKey } from "../mcp-skill-runtime.js";
 import { recordFailedSkillPreparation, type NativeRunHistoricalSpan } from "../native-runtime/native-run-trace.js";
 import { collectRunFailureSecretValues } from "../run-failure-diagnostics.js";
 import { skillVersionSelectionMap } from "../runtime-skill-selections.js";
@@ -322,6 +323,10 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
   const { config: effectiveResolvedConfig, skillKeys: environmentSkills, shadowedSkills } = hasStoredVersions
     ? { config: selectedConfig, skillKeys: [], shadowedSkills: savedShadowedSkills }
     : await environmentSkillConfig(db, agent.companyId, selectedEnvironmentForConfig, selectedConfig);
+  const savedEnvironmentSkillKeys = run.contextSnapshot?.environmentSkillKeys;
+  const requiredEnvironmentSkillKeys = hasStoredVersions && Array.isArray(savedEnvironmentSkillKeys)
+    ? savedEnvironmentSkillKeys.filter((key): key is string => typeof key === "string" && Object.hasOwn(storedVersions, key))
+    : environmentSkills;
   if (shadowedSkills?.length) {
     context.shadowedSkills = shadowedSkills;
     if (!hasStoredVersions) await appendRunEvent(run, { eventType: "skills.shadowed", stream: "system", level: "warn",
@@ -352,6 +357,8 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
       if (!hasStoredVersions && pinnedSkillTest) versionSelections.set(pinnedSkillTest.key, pinnedSkillTest.versionId);
       return await withSkillActor(skillActor, () => companySkills.withRuntimeSkillEntries(agent.companyId, {
         versionSelections, ...(reuseAdmittedSkills ? { admittedVersionsOnly: true } : { snapshotLatest: true }),
+        ...(agent.adapterType === "paperclip_runner" && !persistedNativeExecutionInput && run.runtimeMode !== "legacy"
+          ? { deferVersionSourcesAbove: MAX_SELECTED_SKILLS + requiredEnvironmentSkillKeys.length } : {}),
         ...(hasStoredVersions
           ? { onlyKeys: new Set(Object.keys(storedVersions)) }
           : { selectionConfig: effectiveResolvedConfig, includeLegacy: agent.adapterType !== "paperclip_runner", adapterType: defaultSkillAdapterType }),
@@ -380,9 +387,12 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
             resolved.map(entry => ({ key: entry.key, versionId: entry.versionId ?? null })));
           if (!hasStoredVersions) {
             const skillVersions = Object.fromEntries(resolved.map(entry => [entry.key, entry.versionId ?? entry.currentVersionId ?? null]));
-            context.skillVersions = skillVersions;
-            context.skillSelectionSnapshot = true;
-            await db.update(heartbeatRuns).set({ contextSnapshot: sql`coalesce(${heartbeatRuns.contextSnapshot}, '{}'::jsonb) || ${JSON.stringify({ skillVersions, skillSelectionSnapshot: true, ...(shadowedSkills?.length ? { shadowedSkills } : {}) })}::jsonb` }).where(eq(heartbeatRuns.id, run.id));
+            const skillAdmission = {
+              skillVersions, skillSelectionSnapshot: true, environmentSkillKeys: environmentSkills,
+              ...(shadowedSkills?.length ? { shadowedSkills } : {}),
+            };
+            Object.assign(context, skillAdmission);
+            await db.update(heartbeatRuns).set({ contextSnapshot: sql`coalesce(${heartbeatRuns.contextSnapshot}, '{}'::jsonb) || ${JSON.stringify(skillAdmission)}::jsonb` }).where(eq(heartbeatRuns.id, run.id));
           }
           return selectedKeys;
         },
@@ -500,10 +510,18 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
   }
   onIdentityRedactorPrepared(identityRedactor);
   if (agentIdentity) secretKeys.add("PAPERCLIP_AGENT_PRIVATE_KEY");
+  const prepareDeferredSkillSources = (versionSelections: Map<string, string | null>) =>
+    withSkillActor(skillActor, () => companySkills.withRuntimeSkillEntries(agent.companyId, {
+      onlyKeys: new Set(versionSelections.keys()), versionSelections, snapshotLatest: true,
+    }, entries => entries));
+
   return {
     prepared: true as const,
     mergedConfig, configSnapshot, runScopedMentionedSkillKeys, githubSelection, useHostGitHub,
     resolvedConfig, configuredTaskEnvironment, secretKeys, secretManifest,
     runtimeSkillEntries, nativeRunnerPreparationSpans, runtimeConfig, agentIdentity, observability,
+    prepareDeferredSkillSources,
+    requiredRuntimeSkillKeys: [...requiredEnvironmentSkillKeys, ...connectorAssignments.map(assignment => assignment.skillKey),
+      ...connectorSkillConfig.paperclipRuntimeSkills.filter(entry => isMcpSkillKey(entry.key)).map(entry => entry.key)],
   };
 }

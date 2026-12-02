@@ -1,5 +1,5 @@
 {
-  "id": "2bb8280b-f9b1-45e0-a31c-5d1bfaa8a1d6",
+  "id": "df48fa9d-4caf-4da2-8844-6752c719332d",
   "prevId": "aef18a76-f571-45f3-be38-7588d7de1f11",
   "version": "7",
   "dialect": "postgresql",
@@ -4752,20 +4752,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "agent_type": {
-          "name": "agent_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'primary'"
-        },
-        "is_default": {
-          "name": "is_default",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "role": {
           "name": "role",
           "type": "text",
@@ -4967,22 +4953,6 @@
         }
       },
       "indexes": {
-        "agents_company_default_uq": {
-          "name": "agents_company_default_uq",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"agents\".\"is_default\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "agents_lifecycle_work_idx": {
           "name": "agents_lifecycle_work_idx",
           "columns": [
@@ -5127,16 +5097,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "agents_agent_type_check": {
-          "name": "agents_agent_type_check",
-          "value": "\"agents\".\"agent_type\" in ('primary', 'subagent')"
-        },
-        "agents_default_primary_check": {
-          "name": "agents_default_primary_check",
-          "value": "not \"agents\".\"is_default\" or \"agents\".\"agent_type\" = 'primary'"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.ai_connection_defaults": {
@@ -18434,6 +18395,67 @@
           "value": "\"company_default_models\".\"category\" in ('everyday', 'light')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.company_job_type_models": {
+      "name": "company_job_type_models",
+      "schema": "",
+      "columns": {
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "job_types": {
+          "name": "job_types",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "fallback_settings": {
+          "name": "fallback_settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "company_job_type_models_company_id_companies_id_fk": {
+          "name": "company_job_type_models_company_id_companies_id_fk",
+          "tableFrom": "company_job_type_models",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.company_logos": {

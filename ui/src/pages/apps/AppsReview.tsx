@@ -24,7 +24,7 @@ export function AppsReview() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Apps", href: "/apps" },
       { label: "Reviews" },
     ]);
     return () => setBreadcrumbs([]);
@@ -38,7 +38,7 @@ export function AppsReview() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 pb-16">
       <header className="flex flex-col gap-3">
         <Button asChild variant="ghost" size="sm" className="-ml-3 h-8 self-start text-muted-foreground">
-          <Link to="/apps"><ArrowLeft className="size-4" aria-hidden />Plugins</Link>
+          <Link to="/apps"><ArrowLeft className="size-4" aria-hidden />Apps</Link>
         </Button>
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl leading-8 font-semibold tracking-tight text-foreground">Reviews</h1>

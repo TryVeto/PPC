@@ -1,0 +1,1 @@
+ALTER TABLE "routines" ADD COLUMN "issue_state_routing" boolean DEFAULT false NOT NULL;

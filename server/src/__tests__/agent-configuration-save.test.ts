@@ -79,7 +79,7 @@ describePostgres("agent configuration save latency", () => {
   });
 
   it("migrates pre-existing agents to primary without selecting a company default", async () => {
-    const migration = await readFile(new URL("../../../packages/db/src/migrations/0527_agent_types.sql", import.meta.url), "utf8");
+    const migration = await readFile(new URL("../../../packages/db/src/migrations/0532_agent_types.sql", import.meta.url), "utf8");
     const connection = await db.$client.reserve();
     try {
       await connection`create temporary table agents (id integer primary key, company_id integer not null)`;

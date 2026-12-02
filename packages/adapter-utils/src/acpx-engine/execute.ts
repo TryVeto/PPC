@@ -1560,11 +1560,12 @@ function buildCodexStartupConfig(input: {
   requestedModel: string;
   requestedThinkingEffort: string;
   fastMode: boolean;
+  disableCodexProjectInstructions: boolean;
   shellEnvironmentKeys?: string[];
   rtk?: { executable: string; remote: boolean };
 }): { value: string | null; invalidExistingConfig: boolean } {
   const hasRuntimeConfig = Boolean(
-    input.requestedModel || input.requestedThinkingEffort || input.fastMode || input.shellEnvironmentKeys,
+    input.requestedModel || input.requestedThinkingEffort || input.fastMode || input.shellEnvironmentKeys || input.disableCodexProjectInstructions,
   );
   if (!hasRuntimeConfig) return { value: null, invalidExistingConfig: false };
 
@@ -1593,6 +1594,7 @@ function buildCodexStartupConfig(input: {
         },
       } : {}),
       ...(input.requestedModel ? { model: input.requestedModel } : {}),
+      ...(input.disableCodexProjectInstructions ? { project_doc_max_bytes: 0 } : {}),
       ...(input.requestedThinkingEffort
         ? { model_reasoning_effort: input.requestedThinkingEffort }
         : {}),
@@ -2033,6 +2035,7 @@ async function buildRuntime(input: {
   const requestedModel = asString(config.model, "").trim();
   const requestedThinkingEffort = normalizeRequestedThinkingEffort(config);
   const fastMode = acpxAgent === "codex" && config.fastMode === true;
+  const disableCodexProjectInstructions = acpxAgent === "codex" && config.disableCodexProjectInstructions === true;
   const runtimeMcpServers = input.ctx.runtimeMcp?.getServers() ?? [];
   const mcpIdentity = runtimeMcpServers.map(({ name, url, connectionId }) => ({
     name,
@@ -2175,6 +2178,7 @@ async function buildRuntime(input: {
       requestedModel,
       requestedThinkingEffort,
       fastMode,
+      disableCodexProjectInstructions,
     });
     if (codexStartupConfig.invalidExistingConfig) {
       await input.ctx.onLog(
@@ -2344,6 +2348,7 @@ async function buildRuntime(input: {
     requestedModel,
     requestedThinkingEffort,
     fastMode,
+    ...(disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
     remoteExecutionIdentity,
     // Referenced-project set + pinned-checkout identity. A change here (a project
     // added, removed, or re-pinned) invalidates a warm/resumable session so the

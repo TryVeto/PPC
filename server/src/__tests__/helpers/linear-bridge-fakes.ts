@@ -29,6 +29,7 @@ export function linearIssue(n: number, overrides: Partial<LinearBridgeIssue> = {
     createdAt: `2026-10-0${Math.min(n, 9)}T00:00:00.000Z`,
     updatedAt: "2026-11-02T00:00:00.000Z",
     archivedAt: null,
+    integrationSourceType: null,
     state: state("st-todo"),
     labels: [],
     comments: [],

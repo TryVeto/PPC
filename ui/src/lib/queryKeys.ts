@@ -588,6 +588,7 @@ export const queryKeys = {
   },
   goals: {
     list: (companyId: string) => ["goals", companyId] as const,
+    runnerGoals: (companyId: string) => ["runner-goals", companyId] as const,
     detail: (id: string) => ["goals", "detail", id] as const,
   },
   responsibilities: {

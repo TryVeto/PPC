@@ -1,3 +1,5 @@
+import { getCompanyGuardrails } from "../company-guardrails.js";
+import { enforceSlackSendAudience } from "./slack-send-guardrails.js";
 import { notifyChatPublicationWork } from "../chat-work-notifications.js";
 import { authorizeSlackDocument } from "./slack-document.js";
 import { slackMessage } from "./slack-message.js";
@@ -28,6 +30,7 @@ import {
   slackClient,
   object,
   objects,
+  nextCursor,
   type SlackObject,
 } from "./slack-client.js";
 import { logActivity } from "../activity-log.js";
@@ -75,6 +78,26 @@ export async function executeSlackWrite(
       "Slack writes require a governed invocation and any required approval",
     );
   const api = slackClient(authority.botToken, fetchImpl);
+  async function authorizeDestination(channel: SlackObject) {
+    if (!["slack_post_message", "slack_update_message", "slack_upload_file", "slack_invite", "slack_add_reaction", "slack_add_bookmark", "slack_set_topic", "slack_set_purpose"].includes(name)) return;
+    const settings = await getCompanyGuardrails(db, binding.companyId);
+    if (!settings) return;
+    await enforceSlackSendAudience(db, binding.companyId, settings, channel, {
+      async userEmail(id) {
+        const user = object((await api("users.info", { user: id })).user);
+        return user.id === id ? object(user.profile).email : null;
+      },
+      async members() {
+        const page = await api("conversations.members", { channel: channel.id, limit: 101 });
+        if (nextCursor(page) || !Array.isArray(page.members)) throw forbidden("Slack audience is incomplete");
+        return (page.members as string[]).filter(id => id !== authority.endpoint.botExternalId);
+      },
+    }, name === "slack_invite" ? args.users as string[] : []);
+  }
+  async function authorizeWriteChannel() {
+    const channel = await authorizeSlackWrite(db, authority, api, String(args.channel));
+    await authorizeDestination(channel);
+  }
   await recordSlackOriginBoundary(db, authority, api);
   if (
     name === "slack_create_channel" &&
@@ -91,7 +114,7 @@ export async function executeSlackWrite(
       "Create channels in a separate task before reading private research; its content cannot be published to a new destination",
     );
   if (name !== "slack_create_channel" && name !== "slack_open_dm")
-    await authorizeSlackWrite(db, authority, api, String(args.channel));
+    await authorizeWriteChannel();
   if (
     name === "slack_invite" &&
     (args.users as string[]).includes(authority.endpoint.botExternalId!)
@@ -175,7 +198,7 @@ export async function executeSlackWrite(
         "Slack authorization changed after this operation was queued",
       );
     if (name !== "slack_create_channel" && name !== "slack_open_dm")
-      await authorizeSlackWrite(db, authority, api, String(args.channel));
+      await authorizeWriteChannel();
     if (name === "slack_update_message" || name === "slack_delete_message") {
       const message = await slackMessage(api, args);
       if (!message || message.user !== authority.endpoint.botExternalId)
@@ -284,7 +307,7 @@ export async function executeSlackWrite(
         authority.revision !== action.payload.revision
       )
         throw forbidden("Slack authorization changed during upload");
-      await authorizeSlackWrite(db, authority, api, String(args.channel));
+      await authorizeWriteChannel();
       result = await api("files.completeUploadExternal", {
         files: [
           {

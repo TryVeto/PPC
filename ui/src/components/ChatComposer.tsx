@@ -235,9 +235,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
           : "border-border bg-card",
         // No blue focus ring — neutral border darkening only.
         isAsk &&
-          "border-(--rf-live)/55 bg-(--rf-live-bg) focus-within:border-(--rf-live)/70 dark:border-(--rf-live)/50 dark:bg-sky-500/[0.07]",
+          "border-(--rf-live)/55 bg-(--rf-live-bg) focus-within:border-(--rf-live)/70",
         isPlanning &&
-          "border-(--rf-held)/55 bg-(--rf-held-bg) focus-within:border-(--rf-held)/70 dark:border-(--rf-held)/50 dark:bg-amber-500/[0.07]",
+          "border-(--rf-held)/55 bg-(--rf-held-bg) focus-within:border-(--rf-held)/70",
         isDragOver && canAttach && "border-muted-foreground/50 bg-accent/20",
         disabled && "opacity-60",
         className,

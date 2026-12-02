@@ -48,9 +48,9 @@ export function ArtifactGroupCard({ group, to }: ArtifactGroupCardProps) {
         data-group-id={group.id}
         data-count={group.count}
         data-stacked={stacked ? "true" : "false"}
-        className="group relative flex flex-col overflow-hidden rounded-lg border border-border bg-card cursor-pointer transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="clickable-card group relative flex flex-col rounded-lg border border-border bg-card cursor-pointer hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="relative">
+        <div className="relative overflow-hidden rounded-t-lg">
           {preview ? (
             <ArtifactPreview artifact={preview} />
           ) : (

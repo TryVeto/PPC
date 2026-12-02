@@ -2,27 +2,31 @@ import { usePrimaryAgentPresentation } from "@/components/primary-agent/PrimaryA
 import { useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentChatStatusDot } from "@/components/chat/AgentChatStatusDot";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { Button } from "@/components/ui/button";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useAgentChatNavigation, useOpenAgentChat } from "@/hooks/useAgentChatNavigation";
+import { useWorkingAgentIds } from "@/hooks/useCompanyLiveRuns";
 import { recordedAgentChatIssueId, useRecentAgentChats } from "@/lib/recent-agent-chats";
-import { Link, useNavigate } from "@/lib/router";
+import { Link, useLocation, useNavigate } from "@/lib/router";
 import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentRouteRef } from "@/lib/utils";
 
-export function AgentChats() {
+export function AgentChats({ embedded = false }: { embedded?: boolean } = {}) {
   const { setBreadcrumbs } = useBreadcrumbs();
   const { companyId, userId, enabled, loaded, agents, chats, session } = useAgentChatNavigation();
-  useEffect(() => setBreadcrumbs([{ label: "Agents" }]), [setBreadcrumbs]);
+  useEffect(() => { if (!embedded) setBreadcrumbs([{ label: "Agents" }]); }, [setBreadcrumbs, embedded]);
   return <AgentChatsContent key={`${companyId}:${userId}`} companyId={companyId} userId={userId}
-    enabled={enabled} loaded={loaded} agents={agents} chats={chats} session={session} />;
+    enabled={enabled} loaded={loaded} agents={agents} chats={chats} session={session} embedded={embedded} />;
 }
 
-function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, session }: Pick<ReturnType<typeof useAgentChatNavigation>, "companyId" | "userId" | "enabled" | "loaded" | "agents" | "chats" | "session">) {
+function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, session, embedded }: Pick<ReturnType<typeof useAgentChatNavigation>, "companyId" | "userId" | "enabled" | "loaded" | "agents" | "chats" | "session"> & { embedded: boolean }) {
+  const workingAgentIds = useWorkingAgentIds(companyId);
   const primary = usePrimaryAgentPresentation(companyId);
   const openChat = useOpenAgentChat(companyId, userId);
   const navigate = useNavigate();
+  const location = useLocation();
   const recentIds = useRecentAgentChats(companyId ?? "", userId);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -59,8 +63,8 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
     && agents.isFetched && session.isFetched && (defaultAgent || !primary?.loading) && primaryAgent
     ? `/chats/${encodeURIComponent(agentRouteRef(primaryAgent))}` : undefined);
   useEffect(() => {
-    if (entryPath) navigate(entryPath, { replace: true });
-  }, [navigate, entryPath]);
+    if (entryPath) navigate(embedded ? entryPath + location.search + location.hash : entryPath, { replace: true, state: location.state });
+  }, [navigate, entryPath, embedded, location.search, location.hash, location.state]);
   if (!loaded) return <p role="status" className="text-sm text-muted-foreground">Loading chat…</p>;
   if (!enabled) return <p className="text-sm text-muted-foreground">Agent Chat is off for this instance. An administrator can enable it in <Link className="underline underline-offset-4" to="/company/settings/instance/experimental#experimental-enableAgentChat">Experimental settings</Link>. Your workspace preference does not change Chat availability.</p>;
   if (!companyId) return <p className="text-sm text-muted-foreground">Select a company to start a conversation.</p>;
@@ -83,6 +87,7 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
           }} className="flex items-center gap-3 rounded-lg border border-border p-4 text-left hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
           <AgentAvatar agent={agent} size={32} />
           <span className="flex min-w-0 flex-col gap-1"><span className="truncate text-sm font-medium">{agent.name}</span><span className="text-xs text-muted-foreground">{openingId === agent.id ? "Opening chat…" : agent.title ?? agent.role}</span></span>
+          <span className="ml-auto"><AgentChatStatusDot status={agent.status} working={workingAgentIds.has(agent.id)} /></span>
         </button>)}
       </div>}
     {openError && <p role="alert" className="text-sm text-destructive">{openError}</p>}

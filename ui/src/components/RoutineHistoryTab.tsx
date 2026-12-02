@@ -512,7 +512,7 @@ function RevisionPreview({
   const triggers = revision.snapshot.triggers;
   const currentSnapshot = currentRevision?.snapshot.routine ?? null;
   const restoreLabel = isHistorical ? "Restore this revision" : "Restore this revision";
-  const cardWrapper = `rounded-md border transition-colors duration-1000 ${
+  const cardWrapper = `rounded-md border transition-colors duration-(--ui-motion-duration-max) ${
     highlighted ? "border-(--rf-done)/40 bg-(--rf-done-bg)" : "border-border"
   }`;
 

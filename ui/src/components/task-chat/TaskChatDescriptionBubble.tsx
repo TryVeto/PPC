@@ -42,13 +42,7 @@ interface TaskChatDescriptionBubbleProps {
 /** ~12 text-sm lines (20px line-height) — the accepted fold default (PAP-375). */
 const FOLD_COLLAPSED_HEIGHT_PX = 240;
 
-function initialsForName(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as initialsForName } from "@/lib/initials";
 
 /**
  * The task description as the requester's first chat bubble (PAP-375):

@@ -6,7 +6,7 @@ export function shouldFocusMainContentAfterNavigation(
   if (!(activeElement instanceof HTMLElement)) return true;
   if (!document.contains(activeElement)) return true;
   if (activeElement === document.body || activeElement === document.documentElement) return true;
-  return !mainElement.contains(activeElement);
+  return !mainElement.contains(activeElement) && !activeElement.closest("[data-session-tabs]");
 }
 
 export function scheduleMainContentFocus(mainElement: HTMLElement | null): () => void {

@@ -104,6 +104,13 @@ interface LiveEventSubscription {
 const LiveEventSubscriptionContext =
   createContext<LiveEventSubscription | null>(null);
 
+const CompanyLiveFailureContext = createContext<string | null>(null);
+
+export function useRepeatedCompanyLiveFailure(companyId: string | null | undefined) {
+  const failedCompanyId = useContext(CompanyLiveFailureContext);
+  return Boolean(companyId && companyId === failedCompanyId);
+}
+
 const CompanyLiveConnectionContext = createContext<string | null>(null);
 
 export function useHasCompanyLiveConnection(companyId: string | null | undefined): boolean {
@@ -2499,6 +2506,7 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
   if (nextSocketAuth !== socketAuth) setSocketAuth(nextSocketAuth);
   const socketAuthKey = nextSocketAuth.key;
   const [connectedScopeKey, setConnectedScopeKey] = useState<string | null>(null);
+  const [failedScopeKey, setFailedScopeKey] = useState<string | null>(null);
   const liveCompanyId = resolveLiveCompanyId(selectedCompanyId, selectedCompany?.id ?? null);
   const socketScopeKey = JSON.stringify([liveCompanyId, socketAuthKey]);
   const canConnectSocket = canUseLiveSession(sessionStatus, session != null, health?.deploymentMode) && liveCompanyId !== null;
@@ -2590,6 +2598,7 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
     const scheduleReconnect = () => {
       if (closed || reconnectTimer !== null) return;
       reconnectAttempt += 1;
+      if (reconnectAttempt === 3) setFailedScopeKey(socketScopeKey);
       hasNeededSocketRecovery.current = true;
       const delayMs = Math.min(
         15000,
@@ -2647,6 +2656,7 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
           } : isLiveReconciledQuery,
         }, { cancelRefetch: false });
         reconnectAttempt = 0;
+        setFailedScopeKey(null);
       };
 
       nextSocket.onmessage = (message) => {
@@ -2718,6 +2728,7 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
 
     return () => {
       closed = true;
+      setFailedScopeKey(current => current === socketScopeKey ? null : current);
       setConnectedScopeKey((current) => current === socketScopeKey ? null : current);
       window.clearTimeout(connectTimer);
       clearReconnect();
@@ -2745,9 +2756,13 @@ export function LiveUpdatesProvider({ children }: { children: ReactNode }) {
     <CompanyLiveConnectionContext.Provider value={
       visible && canConnectSocket && connectedScopeKey === socketScopeKey ? liveCompanyId : null
     }>
+      <CompanyLiveFailureContext.Provider value={
+        visible && canConnectSocket && failedScopeKey === socketScopeKey ? liveCompanyId : null
+      }>
       <LiveEventSubscriptionContext.Provider value={subscriptionValue}>
         {children}
       </LiveEventSubscriptionContext.Provider>
+      </CompanyLiveFailureContext.Provider>
     </CompanyLiveConnectionContext.Provider>
   );
 }

@@ -382,6 +382,7 @@ fn permission_origin_is_bound_to_the_admitted_connection_and_survives_projection
         cfg.provider_policy = Some(
             paperclip_runner_core::acpx_provider_session::AcpxProviderRuntimePolicy {
                 read_only: false,
+                disable_codex_project_instructions: None,
             },
         );
         let mut session = AcpxProviderSession::start(&cfg).unwrap();

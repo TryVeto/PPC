@@ -57,7 +57,7 @@ import {
   normalizeConnectionQuery,
   nativeConnectorRequiresCustomerOAuthApp,
 } from "@paperclipai/shared";
-import { useNavigate, useParams, useSearchParams } from "@/lib/router";
+import { Link, useNavigate, useParams, useSearchParams } from "@/lib/router";
 import { PLUGIN_CATEGORIES, isPluginCategoryId, pluginCategoryId, type PluginCategoryId, type PluginTileState } from "./PluginMarketplace";
 import { aggregatorPluginCategory } from "./plugin-categories";
 import { ConnectorOverview } from "./ConnectorOverview";
@@ -1004,9 +1004,9 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
   const openRow = pluginKey ? rows.find((row) => row.key === pluginKey || row.slug === pluginKey) ?? null : null;
   const openRowName = openRow?.name ?? null;
   useEffect(() => {
-    setBreadcrumbs(pluginKey ? [{ label: "Connectors", href: "/apps" }, { label: openRowName ?? "Plugin" }]
-      : categoryId ? [{ label: "Connectors", href: "/apps" }, { label: PLUGIN_CATEGORIES[categoryId].label }]
-      : [{ label: "Connectors" }]);
+    setBreadcrumbs(pluginKey ? [{ label: "Apps", href: "/apps" }, { label: openRowName ?? "App" }]
+      : categoryId ? [{ label: "Apps", href: "/apps" }, { label: PLUGIN_CATEGORIES[categoryId].label }]
+      : [{ label: "Apps" }]);
     return () => setBreadcrumbs([]);
   }, [setBreadcrumbs, pluginKey, openRowName, categoryId]);
   useEffect(() => { setQuery(""); setPage(1); }, [categoryId]);
@@ -1161,10 +1161,9 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
       : connection && isConnectionAvailableToAgents(connection) ? "Agents can use it" : null;
     return (
       <div role="listitem" key={row.key} data-app-slug={row.slug} data-connected={state === "connected"}>
-        <button
-          type="button"
+        <Link
           className="flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2 text-left hover:bg-accent/50 focus-visible:outline-ring"
-          onClick={() => navigate(row.networkConnections ? "/apps/tailscale" : `/apps/plugin/${encodeURIComponent(row.key)}${tab === "all" ? "" : `?from=${tab}`}`)}
+          to={row.networkConnections ? "/apps/tailscale" : `/apps/plugin/${encodeURIComponent(row.key)}${tab === "all" ? "" : `?from=${tab}`}`}
         >
           <AppLogo name={row.name} brandKey={row.brandKey} logoUrl={row.logoUrl} darkLogoUrl={row.darkLogoUrl} size={28} />
           <span className="min-w-0 flex-1">
@@ -1182,7 +1181,7 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
             <AvatarFallback>{deriveInitials(owner.label)}</AvatarFallback>
           </Avatar> : null}
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
+        </Link>
       </div>
     );
   }
@@ -1213,7 +1212,7 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
         <div className="flex flex-col gap-2">
           <Button type="button" variant="ghost" size="sm" className="-ml-3 h-8 self-start text-muted-foreground" onClick={() => navigate("/apps")}>
             <ArrowLeft aria-hidden />
-            Plugins
+            Apps
           </Button>
           <p className="text-2xl leading-8 font-semibold tracking-tight text-foreground">
             {PLUGIN_CATEGORIES[categoryId].label}
@@ -1285,7 +1284,7 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
         ) : pluginKey ? (
           <div className="flex flex-col items-start gap-3 rounded-2xl bg-muted/50 px-4 py-6 text-sm text-muted-foreground">
             <p>This plugin isn’t in the catalog anymore.</p>
-            <Button variant="outline" size="sm" onClick={() => navigate("/apps")}>Back to Plugins</Button>
+            <Button variant="outline" size="sm" onClick={() => navigate("/apps")}>Back to apps</Button>
           </div>
         ) : (
           <div className={cn("flex flex-col gap-3", ANALYTICS_MASK_CLASS)} role="list" aria-label="Connector list">

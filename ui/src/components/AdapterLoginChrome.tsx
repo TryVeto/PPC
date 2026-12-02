@@ -519,7 +519,6 @@ export function ProviderSubscriptionCard({
         <div className="flex flex-wrap items-center gap-3">
           {waiting ? (
             <Button type="button" disabled className="rounded-full px-5">
-              <Loader2 className="size-4 motion-safe:animate-spin" />
               {mode === "submitted_code" ? "Waiting for code…" : "Waiting…"}
             </Button>
           ) : <Button type="button" disabled={!authorizationUrl} className="gap-1 rounded-full py-0 pl-3 pr-6" onClick={() => {

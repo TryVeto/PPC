@@ -4,6 +4,8 @@ import { useSidebar } from "@/context/SidebarContext";
 import { sessionsLocationState, useSessions } from "@/hooks/useSessions";
 import { useLocation, useNavigate, useParams } from "@/lib/router";
 import { readIssueDetailBreadcrumb } from "@/lib/issueDetailBreadcrumb";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { SessionPaneStrip } from "@/components/sessions/SessionPaneStrip";
 import { SessionPanes, SessionTaskDetail } from "@/components/sessions/SessionPanes";
 import {
   SessionsBoard,
@@ -21,6 +23,7 @@ import {
  * the selected session.
  */
 export function Sessions() {
+  const channelsFirst = useChannelsFirstLayout();
   const { issueId } = useParams<{ issueId?: string }>();
   const { setBreadcrumbs } = useBreadcrumbs();
   const { isMobile } = useSidebar();
@@ -37,6 +40,7 @@ export function Sessions() {
     if (missingSource) navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: sessionsLocationState(state.url.search) });
   }, [missingSource, navigate, location.pathname, location.search, location.hash, state.url.search]);
 
+  if (channelsFirst) return <SessionPaneStrip key={state.companyId} routeRef={issueId ?? null} state={state} />;
   if (isMobile && issueId) return <SessionTaskDetail key={issueId} />;
   if (state.url.view === "board" && !issueId) {
     return (

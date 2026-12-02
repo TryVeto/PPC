@@ -20,6 +20,7 @@ import {
 
 /** How many recent sessions one view loads. Counts cover this window. */
 export const SESSIONS_LIMIT = 200;
+const EMPTY_SESSION_ROWS: Issue[] = [];
 
 export type SessionsViewMode = "list" | "board";
 
@@ -118,8 +119,8 @@ export function useSessions() {
     queryFn: () => issuesApi.listLabels(companyId!),
     enabled: !!companyId,
   });
-  const activeRows = active.data ?? [];
-  const archivedRows = archived.data ?? [];
+  const activeRows = active.data ?? EMPTY_SESSION_ROWS;
+  const archivedRows = archived.data ?? EMPTY_SESSION_ROWS;
   const counts = useMemo(() => ({ ...countSessions(activeRows, pins.keys), archived: archivedRows.length }), [activeRows, archivedRows.length, pins.keys]);
   const visible = useMemo(() => filterSessions(url.filter === "archived" ? archivedRows : activeRows, {
     filter: url.filter === "archived" ? "all" : url.filter,

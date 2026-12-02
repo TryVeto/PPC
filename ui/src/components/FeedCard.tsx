@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { RunningStatus } from "./StatusBadge";
 
 /* ------------------------------------------------------------------ */
 /*  Canonical verb table — one verb per action, used on every card.    */
@@ -167,7 +168,8 @@ function deriveTaskStatus(
 /* ------------------------------------------------------------------ */
 
 type IconSpec =
-  | { kind: "lucide"; Icon: LucideIcon; color: string; filled?: boolean; spin?: boolean }
+  | { kind: "lucide"; Icon: LucideIcon; color: string; filled?: boolean }
+  | { kind: "running" }
   | { kind: "status-circle"; status: string };
 
 function getIconSpec(
@@ -177,10 +179,10 @@ function getIconSpec(
 ): IconSpec {
   const action = event.action;
 
-  // Heartbeat — animated when active, static otherwise
+  // Heartbeat — distinguish active runs from historical events.
   if (action.startsWith("heartbeat.")) {
     if (isActive && action === "heartbeat.invoked") {
-      return { kind: "lucide", Icon: Loader2, color: "text-(--rf-live)", spin: true };
+      return { kind: "running" };
     }
     return { kind: "lucide", Icon: Loader2, color: "text-muted-foreground" };
   }
@@ -255,13 +257,14 @@ function StatusCircle({ status }: { status: string }) {
 }
 
 function EntityIcon({ spec }: { spec: IconSpec }) {
+  if (spec.kind === "running") return <RunningStatus />;
   if (spec.kind === "status-circle") {
     return <StatusCircle status={spec.status} />;
   }
-  const { Icon, color, filled, spin } = spec;
+  const { Icon, color, filled } = spec;
   return (
     <Icon
-      className={cn("h-4 w-4 shrink-0", color, spin && "animate-spin")}
+      className={cn("h-4 w-4 shrink-0", color)}
       fill={filled ? "currentColor" : "none"}
       strokeWidth={filled ? 1.5 : 2}
     />

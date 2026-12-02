@@ -13,6 +13,16 @@ describe("task and event section ownership", () => {
     }
   });
 
+  it.each([false, true])("includes the company layer without changing wake ownership (resumed: %s)", (resumedSession) => {
+    const { paperclipWake } = createPromptContextFixture();
+    const companyInstructions = "# Company instructions\n\nWriting guidance.";
+    const bareContext = { paperclipWake };
+    const sections = selectSections({ ...bareContext, companyInstructions }, { resumedSession });
+    expect(sections.taskContextNote).toBe(companyInstructions);
+    expect(selectSections({ ...bareContext, companyInstructions }, { resumedSession, includeCompanyInstructions: false }).taskContextNote).toBe("");
+    expect(sections.wakePrompt).toBe(selectSections(bareContext, { resumedSession }).wakePrompt);
+  });
+
   it("preserves user repetition and distinct same-body comments under their source owners", () => {
     const context = createPromptContextFixture();
     const { taskContextNote, wakePrompt } = selectSections(context);

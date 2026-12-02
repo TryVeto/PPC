@@ -871,6 +871,58 @@ it.each(["offline", "reconnecting"] as const)("reveals a cached task header whil
   } finally { store.dispose(); }
 });
 
+it("shows the saved eyes receipt and the stopped notice with the original run actions", async () => {
+  const runId = "silent-run";
+  const retry = vi.fn().mockResolvedValue(undefined);
+  const time = new Date("2026-08-25T18:00:10.000Z");
+  const message = {
+    id: "comment-1", companyId: "company", issueId: "chat",
+    createdAt: time, updatedAt: time, presentation: null, runId: null,
+    authorType: "user" as const, authorUserId: "human", authorAgentId: null, body: "Hello",
+  };
+  const agentMap = new Map([["agent", { id: "agent", name: "Planner", urlKey: "planner" } as Agent]]);
+  const props = { conversationMode: true, issueId: "chat", onAdd: async () => {}, onRetryFailedRun: retry, agentMap };
+  render(<TaskChatThread {...props} comments={[{
+    ...message, metadata: { version: 1, sections: [], agentChatReceipt: { agentId: "agent" } },
+  }]} />);
+  await settleThreadLayout();
+  expect(container.querySelector('[aria-label="Received for Planner"]')).not.toBeNull();
+  const stopped = {
+    ...message, id: "notice", authorType: "system" as const, authorUserId: null, runId,
+    body: "Planner stopped without replying.\nProvider refused the selected model",
+    metadata: { version: 1 as const, sections: [], agentChatStopped: { agentId: "agent", runId } },
+  };
+  render(<TaskChatThread {...props} comments={[{ ...message, metadata: null }, stopped]} />);
+  expect(container.querySelector('[aria-label="Received for Planner"]')).toBeNull();
+  expect(container.textContent).toContain("Planner stopped without replying.");
+  expect(container.textContent).toContain("Provider refused the selected model");
+  expect(container.textContent).not.toContain("The runner returned no user-facing response.");
+  expect(container.querySelector('a[href="/agents/planner/runs/silent-run"]')?.textContent).toBe("Open run");
+  const button = [...container.querySelectorAll("button")].find(button => button.textContent === "Retry");
+  await act(async () => { button?.click(); });
+  expect(retry).toHaveBeenCalledExactlyOnceWith(runId);
+});
+
+it("backs off history retries and shows one chat sync notice after three failures", async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn().mockResolvedValue(undefined);
+  const props = { conversationMode: true, issueId: "chat", comments: [], onAdd: async () => {}, onRetryInitialHistory: retry };
+  try {
+    render(<TaskChatThread {...props} initialHistoryError />);
+    expect(container.textContent).not.toContain("Some task history could not be loaded.");
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Chat updates are delayed.");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(container.textContent?.split("Chat updates are delayed.")).toHaveLength(2);
+    render(<TaskChatThread {...props} />);
+    expect(container.textContent).not.toContain("Chat updates are delayed.");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each([true, false])("reveals saved conversation when initial history stalls (mobile=%s)", async (mobile) => {
   vi.useFakeTimers();
   try {

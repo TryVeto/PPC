@@ -1,3 +1,4 @@
+import { assertAgentIssueDelete } from "./company-guardrails.js";
 import { recordMcpAttachmentCleanup, type McpAttachmentCleanup } from "./public-mcp/upload-cleanup.js";
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { instancePublicOrigin, mayContainInventedHostLink, relativizeInventedHostLinks } from "./agent-invented-host-links.js";
@@ -5314,6 +5315,7 @@ const issueListSelect = {
   externalConversationState: externalConversationStateSql(),
   conversationAgentId: issues.conversationAgentId,
   conversationUserId: issues.conversationUserId,
+  conversationThreadId: issues.conversationThreadId,
   conversationState: issues.conversationState,
   conversationSessionGeneration: issues.conversationSessionGeneration,
   conversationBoundaryCommentId: issues.conversationBoundaryCommentId,
@@ -12872,9 +12874,12 @@ export function issueService(db: Db) {
     remove: (id: string, actorAgentId?: string | null) =>
       db.transaction(async (tx) => {
         const [task] = await tx.select({ companyId: issues.companyId, parentId: issues.parentId,
-          executionWorkspaceId: issues.executionWorkspaceId }).from(issues).where(eq(issues.id, id)).for("update");
+          executionWorkspaceId: issues.executionWorkspaceId, creatorId: issues.createdByAgentId }).from(issues).where(eq(issues.id, id)).for("update");
         if (task) await assertAgentInteraction(tx, { companyId: task.companyId, actorAgentId,
           operation: "edit", issueId: id, lock: true });
+        if (task && actorAgentId) {
+          await assertAgentIssueDelete(tx as unknown as Db, task.companyId, id, actorAgentId, task.creatorId);
+        }
         const attachmentAssetIds = await tx
           .select({ assetId: issueAttachments.assetId })
           .from(issueAttachments)
@@ -13834,6 +13839,7 @@ export function issueService(db: Db) {
         completionReply?: boolean;
         sourceTrust?: typeof issueComments.$inferInsert.sourceTrust;
         createdAt?: Date | string | null;
+        agentChatReceipt?: boolean;
         clientRequestId?: string;
         /** Server-only channel timeline projection for a reply. */
         channelReplySharedTo?: string;
@@ -13926,6 +13932,9 @@ export function issueService(db: Db) {
           if (existing.body !== redactedBody) throw conflict("Message request ID was already used for different content");
           return existing;
         }
+      }
+      if (options?.metadata?.agentChatReceipt || options?.metadata?.agentChatStopped) {
+        throw forbidden("Agent Chat turn metadata is server-owned");
       }
       if (options?.metadata?.channelReplySharedTo) {
         throw forbidden("Channel reply sharing is server-owned");
@@ -14094,6 +14103,10 @@ export function issueService(db: Db) {
             actor.onBehalfOfUserId,
           )
         : null;
+      const agentChatReceipt = options?.agentChatReceipt && actor.userId && issue.conversationAgentId
+        ? { agentId: issue.conversationAgentId }
+        : undefined;
+      const channelReplySharedTo = options?.channelReplySharedTo;
       const metadata = issueCommentMetadataSchema
         .nullable()
         .parse(
@@ -14102,8 +14115,13 @@ export function issueService(db: Db) {
                 options?.metadata ?? null,
                 options?.authorizationReason,
               )
-            : options?.channelReplySharedTo
-              ? { version: 1, sections: [], channelReplySharedTo: options.channelReplySharedTo }
+            : agentChatReceipt || channelReplySharedTo
+              ? {
+                  version: 1,
+                  sections: [],
+                  ...(agentChatReceipt ? { agentChatReceipt } : {}),
+                  ...(channelReplySharedTo ? { channelReplySharedTo } : {}),
+                }
               : (options?.metadata ?? null),
         );
       let comment: typeof issueComments.$inferSelect | null = null;
@@ -14211,6 +14229,10 @@ export function issueService(db: Db) {
         }));
       }
       if (!comment) throw new Error("Failed to create issue comment");
+      if (authorType === "agent" && issue.conversationAgentId && actor.agentId === issue.conversationAgentId && createdByRun && !options?.proactiveChatMessage) {
+        const { clearAgentChatReceipts } = await import("./agent-conversations.js");
+        await clearAgentChatReceipts(dbOrTx, issue.companyId, issueId, parseObject(createdByRun.contextSnapshot));
+      }
       if (options?.completionReply && actor.agentId && createdByRunId) await acknowledgeChatCompletionReply(dbOrTx, createdByRunId, comment.id);
 
       const boundAttachments: Array<{

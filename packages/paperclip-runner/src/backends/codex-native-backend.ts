@@ -170,6 +170,8 @@ function createTransportBackedNativeSessionBackend(
       ...(input.provider.model ? { model: input.provider.model } : {}),
       ...(input.provider.kind === "codex" && "webSearch" in input.provider && input.provider.webSearch === "disabled"
         ? { disableWebSearch: true } : {}),
+      ...(input.provider.kind === "codex" && "disableCodexProjectInstructions" in input.provider
+        ? { disableProjectInstructions: input.provider.disableCodexProjectInstructions } : {}),
       ...(input.provider.kind === "codex" && "reasoningEffort" in input.provider && input.provider.reasoningEffort
         ? { reasoningEffort: input.provider.reasoningEffort }
         : {}),

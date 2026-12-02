@@ -164,7 +164,7 @@ function executionRow(
       return {
         key: execution.id,
         status: "executed",
-        summary: `Created ${created ? issueLabel(created, createdId!) : "a new issue"}`,
+        summary: `Created ${created ? issueLabel(created, createdId!) : "a new task"}`,
         link: created ?? targetRef,
       };
     }
@@ -224,7 +224,7 @@ const RESULT_ICON: Record<ResultRow["status"], ReactNode> = {
   executed: <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-done)" aria-hidden />,
   failed: <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-failed)" aria-hidden />,
   skipped: <MinusCircle className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-held)" aria-hidden />,
-  claimed: <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />,
+  claimed: <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />,
 };
 
 export function DecisionCard({
@@ -520,7 +520,7 @@ export function DecisionCard({
                       </>
                     ) : (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        This issue and every sub-issue beneath it will be cancelled.
+                        This task and every subtask beneath it will be canceled.
                       </p>
                     )}
                     <p className="mt-2 text-xs text-muted-foreground">
@@ -575,7 +575,7 @@ export function DecisionCard({
               </div>
               <p className="mt-1">
                 {expiredReason === "target_gone"
-                  ? "A target issue was cancelled before this was decided."
+                  ? "A target task was canceled before this was decided."
                   : expiredReason === "target_completed"
                     ? "All target issues were completed before this was decided."
                     : "No response before the expiry deadline."}

@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { NavLink } from "@/lib/router";
+import { NavLink, useLocation } from "@/lib/router";
 import type { IssueNavigationPrefetchHandlers } from "@/hooks/useIssueNavigationPrefetch";
 import { SIDEBAR_SCROLL_RESET_STATE } from "../lib/navigation-scroll";
 import { cn } from "../lib/utils";
+import { RunningStatus } from "./StatusBadge";
 import { useSidebar } from "../context/SidebarContext";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -62,7 +63,7 @@ export function SidebarNavItem({
   className,
   labelClassName,
   badge,
-  badgeStyle = "count",
+  badgeStyle,
   badgeTone = "default",
   badgeLabel,
   textBadge,
@@ -78,6 +79,10 @@ export function SidebarNavItem({
   compact = false,
 }: SidebarNavItemProps) {
   const { isMobile, setSidebarOpen } = useSidebar();
+  const { hash } = useLocation();
+  const matchesSection = to === "/home#needs-you" ? hash === "#needs-you"
+    : to === "/home" ? hash !== "#needs-you" : true;
+  const ariaCurrent = active === undefined ? (matchesSection ? undefined : false) : (active ? "page" : false);
   const hasBadge = badge != null && badge > 0;
   const hasLive = liveCount != null && liveCount > 0;
   const showIconSlot = Boolean(iconNode || Icon || alert);
@@ -85,18 +90,25 @@ export function SidebarNavItem({
 
   if (compact) {
     // One status dot at most, in the colour of its meaning: red failed,
-    // blue live, amber waits on you, otherwise the neutral ink.
+    // teal running, amber waits on you, otherwise the neutral ink.
     const dotClass = alert || (hasBadge && badgeTone === "danger")
       ? "bg-(--rf-failed)"
       : hasLive
-        ? "bg-(--rf-live)"
+        ? "bg-(--status-agent-running)"
         : hasBadge
           ? badgeTone === "warning" ? "bg-(--rf-held)" : "bg-foreground"
           : null;
     const srStatus = [
       hasBadge ? (badgeLabel ? `${badge} ${badgeLabel}` : String(badge)) : null,
-      hasLive ? `${liveCount} live` : null,
+      hasLive ? `${liveCount} running` : null,
     ].filter(Boolean).join(", ");
+    const compactClassName = (isActive: boolean) => cn(
+      "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
+      isActive
+        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      className,
+    );
     return (
       <HotkeyTooltip label={label} keys={shortcut}>
         <NavLink
@@ -104,21 +116,19 @@ export function SidebarNavItem({
           state={SIDEBAR_SCROLL_RESET_STATE}
           end={end}
           {...linkHandlers}
+          aria-current={ariaCurrent}
           aria-label={srStatus ? `${label}, ${srStatus}` : label}
-          className={({ isActive }) =>
-            cn(
-              "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
-              (active ?? isActive)
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-              className,
-            )
-          }
+          className={({ isActive }) => compactClassName(active ?? (isActive && matchesSection))}
         >
           <span data-slot="sidebar-nav-icon" className="flex size-4 items-center justify-center" aria-hidden="true">
             {iconElement}
           </span>
-          {statusIndicator ? <span className="absolute right-1.5 top-1.5">{statusIndicator}</span> : dotClass ? (
+          {hasBadge && badgeStyle === "count" ? (
+            <span data-slot="sidebar-rail-count" aria-hidden="true"
+              className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-(--channels-first-needs-you) px-1 text-center text-(length:--channels-first-type-micro) leading-4 font-medium tabular-nums text-(--channels-first-ground)">
+              {badge}
+            </span>
+          ) : statusIndicator ? <span className="absolute right-1.5 top-1.5">{statusIndicator}</span> : dotClass ? (
             <span
               data-slot="sidebar-rail-dot"
               className={cn("absolute right-2 top-2 size-1.5 rounded-full", dotClass)}
@@ -136,6 +146,7 @@ export function SidebarNavItem({
       state={SIDEBAR_SCROLL_RESET_STATE}
       end={end}
       {...linkHandlers}
+      aria-current={ariaCurrent}
       onClick={() => { if (isMobile) setSidebarOpen(false); }}
       className={({ isActive }) =>
         cn(
@@ -144,7 +155,7 @@ export function SidebarNavItem({
           // with the organization avatar above. Rows with hover menus
           // (agents/projects) reserve extra right padding via className.
           "flex min-h-8 items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 text-left text-(length:--text-compact) font-medium transition-colors pointer-coarse:min-h-10",
-          (active ?? isActive)
+          (active ?? (isActive && matchesSection))
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
           className,
@@ -180,17 +191,12 @@ export function SidebarNavItem({
       {(hasLive || liveAccessory) && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           {liveAccessory}
-          {hasLive && (
-            <>
-              <span className="inline-flex h-1.5 w-1.5 rounded-full bg-(--rf-live)" aria-hidden="true" />
-              <span className="text-(length:--text-micro) font-medium tabular-nums text-(--rf-live)">{liveCount} live</span>
-            </>
-          )}
+          {hasLive && <RunningStatus className="tabular-nums" count={liveCount} />}
         </span>
       )}
       {hasBadge && badgeStyle === "dot" && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-current"
         role="img" aria-label={badgeLabel ? `${badge} ${badgeLabel}` : String(badge)} />}
-      {hasBadge && badgeStyle === "count" && (
+      {hasBadge && badgeStyle !== "dot" && (
         <Badge variant="ghost"
           aria-label={badgeLabel ? `${badge} ${badgeLabel}` : undefined}
           className={cn(

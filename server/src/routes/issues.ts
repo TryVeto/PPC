@@ -1,3 +1,4 @@
+import { getCompanyGuardrails } from "../services/company-guardrails.js";
 import { assertAgentInteraction } from "../services/agent-interaction-policy.js";
 import { isAppQuestionCardKey } from "../services/mcp-elicitation.js";
 import { listStalledDependencies } from "../services/recovery/blocker-stall-wakeups.js";
@@ -252,6 +253,7 @@ import {
 import { parseScopeFilter } from "../services/issue-visibility.js";
 import {
   runnerGoalService,
+  listRunnerGoals,
   RunnerGoalActionError,
   RunnerGoalConflictError,
 } from "../services/runner-goals.js";
@@ -370,6 +372,7 @@ import {
   issueReadSqlCondition,
   projectReadSqlCondition,
 } from "../services/authorization.js";
+import { readUnpricedIssueTrees } from "../services/costs.js";
 import { stalledReviewDecisionService } from "../services/stalled-review-decisions.js";
 import { environmentService } from "../services/environments.js";
 import { environmentRuntimeService } from "../services/environment-runtime.js";
@@ -8617,7 +8620,7 @@ export function issueRoutes(
     companyId: string,
     listFilters: IssueFilters,
     view: string | undefined,
-    options: { reportPagination?: boolean; listOptions?: IssueListOptions } = {},
+    options: { reportPagination?: boolean; listOptions?: IssueListOptions; includeCostPricing?: boolean } = {},
   ): Promise<IssueListPreparedResponse> {
     const compactView = view === "compact" || view === "index" || view === "rows";
     const canReadCompanyScope = await actorCanReadCompanyScope(req, companyId);
@@ -8652,7 +8655,14 @@ export function issueRoutes(
       : await filterIssuesForActor(req, rawResult);
     const result = await redactIssueRelationEdgesOnRows(req, companyId, visibleRows);
     if (view === "index") {
-      const body = result.map((issue) => ({ ...toCompactIssue(issue), listProjection: "index" as const }));
+      const unpriced = options.includeCostPricing && canReadCompanyScope
+        ? await readUnpricedIssueTrees(db, companyId, result.map((issue) => issue.id), listFilters.readCondition)
+        : undefined;
+      const body = result.map((issue) => ({
+        ...toCompactIssue(issue),
+        listProjection: "index" as const,
+        ...(unpriced ? { costUnpriced: unpriced.has(issue.id) } : {}),
+      }));
       return { kind: "compact", body, etag: compactIssueListEtag(body), cacheControl: "private, must-revalidate", pagination };
     }
     const issueIds = result.map((issue) => issue.id);
@@ -8855,6 +8865,12 @@ export function issueRoutes(
     const sortField = req.query.sortField as string | undefined;
     const sortDir = req.query.sortDir as string | undefined;
     const view = req.query.view as string | undefined;
+    const includeCostPricing = parseOptionalBooleanQuery(req.query.includeCostPricing);
+    if (includeCostPricing === null
+      || (includeCostPricing && (view !== "index" || req.query.status !== "done" || parsedLimit === null))) {
+      res.status(400).json({ error: "includeCostPricing requires view=index, status=done and a limit" });
+      return;
+    }
     const issueIds = typeof req.query.ids === "string" ? [...new Set(req.query.ids.split(","))] : undefined;
     const parentIds = typeof req.query.parentIds === "string" ? [...new Set(req.query.parentIds.split(","))] : undefined;
     const oneChildPerParent = parseOptionalBooleanQuery(req.query.oneChildPerParent);
@@ -9119,6 +9135,7 @@ export function issueRoutes(
       normalizedQuery: {
         ...requestKeyFilters,
         view,
+        includeCostPricing,
       },
     });
     const coordinated = await coordinateIssueListGet({
@@ -9130,7 +9147,7 @@ export function issueRoutes(
       allowTtlCache: view === "compact" && !inboxArchive,
       diagnostics: opts.issueListDiagnostics,
       compute: async () => {
-        return prepareIssueListForActor(req, companyId, listFilters, view, { reportPagination: true });
+        return prepareIssueListForActor(req, companyId, listFilters, view, { reportPagination: true, includeCostPricing: includeCostPricing === true });
       },
     });
 
@@ -9382,6 +9399,22 @@ export function issueRoutes(
       details: { name: removed.name, color: removed.color },
     });
     res.json(removed);
+  });
+
+  router.get("/companies/:companyId/runner-goals", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (isTaskBridgeKeyActor(req)) {
+      res.status(403).json({ error: "Task bridge keys cannot use company-wide issue list APIs" });
+      return;
+    }
+    const rows = await listRunnerGoals(db, companyId, await issueReadSqlCondition(db, req.actor));
+    const decisions = await access.decideReads(req.actor, rows.map(({ issue }) => ({
+      type: "issue" as const,
+      companyId,
+      issueId: issue.id,
+    })));
+    res.json(rows.filter((_, index) => decisions[index]?.allowed));
   });
 
   router.get("/issues/:id/runner-goal", async (req, res) => {
@@ -12303,10 +12336,11 @@ export function issueRoutes(
       "Issue not found",
     );
     if (!issue) return;
-    if (req.actor.type !== "board") {
+    if (req.actor.type !== "board" && !(req.actor.type === "agent" && await getCompanyGuardrails(db, issue.companyId))) {
       res.status(403).json({ error: "Board authentication required" });
       return;
     }
+    if (req.actor.type === "agent" && !(await assertAgentIssueMutationAllowed(req, res, issue))) return;
     const keyParsed = issueDocumentKeySchema.safeParse(
       String(req.params.key ?? "")
         .trim()
@@ -12324,6 +12358,7 @@ export function issueRoutes(
     const removed = await documentsSvc.deleteIssueDocument(
       issue.id,
       keyParsed.data,
+      req.actor.type === "agent" ? req.actor.agentId : null,
     );
     if (!removed) {
       res.status(404).json({ error: "Document not found" });
@@ -19797,6 +19832,7 @@ export function issueRoutes(
           ));
           const saved = await svc.addComment(issue.id, req.body.body, { userId }, {
             clientRequestId: req.body.clientRequestId, authorType: "user", attachmentIds: req.body.attachmentIds,
+            agentChatReceipt: true,
           }, tx);
           if (!existing) await logActivity(tx as unknown as Db, {
             companyId: issue.companyId, actorType: actor.actorType, actorId: actor.actorId,

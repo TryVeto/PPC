@@ -28,13 +28,21 @@ const result = await service.decide(context, {
 });
 ```
 
-The setup test is the only product caller in this release. Future callers must supply the existing budget enforcement hooks, handle unavailable/failure outcomes, and select their own thresholds. Boolean answers are probabilities, choice answers select a category, and scores use the ordered criteria's zero-based positions. Available distributions and provider confidence are preserved in returned answers. `succeeded` and `failed` results include an invocation ID and usage with reported, estimated, or unknown cost. Refusals and invalid responses never become invented answers.
+Product callers handle unavailable and failed decisions and select their own thresholds. Boolean answers are probabilities, choice answers select a category, and scores use the ordered criteria's zero-based positions. Available distributions and provider confidence are preserved in returned answers. `succeeded` and `failed` results include an invocation ID and usage with reported, estimated, or unknown cost. Refusals and invalid responses never become invented answers.
 
 `availability` reads local configuration and permissions only. It does not decrypt credentials, contact a provider, or promise reachability/budget admission. `availabilityForRequest()` returns a memoizing function; keep that function and its context object within one request. Dispatch never trusts this cached authorization.
 
 Human calls use the authenticated user and retain the connection's audience checks. Agent calls reread the active persisted run and its current responsible user, check that user's current membership/resource access, and require an applicable agent/company connection installation. Task and project references must belong to that run/company. Attribution snapshots the effective identity at dispatch. Explicit internal system contexts additionally require a feature registered with `{ background: true }` and company sponsorship. A denied user/agent call cannot fall back to system context.
 
 Credentials are resolved through the existing secret service immediately before admission, with the actual user/agent/system audit attribution. Authorization, connection/configuration revisions, current run identity, and budgets are rechecked before dispatch. Requests allow 1–20 named questions, text/JSON state, and at most 32 KB serialized request data. Execution is limited to 30 seconds and SDK paid retries are disabled.
+
+## Auto model selection for job types
+
+In **Settings → Agent defaults**, connection managers can define up to 19 ordered job types with matching criteria, a shared connection, a current model, and optional reasoning effort. Auto model selection is off by default. With Auto enabled and job types configured, `model_router.job_type` asks the company decision model to choose a job type, “none,” or “hold” and report its confidence. At 19 job types, the hold choice appears in a second question in the same request. Companies that disallow background decisions use the agent’s configured routing.
+
+A match at or above the confidence bar uses the job type’s model and connection. A confident “none” uses the agent’s usual model. Low confidence, decision errors, timeouts, and unavailable decision models use **If unsure, use**. “Hold” means no safe progress is possible and uses **If no safe progress, use**. The confidence bar defaults to 0.8. Unset fallbacks use the company’s **Light jobs** model at low effort for uncertainty and its lowest supported effort for hold. Models without an effort setting use their own default. If the target lacks a usable connection or the agent’s adapter cannot run it, Paperclip uses the agent’s configured routing and records why.
+
+Retries, redispatches, and warm resumes reuse answers per task and agent. Changes to the title or description sent to the decision model, ordered job types, confidence bar, or effective fallbacks trigger a fresh decision. Low-confidence, hold, and none answers are cached along with matches. Transient errors, timeouts, and unavailability are retried on a later run. A task model override takes precedence, and a session started before Auto keeps its model. Each routed run records the source, confidence, fallback reason when applicable, and selected model in its context and run log.
 
 ## Accounting and privacy
 

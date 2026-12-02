@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { ArrowDown } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useSidebar } from "../context/SidebarContext";
@@ -80,12 +81,12 @@ export function ScrollToBottom() {
     const target = resolveScrollTarget();
 
     if (target.type === "element") {
-      target.element.scrollTo({ top: target.element.scrollHeight, behavior: "smooth" });
+      target.element.scrollTo({ top: target.element.scrollHeight, behavior: accessibleScrollBehavior() });
       return;
     }
 
     const scroller = document.scrollingElement ?? document.documentElement;
-    window.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+    window.scrollTo({ top: scroller.scrollHeight, behavior: accessibleScrollBehavior() });
   }, []);
 
   if (!visible) return null;

@@ -1,4 +1,8 @@
+import { matchSessionStripPath } from "@/lib/session-strip-url";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
+import { OpenChannelPaneContext } from "@/components/channel-workspace/ChannelPaneContext";
 import { agentChatUnavailableReason } from "../lib/agent-chat-availability";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { createUuid } from "@/lib/uuid";
 import { invalidateInteractionRecordViews } from "@/lib/attention-record-views";
@@ -230,7 +234,7 @@ import {
   visibleRunCostUsd,
   visibleRunTokenTotal,
 } from "../lib/utils";
-import { liveBlueBadge } from "../lib/status-colors";
+import { RunningStatus } from "../components/StatusBadge";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { ProjectTile } from "../components/ProjectTile";
 import { InlineEditor } from "../components/InlineEditor";
@@ -764,12 +768,7 @@ export type AttributionActor = {
   avatarUrl?: string | null;
 };
 
-function attributionInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2)
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as attributionInitials } from "@/lib/initials";
 
 function AttributionAvatar({
   label,
@@ -1282,7 +1281,7 @@ type IssueDetailChatTabProps = {
   initialHistoryPending?: boolean;
   initialMetadataPending?: boolean;
   initialHistoryError?: boolean;
-  onRetryInitialHistory?: () => void;
+  onRetryInitialHistory?: () => void | Promise<unknown>;
   locallyQueuedCommentRunIds: ReadonlyMap<string, string>;
   interactions: IssueThreadInteraction[];
   documents: IssueDocumentSummary[];
@@ -1721,12 +1720,12 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
   const retryFailedRun = useMutation({
     mutationFn: async (runId: string) => {
       const failedRun = resolvedLinkedRuns.find((run) => run.runId === runId);
-      if (!failedRun) throw new Error("Failed run is no longer available.");
-      return agentsApi.retryFailedRun(
-        failedRun.agentId,
-        failedRun.runId,
-        companyId,
-      );
+      const stoppedTurn = conversationMode ? comments.find(comment =>
+        !comment.deletedAt && comment.authorType === "system" && comment.metadata?.agentChatStopped?.runId === runId,
+      )?.metadata?.agentChatStopped : undefined;
+      const agentId = failedRun?.agentId ?? stoppedTurn?.agentId;
+      if (!agentId) throw new Error("Failed run is no longer available.");
+      return agentsApi.retryFailedRun(agentId, runId, companyId);
     },
     onSuccess: (result) => {
       if (!result.runId) {
@@ -2094,6 +2093,7 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
           queueReason: undefined,
         };
       }
+      if (conversationMode) return nextComment;
       const locallyQueuedComment = applyLocalQueuedIssueCommentState(
         nextComment,
         {
@@ -2287,6 +2287,7 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
       ) {
         return [];
       }
+      if (conversationMode && !comment.id.startsWith("optimistic-")) return [];
       const targetRunId =
         locallyQueuedCommentRunIds.get(comment.id) ??
         ("clientStatus" in comment && comment.clientStatus === "queued"
@@ -2315,6 +2316,7 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
   }, [
     authoritativeQueuedCommentQueue,
     commentsWithRunMeta,
+    conversationMode,
     consumedQueuedCommentIds,
     discardedQueuedCommentIds,
     issueId,
@@ -2753,15 +2755,15 @@ const IssueDetailChatTab = memo(function IssueDetailChatTab({
               liveRunsError ||
               (activeRunQueryEnabled && activeRunError)
             }
-            onRetryInitialHistory={() => {
-              onRetryInitialHistory?.();
-              void refetchActivity();
-              if (!historyExpanded && inputCommentIds.length) void inputFacts.refetch();
-              void refetchLinkedRuns();
-              if (conversationMode && observedRunIds.length) void commentRuns.refetch();
-              void refetchLiveRuns();
-              if (activeRunQueryEnabled) void refetchActiveRun();
-            }}
+            onRetryInitialHistory={() => Promise.allSettled([
+              onRetryInitialHistory?.(),
+              refetchActivity(),
+              !historyExpanded && inputCommentIds.length ? inputFacts.refetch() : undefined,
+              refetchLinkedRuns(),
+              conversationMode && observedRunIds.length ? commentRuns.refetch() : undefined,
+              refetchLiveRuns(),
+              activeRunQueryEnabled ? refetchActiveRun() : undefined,
+            ])}
             composerRef={composerRef}
             composerAccessory={<><WorkspaceRetryControl />{composerAccessory}</>}
             threadHeader={
@@ -3304,11 +3306,15 @@ function IssueDetailActivityTab({
 export function IssueDetail({ tasksTab }: { tasksTab?: TaskSidePanelProps["tasksTab"] }) { return <TaskDetailSurface tasksTab={tasksTab} />; }
 
 /** One controller and surface for both task URLs and agent conversations. */
-export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded = false }: { tasksTab?: TaskSidePanelProps["tasksTab"];
+export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive, paneKind = "session", paneLink, embedded = paneActive === false }: { tasksTab?: TaskSidePanelProps["tasksTab"];
   /** The rail owns its header and keeps global page controls with the current route. */
   embedded?: boolean;
   /** Shows this task instead of the route's, for tiled session panes. */
   issueRef?: string;
+  /** Only the selected strip pane may own route-level controls. */
+  paneActive?: boolean;
+  paneKind?: "session" | "task";
+  paneLink?: string;
   conversation?: {
   agent: Agent; issue: Issue | null; ensureIssue: () => Promise<Issue>;
   onReady?: () => void;
@@ -3362,7 +3368,8 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const routeLocation = useLocation();
-  const location = embedded ? { ...routeLocation, hash: "", search: "", state: null } : routeLocation;
+  const linkedLocation = paneLink ? new URL(paneLink, window.location.href) : null;
+  const location = embedded ? { ...routeLocation, hash: linkedLocation?.hash ?? "", search: linkedLocation?.search ?? "", state: null } : routeLocation;
   const { pushToast } = useToastActions();
   const { isMobile } = useSidebar();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -3511,7 +3518,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   const accessError = [error, coreIssueQuery.error].find((value) =>
     value instanceof ApiError && [401, 403, 404].includes(value.status),
   );
-  const issue = accessError ? undefined : queriedIssue ?? coreIssueQuery.data ?? conversation?.issue ?? draftIssue;
+  const candidateIssue = accessError ? undefined : queriedIssue ?? coreIssueQuery.data ?? conversation?.issue ?? draftIssue;
+  const outsidePaneCompany = paneActive !== undefined && !!candidateIssue && candidateIssue.companyId !== selectedCompanyId;
+  const issue = outsidePaneCompany ? undefined : candidateIssue;
   const loadingTitleOwner = issue?.id;
   const handleLoadingTitleEditingChange = useCallback((editing: boolean) => {
     if (!loadingTitleOwner) return;
@@ -3540,7 +3549,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
       issue.identifier?.toLowerCase() === issueId.toLowerCase())
       ? issue
       : null;
-  const openedIssueId = loadedIssue ? loadedIssue.id : null;
+  const openedIssueId = paneActive !== false && loadedIssue ? loadedIssue.id : null;
   useEffect(() => {
     if (openedIssueId) recordTaskOpen(queryClient, { id: openedIssueId });
   }, [queryClient, openedIssueId]);
@@ -3549,9 +3558,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     : undefined;
   const taskRouteReady = Boolean(conversation || (
     loadedIssue &&
-    issueId === (loadedIssue.identifier ?? loadedIssue.id) &&
+    (paneActive !== undefined || issueId === (loadedIssue.identifier ?? loadedIssue.id)) &&
     (!loadedIssueCompany || companyPrefix === loadedIssueCompany.issuePrefix) &&
-    !hasLegacyIssueDetailQuery(location.search)
+    (paneActive !== undefined || !hasLegacyIssueDetailQuery(location.search))
   ));
   const resolvedCompanyId = issue?.companyId ?? selectedCompanyId;
   const hasLiveConnection = useTaskRunLiveUpdates({ companyId: resolvedCompanyId, issueId: issue?.id ?? issueId, issueQueryRef: issueId ?? "pending", assigneeAgentId: issue?.assigneeAgentId });
@@ -3628,14 +3637,15 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
 
   const contentNavigationStartedAt = useRef(Infinity);
   useLayoutEffect(() => {
+    if (paneActive === false) return;
     contentNavigationStartedAt.current = performance.now();
     beginIssueDetailNavigation();
-  }, [issueId]);
+  }, [issueId, paneActive]);
   // The task page is loaded when its conversation content has painted: the
   // same point as the `issue-detail:navigate→content-paint` measure. An agent
   // chat with no saved task never records that mark, so it uses the generic rule.
   const contentPaintedAt = useIssueDetailContentPaintedAt();
-  usePageContentReady(contentPaintedAt !== null, contentPaintedAt, { enabled: Boolean(issueId) });
+  usePageContentReady(contentPaintedAt !== null, contentPaintedAt, { enabled: Boolean(issueId) && paneActive !== false });
   useEffect(() => {
     if (contentPaintedAt !== null && contentPaintedAt >= contentNavigationStartedAt.current) conversation?.onReady?.();
   }, [contentPaintedAt, conversation?.onReady]);
@@ -3646,20 +3656,20 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   }, [issueId]);
 
   useEffect(() => {
-    if (!issue || !taskInterfaceSettingsLoaded || !taskRouteReady) return;
+    if (paneActive === false || !issue || !taskInterfaceSettingsLoaded || !taskRouteReady) return;
     scheduleIssueDetailPaintMeasure(
       ISSUE_DETAIL_HEADER_PAINT_MARK,
       ISSUE_DETAIL_HEADER_MEASURE,
     );
-  }, [issue?.id, taskInterfaceSettingsLoaded, taskRouteReady]);
+  }, [paneActive, issue?.id, taskInterfaceSettingsLoaded, taskRouteReady]);
 
   useEffect(() => {
-    if (!classicTaskInterfaceEnabled || !issue || commentsLoading) return;
+    if (paneActive === false || !classicTaskInterfaceEnabled || !issue || commentsLoading) return;
     scheduleIssueDetailPaintMeasure(
       ISSUE_DETAIL_CONTENT_PAINT_MARK,
       ISSUE_DETAIL_CONTENT_MEASURE,
     );
-  }, [classicTaskInterfaceEnabled, commentsLoading, issue?.id]);
+  }, [paneActive, classicTaskInterfaceEnabled, commentsLoading, issue?.id]);
   const linkedCommentPending = Boolean(
     linkedCommentId &&
     !comments.some((comment) => comment.id === linkedCommentId) &&
@@ -4210,20 +4220,28 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
       deferredPlanAvailable: Boolean(deferredPanelPlanDoc),
       panelBeforePlanOverride,
     });
+  const openChannelPane = useContext(OpenChannelPaneContext);
   const openTaskSidePanel = useCallback(() => {
-    if (embedded) return;
+    if (embedded) {
+      if (openChannelPane) setMobilePropsOpen(true);
+      return;
+    }
     if (suppressPanelUntilPlan && issue?.id) {
       setPanelBeforePlanOverrideIssueId(issue.id);
     }
     setPanelVisible(true);
-  }, [embedded, issue?.id, setPanelVisible, suppressPanelUntilPlan]);
+  }, [embedded, issue?.id, setPanelVisible, suppressPanelUntilPlan, openChannelPane]);
   const handleAttachmentOpened = useCallback(() => setOpenAttachment(null), []);
   const handleOpenTextAttachment = useCallback((id: string, title: string) => {
     if (!issue?.id) return;
+    if (openChannelPane) {
+      openChannelPane({ kind: "file", ref: `task-attachment:${issue.id}:${id}` });
+      return;
+    }
     setOpenAttachment({ issueId: issue.id, id, title, requestId: Date.now() });
     openTaskSidePanel();
     if (isMobile) setMobilePropsOpen(true);
-  }, [issue?.id, openTaskSidePanel, isMobile]);
+  }, [issue?.id, openTaskSidePanel, isMobile, openChannelPane]);
   const decisionAttachmentOpened = useRef<string | null>(null);
   useEffect(() => {
     if (!coordinatorWorkspaceEnabled || !issue?.id) return;
@@ -5177,7 +5195,10 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     onMutate: ({ approvalId, action }) => {
       setPendingApprovalAction({ approvalId, action });
     },
-    onSuccess: (_approval, variables) => {
+    onSuccess: (approval, variables) => {
+      queryClient.setQueryData(queryKeys.approvals.detail(approval.id), approval);
+      queryClient.setQueryData<(typeof approval)[]>(queryKeys.issues.approvals(issueId!), (rows) =>
+        rows?.map((row) => row.id === approval.id ? approval : row));
       invalidateIssueDetail();
       queryClient.invalidateQueries({
         queryKey: queryKeys.issues.approvals(issueId!),
@@ -6315,7 +6336,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   // Scroll to top on forward navigation (PUSH/REPLACE) so issue doesn't
   // inherit the inbox/issues-list scroll position on mobile.
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || paneActive !== undefined) return;
     const previousIssueId = lastScrollIssueIdRef.current;
     lastScrollIssueIdRef.current = issueId;
     if (
@@ -6329,7 +6350,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     const main = document.getElementById("main-content");
     if (main) main.scrollTop = 0;
-  }, [embedded, issueId, navigationType]);
+  }, [embedded, issueId, navigationType, paneActive]);
 
   // Resolve external UUID links and wrong-prefix task links from the loaded
   // task's company, not the organization that happened to be selected first.
@@ -6341,6 +6362,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     const companyMismatch =
       taskCompany && companyPrefix !== taskCompany.issuePrefix;
     const legacyQuery = hasLegacyIssueDetailQuery(location.search);
+    if (paneActive !== undefined && (!paneActive || !companyMismatch)) return;
     if (issueId !== canonicalRef || companyMismatch || legacyQuery) {
       rememberIssueDetailLocationState(
         canonicalRef,
@@ -6353,7 +6375,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
           pathname: taskCompany
             ? `/${taskCompany.issuePrefix}${taskPath}`
             : taskPath,
-          search: legacyQuery ? "" : location.search,
+          search: legacyQuery || paneActive !== undefined ? "" : location.search,
           hash: location.hash,
         },
         {
@@ -6367,6 +6389,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     loadedIssue,
     loadedIssueCompany,
     companyPrefix,
+    paneActive,
     issueId,
     navigate,
     location.state,
@@ -6376,7 +6399,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   ]);
 
   useEffect(() => {
-    if (!issueId || !issue?.id) return;
+    if (paneActive === false || !issueId || !issue?.id) return;
     if (issue.conversationAgentId) return;
     const receipt = readReceiptRef.current?.issueId === issue.id
       ? readReceiptRef.current
@@ -6388,7 +6411,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     receipt.attemptedSessionAt = sessionUpdatedAt;
     pendingReadReceiptsRef.current.set(issue.id, receipt);
     markIssueRead.mutate(receipt);
-  }, [issueId, issue?.id, issue?.conversationAgentId, sessionUpdatedAt, readReceiptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [paneActive, issueId, issue?.id, issue?.conversationAgentId, sessionUpdatedAt, readReceiptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mediaGalleryItems = useMemo<GalleryMediaItem[]>(() => {
     const items: GalleryMediaItem[] = [];
@@ -6928,7 +6951,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
         }
         return;
       }
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
       element.classList.add("ring-2", "ring-primary/50", "transition-shadow");
       timer = setTimeout(
         () =>
@@ -7456,7 +7479,8 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
         tone: "success",
       });
       if (created.identifier) {
-        navigate(createIssueDetailPath(created.identifier));
+        if (openChannelPane) openChannelPane({ kind: "task", ref: created.identifier });
+        else navigate(createIssueDetailPath(created.identifier));
       }
     },
     onError: (err) => {
@@ -7645,6 +7669,12 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     );
   }, [activePauseHold, issue]);
 
+  if (paneActive !== undefined && (outsidePaneCompany || (accessError instanceof ApiError && accessError.status === 404))) {
+    const fallback = <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">{paneKind === "task" ? "Task unavailable" : "Session unavailable"}</p>;
+    return paneActive && matchSessionStripPath(routeLocation.pathname)?.ref?.toLowerCase() === issueId?.toLowerCase()
+      ? <SessionTabUnavailable fallback={fallback} /> : fallback;
+  }
+
   // The loaded task stays on screen while a refetch fails (the connection
   // banner explains the outage); the skeleton covers an outage before the
   // first load; only a real failure replaces the pane.
@@ -7656,15 +7686,17 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   if (!issue || (issueView.kind === "error" && isPlaceholderData && !coreIssueQuery.data)) {
     const pageError = accessError ?? error ?? coreIssueQuery.error;
     if (pageError) {
-      return (
+      const errorView = (
         <QueryErrorState
-          size="page"
+          size={paneActive === undefined ? "page" : "panel"}
           error={pageError}
           action="load this task"
           onRetry={coreIssueQuery.error ? coreIssueView.retry : issueView.retry}
           retrying={issueView.isFetching || coreIssueView.isFetching}
         />
       );
+      return paneActive === undefined && pageError instanceof ApiError && pageError.status === 404
+        ? <SessionTabUnavailable fallback={errorView} /> : errorView;
     }
   }
   if (!issue) return null;
@@ -7774,7 +7806,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   const previewAffectedAgentCount =
     treeControlPreview?.totals.affectedAgents ?? 0;
   const reopenComposerHint = closedIsolatedWorkspaceReopenPending
-    ? "This issue's isolated workspace was archived. Your next comment or resume reopens it and rebuilds the worktree."
+    ? "This task's isolated workspace was archived. Your next comment or resume reopens it and rebuilds the worktree."
     : null;
   const composerHint = activePauseHold ? null : reopenComposerHint;
   const queuedCommentReason: "hold" | "active_run" | "other" = activePauseHold
@@ -7966,13 +7998,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
         ) : hasLiveRuns && (
           <Badge
             variant="outline"
-            className={cn("gap-1.5 text-(length:--text-nano)", liveBlueBadge)}
+            className="border-(--status-agent-running)/30 bg-(--status-running-background)"
           >
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-(--rf-live)" />
-            </span>
-            Live
+            <RunningStatus />
           </Badge>
         )}
 
@@ -8125,6 +8153,8 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
         )}
 
         <div className="hidden md:flex items-center md:ml-auto shrink-0">
+          {openChannelPane && !streamlinedTaskDetailEnabled && <Button type="button" variant="ghost" size="icon-sm"
+            onClick={openTaskSidePanel} title="Properties" aria-label="Properties"><SlidersHorizontal /></Button>}
           {!streamlinedTaskDetailEnabled && canArchiveFromInbox && (
             <Button
               variant="ghost"
@@ -8146,7 +8176,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
               size="icon-xs"
               onClick={() => setFileViewerPromptOpen(true)}
               title="Open file... (g f)"
-              aria-label="Open file in this issue"
+              aria-label="Open file in this task"
             >
               <FileCode2 className="h-4 w-4" />
             </Button>
@@ -8167,7 +8197,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
           ) : null}
           {!streamlinedTaskDetailEnabled &&
           !taskChatShellEnabled &&
-          (!panelVisible || suppressPanelUntilPlan) ? (
+          !openChannelPane && (!panelVisible || suppressPanelUntilPlan) ? (
             <TooltipProvider>
               <SidePanelToggleButton
                 open={false}
@@ -8193,7 +8223,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
             <Button
               variant="ghost"
               size="icon-xs"
-              className="md:hidden shrink-0"
+              className={cn("shrink-0", !openChannelPane && "md:hidden")}
               onClick={() => setMobilePropsOpen(true)}
               aria-label="Properties"
               title="Properties"
@@ -8465,6 +8495,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
       <TextAttachmentContext.Provider value={taskChatShellEnabled ? handleOpenTextAttachment : null}><IssueGalleryContext.Provider value={openIssueGallery}>
         <div
           data-task-chat-shell={taskChatShellEnabled ? "" : undefined}
+          data-channel-task-ref={openChannelPane ? issue.id : undefined}
           data-classic-task-shell={!isMobile && !taskChatShellEnabled && resolvedDetailTab === "chat" ? "" : undefined}
           className={
             taskChatShellEnabled
@@ -8934,13 +8965,13 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
                     attachmentsError ||
                     workProductsError
                   }
-                  onRetryInitialHistory={() => {
-                    void (historyExpanded ? refetchComments() : recentComments.refetch());
-                    if (linkedCommentId && !historyExpanded) void linkedComment.refetch();
-                    void refetchInteractions();
-                    void refetchAttachments();
-                    void refetchWorkProducts();
-                  }}
+                  onRetryInitialHistory={() => Promise.allSettled([
+                    historyExpanded ? refetchComments() : recentComments.refetch(),
+                    linkedCommentId && !historyExpanded ? linkedComment.refetch() : undefined,
+                    refetchInteractions(),
+                    refetchAttachments(),
+                    refetchWorkProducts(),
+                  ])}
                   locallyQueuedCommentRunIds={locallyQueuedCommentRunIds}
                   interactions={interactions}
                   documents={issue.documentSummaries ?? []}

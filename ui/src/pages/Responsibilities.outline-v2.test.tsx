@@ -44,10 +44,21 @@ vi.mock("@/hooks/useAgentlessOnboardingAutoOpen", () => ({
   useAgentlessOnboardingAutoOpen: () => {},
 }));
 
+const { linkRoutine, createRoutine, createTrigger } = vi.hoisted(() => ({
+  linkRoutine: vi.fn(),
+  createRoutine: vi.fn(),
+  createTrigger: vi.fn(),
+}));
+
 vi.mock("@/api/responsibilities", () => ({
   responsibilitiesApi: {
     overview: vi.fn(async () => OVERVIEW),
+    link: linkRoutine,
   },
+}));
+
+vi.mock("@/api/routines", () => ({
+  routinesApi: { create: createRoutine, createTrigger },
 }));
 
 vi.mock("@/api/agents", () => ({
@@ -87,7 +98,7 @@ describe("Responsibilities routine filter", () => {
     localStorage.clear();
   });
 
-  it("defaults to either, filters by Has routines or No routines via the filter popover, and clears back to either", async () => {
+  async function renderDashboard() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() => {
       root.render(
@@ -100,10 +111,13 @@ describe("Responsibilities routine filter", () => {
     });
     await flush();
 
-    // Default: all 3 areas (including empty Legal) and all 3 responsibilities.
     await vi.waitFor(() => {
       expect(container.querySelector("[data-dashboard-counts]")?.textContent).toBe("3 areas and 3 responsibilities");
     });
+  }
+
+  it("defaults to either, filters by Has routines or No routines via the filter popover, and clears back to either", async () => {
+    await renderDashboard();
     expect(container.querySelector('[data-responsibility-id="resp-fundraising"] [data-routine-agents="agent-codex"]')).not.toBeNull();
     expect(container.querySelector('[data-responsibility-id="resp-lp-updates"] [data-routine-agents]')).toBeNull();
 
@@ -145,5 +159,33 @@ describe("Responsibilities routine filter", () => {
     expect(container.querySelector("[data-dashboard-counts]")?.textContent).toBe("3 areas and 3 responsibilities");
     expect(container.querySelector('[data-responsibility-id="resp-fundraising"]')).not.toBeNull();
     expect(container.querySelector('[data-responsibility-id="resp-lp-updates"]')).not.toBeNull();
+  });
+
+  it("files a loop under the selected responsibility before scheduling it", async () => {
+    createRoutine.mockResolvedValue({ id: "new-loop" });
+    linkRoutine.mockResolvedValue({});
+    createTrigger.mockResolvedValue({});
+    await renderDashboard();
+
+    expect(container.querySelector('[aria-label="Add a loop to Legal"]')).toBeNull();
+    const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Add a loop to Fundraising"]')!;
+    act(() => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    const choices = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    expect(choices.map((choice) => choice.textContent)).toEqual([fundraisingBehind.title, lpUpdatesStale.title]);
+
+    act(() => choices[1]!.click());
+    await flush();
+    const form = document.body.querySelector<HTMLFormElement>("[data-make-routine-dialog]")!;
+    expect(form.textContent).toContain(`Filed under ${lpUpdatesStale.title}.`);
+    const title = form.querySelector<HTMLInputElement>('[aria-label="What repeats"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Check LP updates");
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await vi.waitFor(() => expect(createTrigger).toHaveBeenCalledWith("new-loop", expect.objectContaining({ kind: "schedule" })));
+    expect(createRoutine).toHaveBeenCalledWith("company-1", expect.objectContaining({ title: "Check LP updates" }));
+    expect(linkRoutine).toHaveBeenCalledWith(lpUpdatesStale.id, { routineId: "new-loop" });
+    expect(linkRoutine.mock.invocationCallOrder[0]).toBeLessThan(createTrigger.mock.invocationCallOrder[0]!);
   });
 });

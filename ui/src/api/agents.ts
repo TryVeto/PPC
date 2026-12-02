@@ -203,6 +203,10 @@ export const agentsApi = {
   listKeys: (id: string, companyId?: string) => api.get<AgentKey[]>(agentPath(id, companyId, "/keys")),
   skills: (id: string, companyId?: string) =>
     api.get<AgentSkillSnapshot>(agentPath(id, companyId, "/skills")),
+  assignedSkills: (id: string, companyId: string) => {
+    const path = agentPath(id, companyId, "/skills");
+    return api.get<{ desiredSkills: string[] }>(path + (path.includes("?") ? "&" : "?") + "view=assigned");
+  },
   syncSkills: (
     id: string,
     desiredSkills: Array<string | AgentDesiredSkillEntry>,

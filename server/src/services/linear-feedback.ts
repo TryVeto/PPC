@@ -21,6 +21,8 @@ const execFileAsync = promisify(execFile);
  *   with service "paperclip-feedback-linear".
  * Target defaults to the Veto workspace's Bugs project (team WIN); override
  * with PAPERCLIP_FEEDBACK_LINEAR_TEAM_ID / PAPERCLIP_FEEDBACK_LINEAR_PROJECT_ID.
+ * Set PAPERCLIP_FEEDBACK_LINEAR_LABEL_ID to apply an issue label available
+ * to the configured team. Leave it unset to file without a label.
  */
 
 const LINEAR_GRAPHQL = "https://api.linear.app/graphql";
@@ -160,6 +162,7 @@ async function fileItem(key: string, dir: string, item: StoredFeedback) {
     const bytes = await readFile(path.join(dir, f.file));
     assets.push({ name: f.name, contentType: f.contentType, url: await uploadToLinear(key, f.name, f.contentType, bytes) });
   }
+  const labelId = process.env.PAPERCLIP_FEEDBACK_LINEAR_LABEL_ID?.trim();
   const data = await linear<{ issueCreate: { success: boolean; issue: { identifier: string; url: string } | null } }>(
     key,
     `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier url } } }`,
@@ -167,6 +170,7 @@ async function fileItem(key: string, dir: string, item: StoredFeedback) {
       input: {
         teamId: process.env.PAPERCLIP_FEEDBACK_LINEAR_TEAM_ID?.trim() || DEFAULT_TEAM_ID,
         projectId: process.env.PAPERCLIP_FEEDBACK_LINEAR_PROJECT_ID?.trim() || DEFAULT_PROJECT_ID,
+        ...(labelId ? { labelIds: [labelId] } : {}),
         title: titleFrom(item.body),
         description: describe(item, assets),
       },

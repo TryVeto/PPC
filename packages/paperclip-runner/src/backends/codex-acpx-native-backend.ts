@@ -78,7 +78,11 @@ export function createAcpxNativeSessionBackend(
       grokDisableWebSearch: "grokDisableWebSearch" in input.provider ? input.provider.grokDisableWebSearch : undefined,
       systemInstructions,
       runtimeContext: "runtimeContext" in input ? input.runtimeContext : null,
-      providerPolicy: { readOnly: "executionMode" in input && input.executionMode === "plan" },
+      providerPolicy: {
+        readOnly: "executionMode" in input && input.executionMode === "plan",
+        ...("disableCodexProjectInstructions" in input.provider && input.provider.disableCodexProjectInstructions
+          ? { disableCodexProjectInstructions: true } : {}),
+      },
     }),
   );
 }

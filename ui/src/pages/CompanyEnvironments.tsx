@@ -888,6 +888,8 @@ function relinkDriftWarning(conflict: EnvironmentCustomImageRelinkConflict): str
   return "The server cannot verify the boot source; the snapshot will override the current base image.";
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 function EnvironmentImageTemplatePanel({
   environment,
   companyId,
@@ -900,6 +902,7 @@ function EnvironmentImageTemplatePanel({
   providerDisplayName: string;
 }) {
   const { pushToast } = useToast();
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const state = capabilityState(providerCapability);
   const overviewKey = queryKeys.environments.customImageTemplate(environment.id);
@@ -1046,7 +1049,7 @@ function EnvironmentImageTemplatePanel({
         if (error instanceof ApiError && error.status === 409) {
           const conflict = (error.body as { details?: EnvironmentCustomImageRelinkConflict } | null)?.details;
           const warning = conflict ? relinkDriftWarning(conflict) : describeError(error).body;
-          if (!window.confirm(`${warning}\n\nRelink this image anyway?`)) {
+          if (!await confirmAction({ title: "Relink this image anyway?", description: warning, action: "Relink image" })) {
             throw new RelinkConfirmationDeclined();
           }
           return await environmentsApi.relinkCustomImageTemplate(environment.id, companyId, {
@@ -1333,6 +1336,7 @@ function EnvironmentImageTemplatePanel({
 }
 
 export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps) {
+  const confirmAction = useConfirmAction();
   const { environmentId: routeEnvironmentId } = useParams<{ environmentId?: string }>();
   const navigate = useNavigate();
   const { selectedCompanyId } = useCompany();
@@ -1762,18 +1766,11 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
     selectedCompanyId,
   ]);
 
-  function confirmDiscardEnvironmentChanges() {
-    return (
-      !environmentHasUnsavedChanges ||
-      typeof window === "undefined" ||
-      window.confirm(DISCARD_ENVIRONMENT_CHANGES_MESSAGE)
-    );
-  }
-
   // The form page is routed, so leaving it (tab close, reload, or an in-app
   // link) silently drops the draft. Intercept both exits while dirty.
   useEffect(() => {
     if (!environmentHasUnsavedChanges) return;
+    let replayingClick = false;
 
     function handleBeforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
@@ -1782,6 +1779,7 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
 
     function handleDocumentClick(event: MouseEvent) {
       if (
+        replayingClick ||
         event.defaultPrevented ||
         event.button !== 0 ||
         event.altKey ||
@@ -1808,9 +1806,18 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
         return;
       }
 
-      if (window.confirm(DISCARD_ENVIRONMENT_CHANGES_MESSAGE)) return;
       event.preventDefault();
       event.stopPropagation();
+      const href = anchor.href;
+      void confirmAction({
+        title: DISCARD_ENVIRONMENT_CHANGES_MESSAGE,
+        action: "Discard changes",
+        destructive: true,
+      }).then((confirmed) => {
+        if (!confirmed || !anchor.isConnected || anchor.href !== href) return;
+        replayingClick = true;
+        try { anchor.click(); } finally { replayingClick = false; }
+      });
     }
 
     window.addEventListener("beforeunload", handleBeforeUnload);
@@ -1819,11 +1826,15 @@ export function CompanyEnvironments({ mode = "list" }: CompanyEnvironmentsProps)
       window.removeEventListener("beforeunload", handleBeforeUnload);
       document.removeEventListener("click", handleDocumentClick, true);
     };
-  }, [environmentHasUnsavedChanges]);
+  }, [confirmAction, environmentHasUnsavedChanges]);
 
-  function closeEnvironmentForm() {
+  async function closeEnvironmentForm() {
     if (environmentMutation.isPending) return;
-    if (!confirmDiscardEnvironmentChanges()) return;
+    if (environmentHasUnsavedChanges && !await confirmAction({
+      title: DISCARD_ENVIRONMENT_CHANGES_MESSAGE,
+      action: "Discard changes",
+      destructive: true,
+    })) return;
     initializedFormKeyRef.current = null;
     setEnvironmentForm(createEmptyEnvironmentForm());
     setEnvironmentFormBaselineKey(null);

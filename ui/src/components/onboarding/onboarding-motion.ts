@@ -3,8 +3,7 @@ import { motionEase, motionMilliseconds, motionNumber, motionSeconds } from "@/l
 // Shared motion constants for the onboarding wizard's agent arc (steps 3–5).
 // Ported from the onboarding prototype so the capsule choreography reads the
 // same here as it does there. Values come from the index.css token layer;
-// the reader collapses durations for reduced motion and MotionConfig handles
-// the spring transforms where these are consumed.
+// the shared Motion configuration skips animations for reduced motion.
 
 /** Step crossfade easing — the house signature curve, also used for in-step reveals. */
 export const STEP_EASE = motionEase("--motion-ease-out-expo");
@@ -26,11 +25,7 @@ export const CAPSULE_ENTER_DURATION = motionSeconds("--onboarding-motion-capsule
 export const capsuleMotion = {
   initial: { opacity: 0, scale: motionNumber("--onboarding-motion-capsule-scale") },
   animate: { opacity: 1, scale: 1 },
-  transition: {
-    type: "spring" as const,
-    duration: CAPSULE_ENTER_DURATION,
-    bounce: motionNumber("--onboarding-motion-capsule-bounce"),
-  },
+  transition: { duration: CAPSULE_ENTER_DURATION, ease: STEP_EASE },
 };
 
 /** The name/role reveal: the label fade is staggered by 25% of this. */
@@ -39,7 +34,7 @@ export const PREVIEW_REVEAL_DURATION = motionSeconds("--onboarding-motion-previe
 /**
  * The hand-off that makes the capsule read as one object across all three
  * steps rather than three separate renders: it eases out with the departing
- * step, then resurfaces on the next one, springing back to full size so it
+ * step, then resurfaces on the next one, easing back to full size so it
  * lands rather than snapping. The exit duration mirrors the step transition so
  * the two travel together.
  */
@@ -52,9 +47,7 @@ export const capsuleHeroMotion = {
   initial: { scale: motionNumber("--onboarding-motion-capsule-scale"), opacity: 0 },
   animate: { scale: 1, opacity: 1 },
   transition: {
-    // A soft spring: slow enough that the scale-up is noticeable, damped
-    // enough that it still settles. The fade is lengthened to travel with it.
-    scale: { type: "spring" as const, stiffness: motionNumber("--onboarding-motion-hero-stiffness"), damping: motionNumber("--onboarding-motion-hero-damping") },
+    scale: { duration: CAPSULE_ENTER_DURATION, ease: STEP_EASE },
     opacity: { duration: motionSeconds("--onboarding-motion-hero-fade"), ease: STEP_EASE },
   },
 };

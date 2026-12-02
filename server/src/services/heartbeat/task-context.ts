@@ -23,7 +23,7 @@ import { caseExecutionMarkdown, getCaseExecutionContext } from "../case-context.
 import type { TrustPresetResolution } from "../trust-preset-resolver.js";
 import { liveVoiceExecutionGuidance } from "../voice/voice-execution-guidance.js";
 import { buildPaperclipWakePayload, ConfigurationIncompleteFailure, readHeartbeatWakeComments, PAPERCLIP_WAKE_PAYLOAD_KEY, type createHeartbeatRunPreparation } from "./run-preparation.js";
-import { buildPaperclipTaskMarkdown } from "./task-markdown.js";
+import { buildPaperclipTaskMarkdown, type PersonPreferences } from "./task-markdown.js";
 import { deriveCommentId, extractWakeCommentIds } from "../../modules/run-dispatch/index.js";
 import { workspacePreferenceService } from "../workspace-preferences.js";
 
@@ -54,6 +54,18 @@ export interface HeartbeatTaskContextInput {
 
 function readNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+/** The owner's own Preferences fields, or null when every one is empty. */
+function readPersonPreferences(value: unknown): PersonPreferences | null {
+  const source = parseObject(value);
+  const preferences: PersonPreferences = {
+    preferredName: readNonEmptyString(source.preferredName),
+    city: readNonEmptyString(source.city),
+    country: readNonEmptyString(source.country),
+    notes: readNonEmptyString(source.notes),
+  };
+  return Object.values(preferences).some(Boolean) ? preferences : null;
 }
 
 /** Rebuilds task prompt fields on the run's context; acquires no execution resources. */
@@ -259,6 +271,19 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     : null;
   if (personTimeZone) context.paperclipConversationTimeZone = personTimeZone;
   else delete context.paperclipConversationTimeZone;
+  const personTimeZoneSetByUser = Boolean(personTimeZone) && (input.policy.recovering
+    ? context.paperclipConversationTimeZoneSetByUser === true
+    : conversationOwnerPreference?.timeZoneSetByUser === true);
+  if (personTimeZoneSetByUser) context.paperclipConversationTimeZoneSetByUser = true;
+  else delete context.paperclipConversationTimeZoneSetByUser;
+  // The owner's own Preferences text. Recovery keeps the admitted snapshot.
+  const personPreferences = isConversation(issueContext) && issueContext?.conversationUserId
+    ? input.policy.recovering
+      ? readPersonPreferences(context.paperclipConversationPersonPreferences)
+      : readPersonPreferences(conversationOwnerPreference)
+    : null;
+  if (personPreferences) context.paperclipConversationPersonPreferences = personPreferences;
+  else delete context.paperclipConversationPersonPreferences;
   const [chatCompany] = issueRef?.conversationAgentId && !issueRef.identifier
     ? await db.select({ issuePrefix: companies.issuePrefix }).from(companies).where(eq(companies.id, agent.companyId))
     : [];
@@ -284,6 +309,8 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     companyPrefix: chatCompany?.issuePrefix,
     coordinatorWorkspace: Boolean(coordinatorWorkspace),
     personTimeZone,
+    personTimeZoneSetByUser,
+    personPreferences,
     conferenceRoomEnabled: experimentalInstanceSettings.enableConferenceRoomChat === true,
     statusCardsEnabled: experimentalInstanceSettings.enableStatusCards === true,
     casesEnabled: experimentalInstanceSettings.enableCases === true,
@@ -445,7 +472,9 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     : null;
   if (workflowCase) context.paperclipCase = workflowCase;
   else delete context.paperclipCase;
-  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase);
+  const routingNote = readNonEmptyString(parseObject(context.issueStateRouting).note);
+  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase)
+    + (routingNote ? `${routingNote}\n\n` : "");
   // Experimental standing checks (enableResponsibilities): a timer wake with
   // no task carries the agent's active standing checks, rebuilt each wake.
   const standingChecks = !issueRef && experimentalInstanceSettings.enableResponsibilities === true

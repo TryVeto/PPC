@@ -33,6 +33,6 @@ export function Panel({
   );
 }
 
-/** A column-header row for a table inside a Panel: 11px caps in ink-3 on the raised surface. */
+/** A column-header row for a table inside a Panel, in sentence case. */
 export const panelColumnHeaderClassName =
-  "border-y border-border bg-(--rf-raised) px-4 py-2 text-(length:--text-micro) font-medium uppercase tracking-wider text-(--rf-ink-3)";
+  "border-y border-border bg-(--rf-raised) px-4 py-2 text-(length:--text-micro) font-medium text-(--rf-ink-3)";

@@ -735,3 +735,18 @@ The backoff applies to the whole setup-token cleanup worker, so new cleanup can
 wait behind a failing provider. The failure count resets on restart; the
 retained database rows rebuild the cleanup obligation. No timer remains once the
 durable schedule has no pending cleanup or future expiry.
+
+### Routine issue-state routing
+
+Routines can opt in with `PATCH /api/routines/:id` and
+`{"issueStateRouting":true}`. The setting is off by default and is included in
+routine revisions. It covers the routine's execution issues and their
+company-scoped descendants.
+
+The queue checks the issue before dispatch. Review issues accept human comments
+and answers, and a workpad starting with `Blocked:` marks the issue as waiting
+on Sebastian. A completed checklist plus a merged PR closes active work. A
+current GitHub snapshot with explicit clean merge status moves it to In Review.
+The wakeup is skipped in both cases. Rework guidance uses the synced Linear
+workflow state name or a human's latest return from review and asks the agent to
+continue on the existing branch and workspace.

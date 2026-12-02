@@ -14,7 +14,6 @@ import { bulkAgentDisabledReason, bulkAgentHarness } from "@/lib/bulk-agent-sett
 import { useCloudHarnessPolicy } from "@/hooks/useCloudHarnessPolicy";
 import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { buildAgentRosterIndex } from "@/lib/agent-roster-filters";
-import { AgentStatusBadge } from "@/components/StatusBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,10 +21,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 const AgentBulkSettingsSheet = lazy(() => import("./AgentBulkSettingsSheet").then(m => ({ default: m.AgentBulkSettingsSheet })));
 
 /** Shared by both roster layouts. Mount with a company key to isolate selection. */
-export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent, renderChat, renderStatus }: {
+export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent, renderChat, renderActivity }: {
   companyId: string; agents: Agent[]; visibleAgents: Agent[]; renderAgent: (agent: Agent) => ReactNode;
   renderChat?: (agent: Agent) => ReactNode;
-  renderStatus?: (agent: Agent) => ReactNode;
+  renderActivity: (agent: Agent) => ReactNode;
 }) {
   const client = useQueryClient();
   const cloud = Boolean(useCloudInstance());
@@ -105,7 +104,7 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
     <div className="overflow-x-auto"><table aria-label="Agent roster" className="agent-roster w-full text-left text-sm">
       <thead className="text-xs text-muted-foreground [&_th]:px-3 [&_th]:py-3 [&_th]:font-normal"><tr>
         <th className="w-10"><Checkbox aria-label="Select all visible editable agents" checked={all ? true : some ? "indeterminate" : false} disabled={!selectable.length} onCheckedChange={toggleAll} /></th>
-        <th scope="col">{visible.length} {visible.length === 1 ? "agent" : "agents"}</th>{renderChat && <th scope="col"><span className="sr-only">Chat</span></th>}<th scope="col">Status</th><th scope="col">Harness</th><th scope="col">Default model</th><th scope="col">Connection</th><th scope="col"><span className="sr-only">Default agent</span></th>
+        <th scope="col">{visible.length} {visible.length === 1 ? "agent" : "agents"}</th>{renderChat && <th scope="col"><span className="sr-only">Chat</span></th>}<th scope="col">Activity</th><th scope="col">Harness</th><th scope="col">Default model</th><th scope="col">Connection</th><th scope="col"><span className="sr-only">Default agent</span></th>
       </tr></thead>
       {groupsByType.filter(group => group.rows.length > 0).map(group => <tbody key={group.title}>
         <tr><th scope="rowgroup" colSpan={renderChat ? 8 : 7} className="px-3 py-3">
@@ -118,7 +117,7 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
         <td title={bulkAgentDisabledReason(agent, cloud, harnessPolicy)}><Checkbox aria-label={`Select ${agent.name}`} checked={selectedAgents.some(a => a.id === agent.id)} disabled={!!bulkAgentDisabledReason(agent, cloud, harnessPolicy)} onCheckedChange={value => changeSelection(value ? [...new Set([...selected, agent.id])] : selected.filter(id => id !== agent.id))} /></td>
         <td className="min-w-64 p-0">{renderAgent(agent)}</td>
         {renderChat && <td>{renderChat(agent)}</td>}
-        <td>{renderStatus ? renderStatus(agent) : <AgentStatusBadge status={agent.status} />}</td>
+        <td>{renderActivity(agent)}</td>
         <td className="whitespace-nowrap text-xs">{metadata.harness.label}</td>
         <td className="text-xs">{metadata.model.label}</td>
         <td className="text-xs">{metadata.connection.label}</td>

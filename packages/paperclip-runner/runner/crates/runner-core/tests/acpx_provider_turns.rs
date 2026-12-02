@@ -64,6 +64,7 @@ fn config(mode: &str) -> AcpxProviderSessionConfig {
             Some(
                 paperclip_runner_core::acpx_provider_session::AcpxProviderRuntimePolicy {
                     read_only: false,
+                    disable_codex_project_instructions: None,
                 },
             )
         } else {

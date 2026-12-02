@@ -1,3 +1,5 @@
+import { useRepeatedCompanyLiveFailure } from "@/context/LiveUpdatesProvider";
+import { useAgentChatReadFailure } from "@/hooks/useAgentChatRead";
 import {
   hasVisibleRunAnswer,
   LEGACY_WITHHELD_RUN_COMMENT,
@@ -146,6 +148,7 @@ import { cn } from "@/lib/utils";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { Button } from "@/components/ui/button";
 import { useIssuePlanDocument } from "@/hooks/useIssuePlanDocument";
+import { useEnterWhileWorking } from "@/hooks/usePersonalPreferences";
 import { isRedundantAiRecoveryNotice, latestSameRunHandoffTimestamp } from "@/lib/issue-chat-messages";
 import { isLiveIssueRun, isTerminalIssueStatus } from "@/lib/liveIssueIds";
 import {
@@ -427,7 +430,7 @@ export type TaskChatThreadProps = ComponentProps<typeof IssueChatThread> & {
   onExpandHistory?: () => void;
   initialHistoryPending?: boolean;
   initialHistoryError?: boolean;
-  onRetryInitialHistory?: () => void;
+  onRetryInitialHistory?: () => void | Promise<unknown>;
   onOpenSkill?: (skillId: string, name: string) => void;
   onDismissInteraction?: (interaction: IssueThreadInteraction) => Promise<void>;
   /** Replaces the plain empty message once history has loaded with nothing in it. */
@@ -580,7 +583,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     onEditQueuedComment,
     onReorderQueuedComments,
     onSteerQueuedComment,
-    queuedMessageAutoSteerDelayMs = QUEUED_MESSAGE_AUTO_STEER_DELAY_MS,
+    queuedMessageAutoSteerDelayMs: queuedMessageAutoSteerDelayMsProp,
     onDiscardQueuedComment,
     blockedBy = [],
     blockerAttention,
@@ -589,6 +592,11 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     resumeAssigneePending = false,
     onOpenSkill,
   } = props;
+  // Preferences › Sending: "queue" keeps follow-ups queued until the turn ends.
+  const enterWhileWorking = useEnterWhileWorking();
+  const queuedMessageAutoSteerDelayMs = queuedMessageAutoSteerDelayMsProp !== undefined
+    ? queuedMessageAutoSteerDelayMsProp
+    : enterWhileWorking === "queue" ? null : QUEUED_MESSAGE_AUTO_STEER_DELAY_MS;
   const {
     data: planDocument,
     isLoading: planLoading,
@@ -940,6 +948,11 @@ export function TaskChatThread(props: TaskChatThreadProps) {
       }),
     [comments, interactions, linkedRunMetaById, statusRelevance, imageReceipts],
   );
+
+  const stoppedConversationRunIds = useMemo(() => new Set(projectedComments.flatMap(comment =>
+    !comment.deletedAt && comment.authorType === "system" && comment.metadata?.agentChatStopped
+      ? [comment.metadata.agentChatStopped.runId] : [],
+  )), [projectedComments]);
 
   const commentItems = useMemo(
     () =>
@@ -1900,7 +1913,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
         const finishedAt =
           meta?.finishedAt ?? meta?.startedAt ?? meta?.createdAt;
         const diskFullBesideInterruption = Boolean(props.interruption) && code === "sandbox_disk_full" && source.status === "failed";
-        if (!historical && (!props.interruption || credentialAccess || diskFullBesideInterruption ||
+        if (!stoppedConversationRunIds.has(source.id) && !historical && (!props.interruption || credentialAccess || diskFullBesideInterruption ||
             (props.interruption.responsibility === "user" &&
               ["native_provider_model_rejected", "native_provider_approval_required"].includes(code)))) entriesWithFailures.push({
           ms: toMs(finishedAt),
@@ -1970,7 +1983,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
             ? `Workspace setup failed before the agent started. ${retryDetail}`
             : `The run failed (${code}). ${retryDetail}`;
         const id = `${source.id}:failure`;
-        if (!historical && (!props.interruption || credentialAccess)) entriesWithFailures.push({
+        if (!stoppedConversationRunIds.has(source.id) && !historical && (!props.interruption || credentialAccess)) entriesWithFailures.push({
           ms: toMs(meta?.finishedAt ?? meta?.startedAt ?? meta?.createdAt),
           order: 3,
           id,
@@ -2052,7 +2065,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
           });
           settledRunIds.add(source.id);
           settledReplyRunIds.add(source.id);
-        } else if (!sourceHasNativeStop && !sourceHasLegacyStop && !lastCommentIdByRun.has(source.id)) {
+        } else if ((!conversationMode || source.status === "cancelled") && !sourceHasNativeStop && !sourceHasLegacyStop && !lastCommentIdByRun.has(source.id)) {
           settledRunIds.add(source.id);
           const id = `${source.id}:terminal-notice`;
           if (!historical && (!props.interruption || credentialAccess)) entriesWithFailures.push({
@@ -2084,7 +2097,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
         source.status === "succeeded" &&
         sourceAllowSummaryFallback &&
         !sourceHasPresentationComment &&
-        resolvedWithoutUserFacingResponse(meta?.resultJson) &&
+        !conversationMode && resolvedWithoutUserFacingResponse(meta?.resultJson) &&
         !sourceHasNativeResponse
       ) {
         const id = `${source.id}:terminal-notice`;
@@ -2420,6 +2433,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
       settledReplyRunIds,
     };
   }, [
+    stoppedConversationRunIds,
     orderedEntries,
     coordinatorEnabled,
     conversationWindowStart,
@@ -3412,12 +3426,28 @@ export function TaskChatThread(props: TaskChatThreadProps) {
     if (!historyRevealed || !issueId) return;
     scheduleIssueDetailPaintMeasure(ISSUE_DETAIL_CONTENT_PAINT_MARK, ISSUE_DETAIL_CONTENT_MEASURE);
   }, [historyRevealed, issueId]);
-  const retryHistory = () => {
-    onRetryInitialHistory?.();
-    retryLogs?.();
-    retryNativeEvents?.();
-    void retryPlan();
-  };
+  const retryHistory = () => Promise.allSettled([
+    onRetryInitialHistory?.(), retryLogs?.(), retryNativeEvents?.(), retryPlan?.(),
+  ]);
+  const retryHistoryRef = useRef(retryHistory);
+  retryHistoryRef.current = retryHistory;
+  const [historyRetries, setHistoryRetries] = useState(0);
+  useEffect(() => {
+    setHistoryRetries(0);
+  }, [historyKey, historyError]);
+  useEffect(() => {
+    if (!conversationMode || !historyError) return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void retryHistoryRef.current().then(() => {
+        if (current) setHistoryRetries(retries => retries + 1);
+      });
+    }, Math.min(30_000, 500 * 3 ** historyRetries));
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [conversationMode, historyError, historyKey, historyRetries]);
+  const readFailure = useAgentChatReadFailure();
+  const liveFailure = useRepeatedCompanyLiveFailure(companyId);
+  const chatSyncDegraded = conversationMode && (readFailure || liveFailure || (historyError && historyRetries >= 2));
 
   return (
     <TaskChatRequestHistoryContext.Provider value={issueId ?? "unknown"}>
@@ -3450,7 +3480,11 @@ export function TaskChatThread(props: TaskChatThreadProps) {
               )}
               aria-busy={!historyRevealed}
             >
-              {historyError || (historyPending && historyWaitExpired) ? (
+              {chatSyncDegraded ? (
+                <div role="status" className="absolute inset-x-0 top-0 z-20 mx-auto flex w-full max-w-(--tc-shell-max-w) items-center border border-border bg-background px-4 py-2 text-sm text-muted-foreground">
+                  Chat updates are delayed. Retrying automatically…
+                </div>
+              ) : !conversationMode && (historyError || (historyPending && historyWaitExpired)) ? (
                 <div
                   role="status"
                   className="absolute inset-x-0 top-0 z-20 mx-auto flex w-full max-w-(--tc-shell-max-w) items-center gap-2 border border-border bg-background px-4 py-2 text-sm text-muted-foreground"
@@ -3535,6 +3569,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                           tryAgainNoLiveExecutionPathPending
                         }
                         onRetryFailedRun={retryFailedRunHandler}
+                        onRetryAgentChatTurn={conversationMode ? onRetryFailedRun : undefined}
                         retryFailedRunId={retryFailedRunId}
                         onOpenSkill={onOpenSkill}
                         onOpenBrowser={onOpenBrowser}
@@ -3691,6 +3726,8 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                           queue={queuedMessageQueue ?? emptyQueuedCommentQueue}
                           onEdit={beginQueuedEdit}
                           editingCommentId={queuedEdit?.commentId ?? null}
+                          conversationMode={conversationMode}
+                          receiptAgentName={issueAssigneeAgentId ? agentMap?.get(issueAssigneeAgentId)?.name : undefined}
                           autoSteerDelayMs={queuedMessageAutoSteerDelayMs}
                           heldClientRequestIds={heldClientRequestIds}
                           onReorder={async (orderedCommentIds, revision) => {

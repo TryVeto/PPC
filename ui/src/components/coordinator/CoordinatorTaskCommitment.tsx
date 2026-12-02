@@ -66,12 +66,15 @@ export function CoordinatorTaskMotion({
     const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const animations: Animation[] = [];
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
     const clear = () => {
       root.removeAttribute("data-motion");
       animations.forEach(animation => animation.cancel());
       if (timeout !== undefined) clearTimeout(timeout);
     };
     const finish = () => {
+      if (finished) return;
+      finished = true;
       incompleteEntrance.current = false; clear();
       if (phase === "resolved" || phase === "closed") settledCallback.current?.();
     };

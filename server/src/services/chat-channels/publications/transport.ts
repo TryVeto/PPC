@@ -1,3 +1,6 @@
+import { getCompanyGuardrails, GuardrailDenied } from "../../company-guardrails.js";
+import { enforceSlackSendAudience } from "../../connectors/slack-send-guardrails.js";
+import { PaperclipSlackAdapter } from "../slack/adapter.js";
 import { slackPublicationCard } from "../slack/cards.js";
 import type { PublicationTransportInput } from "./types.js";
 import { createPhotonPublicationDelivery } from "../imessage-photon/publications.js";
@@ -29,6 +32,7 @@ import type { Db } from "@paperclipai/db";
 import {
   chatMessageLinks,
   chatPublications,
+  issueComments,
 } from "@paperclipai/db";
 import type {
   ChatAdapterCapabilities,
@@ -208,6 +212,24 @@ function safeCardForPublication(
       return { id: receipt.id, threadId: input.conversation.externalThreadId, raw: {}, text: input.payload.text };
     }
     const endpointRuntime = await runtimeFor(input.endpoint);
+    if (input.publication.commentId && ["slack", "imessage-photon"].includes(input.endpoint.provider)
+      && !input.publication.idempotencyKey.startsWith("explicit-board:")) {
+      const [comment] = await db.select({ agentId: issueComments.authorAgentId, runId: issueComments.createdByRunId })
+        .from(issueComments).where(and(eq(issueComments.companyId, input.endpoint.companyId), eq(issueComments.id, input.publication.commentId)));
+      if (comment?.agentId || comment?.runId) {
+        const settings = await getCompanyGuardrails(db, input.endpoint.companyId);
+        if (settings) {
+          const adapter = endpointRuntime.getProviderAdapter();
+          if (!(adapter instanceof PaperclipSlackAdapter)) {
+            throw new GuardrailDenied("send", "Could not verify the sending identity and recipients for this publication. The message stays on the task.");
+          }
+          const audience = await adapter.guardrailAudience(input.conversation.externalThreadId).catch(() => {
+            throw new GuardrailDenied("send", "Could not verify the Slack audience. The message stays on the task.");
+          });
+          await enforceSlackSendAudience(db, input.endpoint.companyId, settings, audience.channel, audience);
+        }
+      }
+    }
     const thread = endpointRuntime.thread(input.conversation.externalThreadId);
     const card = safeCardForPublication(input.payload, input.endpoint.provider);
     let attachments: Attachment[] = [];

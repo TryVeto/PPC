@@ -312,6 +312,24 @@ describe("execute", () => {
     expect(runBodies[1]!.input).not.toContain(description);
   });
 
+  it("sends company instructions even when custom input replaces the task brief", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({ run_id: "run-hermes-1", status: "completed", output: "done" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const ctx = makeCtx({
+      apiBaseUrl: "http://127.0.0.1:8642",
+      apiKey: "secret-key",
+      payloadTemplate: { input: "Custom input." },
+      instructions: "Gateway instructions.",
+    });
+    ctx.context.companyInstructions = "Company writing guidance.";
+
+    expect((await execute(ctx)).exitCode).toBe(0);
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(body.input).toBe("Custom input.");
+    expect(body.instructions).toBe("Company writing guidance.\n\nGateway instructions.");
+  });
+
   it.each([false, true])("delivers the shared assignment and ordered comments at the HTTP boundary (resumed=%s)", async (resumed) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

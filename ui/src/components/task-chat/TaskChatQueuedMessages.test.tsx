@@ -69,6 +69,28 @@ describe("TaskChatQueuedMessages", () => {
     return onSteer;
   }
 
+  it("offers Cancel while an Agent Chat message waits and removes the row after delivery", async () => {
+    const queue = queueWith("request-1");
+    const onDiscard = vi.fn().mockResolvedValue(undefined);
+    const onSteer = vi.fn();
+    const show = async (current: IssueQueuedCommentQueue) => {
+      await act(async () => root.render(<ThemeProvider><TooltipProvider>
+        <TaskChatQueuedMessages conversationMode queue={current} onEdit={vi.fn()}
+          onReorder={vi.fn()} onSteer={onSteer} onDiscard={onDiscard} autoSteerDelayMs={0} />
+      </TooltipProvider></ThemeProvider>));
+    };
+    await show(queue);
+    expect(container.textContent).toContain("Queued, after the current reply");
+    expect(container.textContent).not.toMatch(/Send|Steer/);
+    await show({ ...queue, targetRunId: null, entries: [] });
+    expect(container.textContent).not.toMatch(/follow-up|Cancel|Send/);
+    await show(queue);
+    const button = [...container.querySelectorAll("button")].find(button => button.textContent === "Cancel");
+    await act(async () => { button?.click(); });
+    expect(onDiscard).toHaveBeenCalledExactlyOnceWith("comment-1", "rev-1");
+    expect(onSteer).not.toHaveBeenCalled();
+  });
+
   it("steers a plain Enter send into the live run", async () => {
     const onSteer = await renderQueue(new Set());
     expect(onSteer).toHaveBeenCalledWith("comment-1", "rev-1");

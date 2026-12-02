@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Tiled session panes, Craft-style: up to four sessions side by side.
+ * Legacy tiled Sessions layout with up to four sessions side by side.
  *
  * A pane holds a session ref (task identifier) or nothing. A pane opened with
  * ⌘T starts `fresh`: it shows the "What should we work on?" composer until
  * its first message makes it a real session. The focused pane always mirrors
  * the route, so the list highlight, links and reloads keep working.
  */
-export const MAX_SESSION_PANES = 4;
+export const LEGACY_SESSION_PANE_LIMIT = 4;
 
 export interface SessionPane {
   id: string;
@@ -40,7 +40,7 @@ export function openFreshPane(state: SessionPanesState): SessionPanesState {
   if (focused.ref === null && !focused.fresh) {
     return { ...state, panes: state.panes.map((pane) => pane.id === focused.id ? { ...pane, fresh: true } : pane) };
   }
-  if (state.panes.length >= MAX_SESSION_PANES) {
+  if (state.panes.length >= LEGACY_SESSION_PANE_LIMIT) {
     return { ...state, panes: state.panes.map((pane) => pane.id === state.focusedId ? { ...pane, ref: null, fresh: true } : pane) };
   }
   const pane = { id: nextId(), ref: null, fresh: true };

@@ -19,6 +19,7 @@ import { caseIdForApiCapture, createNativeCaseSchema, executeNativeCaseTool, NAT
 import { executeNativeWorkflowTool } from "./native-workflow-tools.js";
 import { assertNoCaseHandoffMutation } from "../heartbeat/case-handoff-lifecycle.js";
 import { handoffCaseSchema } from "@paperclipai/shared";
+import { buildSkillRuntimeName } from "../company-skills.js";
 import { skillAccessService } from "../skill-access.js";
 import { SKILL_LIBRARY_SCHEMAS, SKILL_LIBRARY_TOOL_DEFINITIONS, SkillLibraryReadCache, executeSkillLibraryTool } from "./native-skill-library-tools.js";
 import { withExternalExecutionAdmission, type ExternalAdmissionTransaction } from "../../modules/external-agents/index.js";
@@ -760,13 +761,24 @@ export class PaperclipRunnerToolAuthority {
         const current = await this.#boundContext({ tool: call.tool });
         const visibility = await skillAccessService(this.db, this.#privacyActor(current.run)).condition(this.binding.companyId);
         const known = await this.db.select({ key: companySkills.key }).from(companySkills).where(eq(companySkills.companyId, this.binding.companyId));
-        const permitted = await this.db.select({ key: companySkills.key }).from(companySkills).where(and(eq(companySkills.companyId, this.binding.companyId), visibility));
+        const permitted = await this.db.select({ key: companySkills.key, slug: companySkills.slug }).from(companySkills).where(and(eq(companySkills.companyId, this.binding.companyId), visibility));
         const hidden = new Set(known.filter(skill => !permitted.some(allowed => allowed.key === skill.key)).map(skill => skill.key));
-        const savedVersions = current.run.contextSnapshot?.skillVersions;
+        const savedVersions = record(current.run.contextSnapshot?.skillVersions);
         const permittedKeys = new Set(permitted.map(skill => skill.key));
         const runtimeContext = { ...this.binding.runtimeContext!, skills: this.binding.runtimeContext!.skills.filter(skill =>
-          !hidden.has(skill.key) && !(savedVersions && Object.prototype.hasOwnProperty.call(savedVersions, skill.key) && !permittedKeys.has(skill.key))) };
-        if (call.tool === "list_assigned_skills") return runtimeContext.skills.map(skill => ({ key: skill.key, name: skill.runtimeName, versionId: skill.versionId, digest: skill.bundle.digest }));
+          !hidden.has(skill.key) && !(Object.hasOwn(savedVersions, skill.key) && !permittedKeys.has(skill.key))) };
+        if (call.tool === "list_assigned_skills") {
+          const staged = runtimeContext.skills.map(skill => ({ key: skill.key, name: skill.runtimeName, versionId: skill.versionId, digest: skill.bundle.digest }));
+          const stagedKeys = new Set(staged.map(skill => skill.key));
+          // Admission records all eligible assignments. Only staged skills have a bundle digest.
+          const available = permitted.flatMap(({ key, slug }) => {
+            const versionId = Object.hasOwn(savedVersions, key) ? savedVersions[key] : undefined;
+            return !stagedKeys.has(key) && (typeof versionId === "string" || versionId === null)
+              ? [{ key, name: buildSkillRuntimeName(key, slug), versionId, digest: null, staged: false }]
+              : [];
+          });
+          return [...staged, ...available];
+        }
         return settleRunnerBridgeRead(() => readAssignedSkill(runtimeContext, input));
       }
       if (call.tool === "save_api_response") {
