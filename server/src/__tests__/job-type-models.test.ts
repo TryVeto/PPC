@@ -20,10 +20,10 @@ const job = {
   connectionId: "6b94801a-a2fa-4a1b-82b6-4044db1cf9c6", grantId: "dc250bd3-5560-4b06-9c90-057fbaafdd30",
   model: "claude-sonnet-5-5", effort: "low",
 };
-const binding: AiConnectionBinding = {
+const binding = {
   provider: "anthropic", mode: "shared", method: "subscription",
   connectionId: job.connectionId, grantId: job.grantId,
-};
+} satisfies AiConnectionBinding;
 const input = {
   companyId: "company", agentId: "agent", issueId: "issue", taskKey: "task", adapterType: "paperclip_runner",
   task: { title: "Build a settings card" }, responsibleUserId: null,
@@ -36,13 +36,13 @@ const answer = (choice: string, confidence = 0.95): DecisionResult => ({
 
 const fallback = { connectionId: job.connectionId, grantId: job.grantId, model: "claude-sonnet-5-5", effort: "low" };
 const holdFallback = { ...fallback, model: "claude-haiku-5-5", effort: undefined };
-const defaultSettings = { enabled: true, jobTypes: [job], fallback, holdFallback };
+const defaultSettings: UpdateJobTypeModels = { enabled: true, jobTypes: [job], fallback, holdFallback };
 const usage = { inputTokens: 1, outputTokens: 1, costCents: "0.1", costStatus: "reported" } as const;
 
 function fixture(result = answer("job_1")) {
   const decide = vi.fn(async () => result);
   let previous: JobTypeDecisionRecord | undefined;
-  const history = vi.fn(async (_input, key: string) => {
+  const history = vi.fn(async (_input: unknown, key: string): Promise<JobTypeDecisionRecord | undefined> => {
     if ("cacheKey" in (previous ?? {}) && previous?.version === 2 && previous.cacheKey === key) return previous;
     return undefined;
   });
