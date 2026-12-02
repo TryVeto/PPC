@@ -67,7 +67,7 @@ export interface BridgeTaskComment {
 export interface SyncBase {
   title: { local: string; remote: string };
   description: { local: string; remote: string };
-  status: { local: string; remoteStateId: string | null; remoteArchived: boolean };
+  status: { local: string; remoteStateId: string | null; remoteStateName?: string | null; remoteArchived: boolean };
   priority: { remote: number | null };
   labels: { remote: string[] };
 }
@@ -175,6 +175,7 @@ function baseFor(task: { title: string; description: string | null; status: stri
   title: string;
   description: string | null;
   stateId: string | null;
+  stateName: string | null;
   archived: boolean;
   priority: number | null;
   labels: string[];
@@ -182,7 +183,7 @@ function baseFor(task: { title: string; description: string | null; status: stri
   return {
     title: { local: task.title, remote: remote.title },
     description: { local: text(task.description), remote: text(remote.description) },
-    status: { local: task.status, remoteStateId: remote.stateId, remoteArchived: remote.archived },
+    status: { local: task.status, remoteStateId: remote.stateId, remoteStateName: remote.stateName, remoteArchived: remote.archived },
     priority: { remote: remote.priority },
     labels: { remote: [...remote.labels] },
   };
@@ -286,7 +287,7 @@ export async function runLinearBridgeSync(input: {
       linearIdentifier: issue.identifier,
       linearUrl: issue.url,
       base: baseFor(final, {
-        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null,
+        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null, stateName: issue.state?.name ?? null,
         archived: Boolean(issue.archivedAt), priority: issue.priority, labels: issue.labels,
       }),
       // Comments written in Paperclip before the link stay in Paperclip.
@@ -311,7 +312,7 @@ export async function runLinearBridgeSync(input: {
       linearIdentifier: issue.identifier,
       linearUrl: issue.url,
       base: baseFor({ title: task.title, description: task.description, status: task.status }, {
-        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null,
+        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null, stateName: issue.state?.name ?? null,
         archived: Boolean(issue.archivedAt), priority: issue.priority, labels: issue.labels,
       }),
       commentBaselineAt: now(),
@@ -422,6 +423,7 @@ export async function runLinearBridgeSync(input: {
           title: written?.title ?? issue.title,
           description: written ? written.description : issue.description,
           stateId: written?.state?.id ?? issue.state?.id ?? null,
+          stateName: written?.state?.name ?? issue.state?.name ?? null,
           archived: Boolean(issue.archivedAt),
           priority: issue.priority,
           labels: issue.labels,
@@ -499,7 +501,7 @@ export async function runLinearBridgeSync(input: {
         linearIdentifier: created.identifier,
         linearUrl: created.url,
         base: baseFor(task, {
-          title: created.title, description: created.description, stateId: created.state?.id ?? null,
+          title: created.title, description: created.description, stateId: created.state?.id ?? null, stateName: created.state?.name ?? null,
           archived: false, priority: created.priority ?? linearPriorityForPaperclip(task.priority), labels: [],
         }),
         // Comments already on the new task go to Linear too.

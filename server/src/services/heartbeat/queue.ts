@@ -1,3 +1,4 @@
+import { applyIssueStateRoutingAtClaim, hasIssueStateRouting } from "./issue-state-routing-store.js";
 import { QUEUED_MESSAGES_DELIVERED_REASON } from "../../modules/wake-queue/index.js";
 import { connectionIntentService } from "../connection-intents.js";
 import { verifyBlockerStallWake } from "../recovery/blocker-stall-wakeups.js";
@@ -1044,6 +1045,32 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     const runContext = parseObject(run.contextSnapshot);
     const systemContinuationReason = readNonEmptyString(runContext.wakeReason);
     const continuedIssueId = readNonEmptyString(runContext.issueId);
+    const routingIssueId = continuedIssueId ?? run.nativeIssueId ?? run.issueId;
+    let routedStatusVersion: number | undefined;
+    if (routingIssueId && await hasIssueStateRouting(db, run.companyId, routingIssueId)) {
+      const publications: ActivityPublication[] = [];
+      const postCommitActions: IssuePostCommitAction[] = [];
+      const routing = await db.transaction(async tx => {
+        return applyIssueStateRoutingAtClaim(tx as unknown as Db, {
+          run, issueId: routingIssueId, updateIssue: issuesSvc.updateForCompany, publications, postCommitActions,
+        });
+      });
+      if (!routing) return null;
+      if (routing.action === "skip") {
+        for (const publication of publications) publishActivity(publication);
+        await executeIssuePostCommitActions(db, postCommitActions);
+        publishLiveEvent({
+          companyId: run.companyId, type: "heartbeat.run.status",
+          payload: { runId: run.id, agentId: run.agentId, status: "cancelled", error: routing.cancelled.error,
+            errorCode: routing.cancelled.errorCode, finishedAt: routing.cancelled.finishedAt?.toISOString() },
+        });
+        publishRunLifecyclePluginEvent(routing.cancelled);
+        void emitAgentTaskRun(db, routing.cancelled);
+        await releaseIssueExecutionAndPromote(routing.cancelled, { suppressImmediateRecovery: true, deferredPostCommitEffects });
+        return null;
+      }
+      routedStatusVersion = routing.statusVersion;
+    }
     if (systemContinuationReason === ONBOARDING_CHAT_GREETING_REASON && !run.startedAt) {
       const [chat] = continuedIssueId ? await db.select().from(issues)
         .where(and(eq(issues.companyId, run.companyId), eq(issues.id, continuedIssueId))) : [];
@@ -1437,6 +1464,8 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           ...(predecessorRunId ? { predecessorRunId } : {}) }, "claimQueuedRun: queued run declined at the issue execution claim");
         return { ownsIssue, blocked: true };
       };
+      if (routedStatusVersion !== undefined && routedStatusVersion !== owner?.statusVersion)
+        return declined("issue_state_routing_status_changed");
       if (handoff && (handoff.wakeupRequestId !== run.wakeupRequestId || handoff.state === "awaiting_release"))
         return declined("case_handoff_pending");
       if (caseHandoffReceipt) {
@@ -1870,7 +1899,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
             updatedAt: claimedAt,
           };
           if (nativeReviewContext) {
-            if (run.scheduledRetryReason === "native_provider_overloaded") {
+            if (routedStatusVersion !== undefined || run.scheduledRetryReason === "native_provider_overloaded") {
               const predecessor = await lockIssueExecutionClaim(tx);
               if (predecessor.blocked) return null;
             }
@@ -5224,7 +5253,8 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
             enrichedContextSnapshot.explicitUserContinuation = explicitContinuation;
           }
 
-          if (opts.queuedCommentInterruptId && issue.status === "done") {
+          if (opts.queuedCommentInterruptId && issue.status === "done" &&
+              !await hasIssueStateRouting(tx as unknown as Db, issue.companyId, issue.id)) {
             const reopened = await issuesSvc.updateForCompany(issue.id, issue.companyId,
               { status: "todo", executionState: null }, tx, issueActivityPublications, issuePostCommitActions);
             if (!reopened) throw conflict("The task changed before its saved message could start");

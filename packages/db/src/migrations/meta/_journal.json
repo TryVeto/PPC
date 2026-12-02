@@ -3687,8 +3687,15 @@
     {
       "idx": 528,
       "version": "7",
-      "when": 1796183028610,
-      "tag": "0528_company_guardrails",
+      "when": 1796179007036,
+      "tag": "0528_smart_lord_hawal",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1796183889984,
+      "tag": "0529_company_guardrails",
       "breakpoints": true
     }
   ]
