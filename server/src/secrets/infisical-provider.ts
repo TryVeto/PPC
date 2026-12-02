@@ -349,7 +349,7 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
     const key = credentialKey(config);
     if (token && token.key === key && token.expiresAt > now()) return token.accessToken;
     if (pendingLogin?.credentialKey === key) return pendingLogin.result;
-    const result: Promise<string> = (async () => {
+    const result: Promise<string> = Promise.resolve().then(async () => {
       let response: Response;
       try {
         response = await doFetch(`${config.siteUrl}/api/v1/auth/universal-auth/login`, {
@@ -377,7 +377,7 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
         };
       }
       return accessToken;
-    })().finally(() => {
+    }).finally(() => {
       if (pendingLogin?.result === result) pendingLogin = null;
     });
     pendingLogin = { credentialKey: key, result };
