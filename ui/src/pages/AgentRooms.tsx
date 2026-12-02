@@ -1,3 +1,5 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { ChannelLoadError, ChannelSkeleton, ChannelStatus } from "@/components/channel-workspace/ChannelStates";
 import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -293,7 +295,11 @@ export function RoomView({ roomId, agentsById, embedded, onSettings }: {
   };
 
   if (embedded && roomQuery.isPending) return <ChannelSkeleton />;
-  if (embedded && !room && roomQuery.isError) return <ChannelLoadError label="this room" error={roomQuery.error} retry={() => void roomQuery.refetch()} />;
+  if (embedded && !room && roomQuery.isError) {
+    const fallback = <ChannelLoadError label="this room" error={roomQuery.error} retry={() => void roomQuery.refetch()} />;
+    return roomQuery.error instanceof ApiError && roomQuery.error.status === 404
+      ? <SessionTabUnavailable label="Room" fallback={fallback} /> : fallback;
+  }
   if (roomQuery.isLoading) {
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /></div>;
   }

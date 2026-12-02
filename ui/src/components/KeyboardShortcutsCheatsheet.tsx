@@ -1,3 +1,4 @@
+import { useSessionTabs } from "./session-tabs/SessionTabsContext";
 import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Link } from "@/lib/router";
@@ -91,7 +92,7 @@ export const PAGE_SHORTCUT_SECTIONS: ShortcutSection[] = [
   },
 ];
 
-export function buildSections(overrides: ShortcutOverrides, channelsFirst = false): ShortcutSection[] {
+export function buildSections(overrides: ShortcutOverrides, channelsFirst = false, sessionTabs = false): ShortcutSection[] {
   return [
     {
       title: "Global",
@@ -112,7 +113,18 @@ export function buildSections(overrides: ShortcutOverrides, channelsFirst = fals
         label: goToLabel(shortcut, channelsFirst),
       })),
     },
-    ...PAGE_SHORTCUT_SECTIONS,
+    ...(sessionTabs ? [{
+      title: "Open places",
+      shortcuts: [
+        { keys: ["⌘", "T"], label: "New tab", combo: true },
+        { keys: ["⌘", "1–9"], label: "Select a tab", combo: true },
+        { keys: ["Ctrl", "Tab"], label: "Next tab", combo: true },
+        { keys: ["Ctrl", "⇧", "Tab"], label: "Previous tab", combo: true },
+        { keys: ["⌘", "⇧", "T"], label: "Reopen closed tab", combo: true },
+        { keys: ["⌘", "W"], label: "Close the focused pane or tab", combo: true },
+      ],
+    }] : []),
+    ...PAGE_SHORTCUT_SECTIONS.filter((section) => !sessionTabs || section.title !== "Sessions"),
   ];
 }
 
@@ -127,7 +139,8 @@ export function KeyCap({ children }: { children: string }) {
 export function KeyboardShortcutsCheatsheetContent({ onNavigate }: { onNavigate?: () => void } = {}) {
   const overrides = useShortcutOverrides();
   const channelsFirst = useChannelsFirstLayout();
-  const sections = buildSections(overrides, channelsFirst);
+  const sessionTabs = useSessionTabs() !== null;
+  const sections = buildSections(overrides, channelsFirst, sessionTabs);
   return (
     <>
       <div className="divide-y divide-border border-t border-border">

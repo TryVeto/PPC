@@ -1,3 +1,4 @@
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { describeError } from "../api/errors";
@@ -773,7 +774,8 @@ export function AgentDetail() {
 
   if (isLoading || agentView.kind === "reconnecting") return <PageSkeleton variant="detail" />;
   if (agentView.kind === "error") {
-    return <QueryErrorState size="page" error={error} action="load this agent" onRetry={agentView.retry} retrying={agentView.isFetching} />;
+    const errorView = <QueryErrorState size="page" error={error} action="load this agent" onRetry={agentView.retry} retrying={agentView.isFetching} />;
+    return error instanceof ApiError && error.status === 404 ? <SessionTabUnavailable fallback={errorView} /> : errorView;
   }
   if (!agent) return null;
   if (!urlRunId && !urlTab) {

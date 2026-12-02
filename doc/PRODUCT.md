@@ -541,6 +541,15 @@ the description, the agents available in that conversation, and linked loops.
 Rooms, direct agent chats, and the Conference Room keep their existing URLs and
 appear alongside Channels when the layout is enabled.
 
+Enable **Tabs for open channels, tasks and sessions** in Settings → Experimental
+to keep destinations open above the desktop Channels-first workspace. Click a
+sidebar destination to navigate in the active tab. Command-click or middle-click
+to open a separate tab. Use the plus button or Command+T to choose a destination
+in the command palette. Command+W closes a focused pane before it closes the
+tab. The tab actions menu includes Back, Forward, and Reopen closed tab. The
+browser saves the tab order, selected tab, and destination URLs for each
+signed-in person and company.
+
 In the channels-first Inbox, Mine summarizes personal attention and pending
 approvals in one line. The approval queue keeps the same requests and actions
 as Approvals. Repeated requests with the same subject and action share a row
