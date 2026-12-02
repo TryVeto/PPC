@@ -188,79 +188,82 @@ function HomeComposer({ companyId }: { companyId: string }) {
         placeholder="Task name"
         aria-label="Task name"
         disabled={create.isPending}
-        className="w-full bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
+        className="min-h-11 w-full rounded-md bg-transparent text-[15px] text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
       />
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <button
           type="button"
           onClick={openFullComposer}
           aria-label="More options"
           title="More options"
-          className={cn(newTaskChipClassName, "w-7 justify-center px-0")}
+          className={cn(newTaskChipClassName, "size-11 justify-center px-0")}
         >
           <Plus className="size-3.5" aria-hidden />
         </button>
-        <InlineEntitySelector
-          value={effectiveAgentId}
-          options={agentOptions}
-          placeholder="Agent"
-          noneLabel="No agent"
-          searchPlaceholder="Search agents..."
-          emptyMessage="No agents found."
-          onChange={(id) => {
-            if (id !== effectiveAgentId) createRequest.current = null;
-            setAgentId(id);
-          }}
-          className={cn(newTaskChipClassName, "max-w-48")}
-          triggerTestId="home-composer-agent"
-          renderTriggerValue={(option) => (
-            <>
-              <Bot className="size-3.5 shrink-0" aria-hidden />
-              <span className={cn("truncate", option && "text-foreground")}>{option?.label ?? "Agent"}</span>
-            </>
-          )}
-        />
-        <InlineEntitySelector
-          value={effectiveProjectId}
-          options={projectOptions}
-          placeholder="Project"
-          noneLabel="No project"
-          noneAtTop
-          searchPlaceholder="Search projects..."
-          emptyMessage="No projects found."
-          onChange={(id) => {
-            if (id !== effectiveProjectId) createRequest.current = null;
-            setProjectId(id);
-          }}
-          className={cn(newTaskChipClassName, "max-w-48")}
-          triggerTestId="home-composer-project"
-          renderTriggerValue={(option) => (
-            <>
-              {option ? <Hash className="size-3.5 shrink-0" aria-hidden /> : <Folder className="size-3.5 shrink-0" aria-hidden />}
-              <span className={cn("truncate", option && "text-foreground")}>{option?.label ?? "Project"}</span>
-            </>
-          )}
-        />
-        <span className="flex-1" />
-        {title ? (
+        <div className="flex min-w-24 flex-1 items-center gap-1.5">
+          <InlineEntitySelector
+            value={effectiveAgentId}
+            options={agentOptions}
+            placeholder="Agent"
+            noneLabel="No agent"
+            searchPlaceholder="Search agents..."
+            emptyMessage="No agents found."
+            onChange={(id) => {
+              if (id !== effectiveAgentId) createRequest.current = null;
+              setAgentId(id);
+            }}
+            className={cn(newTaskChipClassName, "h-11 min-w-11 max-w-48 shrink")}
+            triggerTestId="home-composer-agent"
+            renderTriggerValue={(option) => (
+              <>
+                <Bot className="size-3.5 shrink-0" aria-hidden />
+                <span className={cn("truncate", option && "text-foreground")}>{option?.label ?? "Agent"}</span>
+              </>
+            )}
+          />
+          <InlineEntitySelector
+            value={effectiveProjectId}
+            options={projectOptions}
+            placeholder="Project"
+            noneLabel="No project"
+            noneAtTop
+            searchPlaceholder="Search projects..."
+            emptyMessage="No projects found."
+            onChange={(id) => {
+              if (id !== effectiveProjectId) createRequest.current = null;
+              setProjectId(id);
+            }}
+            className={cn(newTaskChipClassName, "h-11 min-w-11 max-w-48 shrink")}
+            triggerTestId="home-composer-project"
+            renderTriggerValue={(option) => (
+              <>
+                {option ? <Hash className="size-3.5 shrink-0" aria-hidden /> : <Folder className="size-3.5 shrink-0" aria-hidden />}
+                <span className={cn("truncate", option && "text-foreground")}>{option?.label ?? "Project"}</span>
+              </>
+            )}
+          />
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {title ? (
+            <button
+              type="button"
+              onClick={() => { changeTitle(""); inputRef.current?.focus(); }}
+              aria-label="Clear"
+              className="flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
           <button
-            type="button"
-            onClick={() => { changeTitle(""); inputRef.current?.focus(); }}
-            aria-label="Clear"
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+            type="submit"
+            disabled={!trimmed || create.isPending}
+            aria-label={effectiveAgentId ? "Create and start" : "Create task"}
+            title={effectiveAgentId ? "Create and start (Enter)" : "Create task (Enter)"}
+            className="flex size-11 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-40"
           >
-            <X className="size-3.5" aria-hidden />
+            <ArrowUp className="size-4" aria-hidden />
           </button>
-        ) : null}
-        <button
-          type="submit"
-          disabled={!trimmed || create.isPending}
-          aria-label={effectiveAgentId ? "Create and start" : "Create task"}
-          title={effectiveAgentId ? "Create and start (Enter)" : "Create task (Enter)"}
-          className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-        >
-          <ArrowUp className="size-4" aria-hidden />
-        </button>
+        </div>
       </div>
     </form>
   );
