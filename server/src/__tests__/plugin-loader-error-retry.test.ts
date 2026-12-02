@@ -92,6 +92,22 @@ describe("pluginLoader.loadAll error retry", () => {
     vi.clearAllMocks();
   });
 
+  it("stops plugin workers even when plugin job shutdown stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      const runtime = createRuntimeServices();
+      const stopAll = vi.fn(async () => undefined);
+      runtime.workerManager.stopAll = stopAll;
+      runtime.jobScheduler.stop = () => new Promise<never>(() => {});
+      const stopping = createLoader(runtime).shutdownAll();
+      await vi.advanceTimersByTimeAsync(2_000);
+      await stopping;
+      expect(stopAll).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("flips an errored plugin to ready and retries its activation at boot", async () => {
     const erroredPlugin = createPluginRecord();
     mockRegistry.listByStatus.mockImplementation(async (status: string) => {

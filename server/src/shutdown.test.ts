@@ -9,6 +9,7 @@ import {
   finishServiceShutdown,
   loadWithoutCoordinatedShutdownSignalHooks,
   runBoundedShutdownStep,
+  runWithShutdownDeadline,
 } from "./shutdown.js";
 
 function deferred<T = void>() {
@@ -26,6 +27,35 @@ function stubLogger() {
 }
 
 describe("finalizeServerShutdown", () => {
+  it("continues to the next teardown step when any earlier step never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = () => new Promise<never>(() => {});
+      const log = stubLogger();
+      const shutdownSentry = vi.fn(async () => undefined);
+      const teardown = finalizeServerShutdown({
+        signal: "SIGTERM",
+        closeHttpListener: stuck,
+        shutdownAppServices: stuck,
+        drainPendingRunFailureReports: stuck,
+        closeDatabase: stuck,
+        stopEmbeddedPostgres: stuck,
+        shutdownInstrumentation: stuck,
+        shutdownSentry,
+        log,
+      });
+      await vi.advanceTimersByTimeAsync(75_000);
+      await teardown;
+      expect(shutdownSentry).toHaveBeenCalledOnce();
+      expect(log.info.mock.calls.filter(([, message]) => message.includes("timed out"))
+        .map(([fields]) => fields.step)).toEqual([
+        "http_listener_close", "app_services_stop", "run_failure_reports_drain",
+        "database_clients_close", "embedded_postgres_stop", "instrumentation_shutdown",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("awaits the setup-token cleanup before the database stop and the process exit", async () => {
     const order: string[] = [];
     // The held promise models the setup-token session cancellation and its
@@ -168,7 +198,7 @@ describe("finalizeServerShutdown", () => {
     expect(order).toEqual(["database:close", "postgres:stop"]);
     expect(log.error).toHaveBeenCalledWith(
       expect.objectContaining({ err: closeError, signal: "SIGTERM" }),
-      "Database client shutdown failed",
+      "shutdown step failed; continuing shutdown",
     );
   });
 
@@ -235,7 +265,7 @@ describe("finalizeServerShutdown", () => {
     expect(closeDatabase).toHaveBeenCalledOnce();
     expect(log.error).toHaveBeenCalledWith(
       expect.objectContaining({ err: drainError, signal: "SIGTERM" }),
-      "run-failure report drain failed",
+      "shutdown step failed; continuing shutdown",
     );
   });
 
@@ -256,7 +286,32 @@ describe("finalizeServerShutdown", () => {
 
     expect(shutdownAppServices).toHaveBeenCalledOnce();
     expect(shutdownInstrumentation).toHaveBeenCalledOnce();
-    expect(log.info).not.toHaveBeenCalled();
+    expect(log.info).not.toHaveBeenCalledWith(expect.objectContaining({ step: "embedded_postgres_stop" }), expect.anything());
+  });
+});
+
+describe("runWithShutdownDeadline", () => {
+  it("reports the current step and rejects even when that step never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const log = stubLogger();
+      const shutdown = runWithShutdownDeadline({
+        signal: "SIGTERM", timeoutMs: 50, log,
+        run: async (track) => {
+          await track("http_drain", async () => undefined);
+          await track("heartbeat_drain", () => new Promise<never>(() => {}));
+        },
+      });
+      const rejection = expect(shutdown).rejects.toThrow("Shutdown deadline exceeded");
+      await vi.advanceTimersByTimeAsync(50);
+      await rejection;
+      expect(log.error).toHaveBeenCalledWith(
+        { signal: "SIGTERM", step: "heartbeat_drain", timeoutMs: 50 },
+        "shutdown deadline exceeded",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
