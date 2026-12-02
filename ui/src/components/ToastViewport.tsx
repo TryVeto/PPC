@@ -1,130 +1,26 @@
-import { AgentAvatar } from "./AgentAvatar";
-import { deriveInitials } from "./Identity";
-import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
-import { useEffect, useState } from "react";
-import { Link } from "@/lib/router";
-import { X } from "lucide-react";
-import {
-  useToastActions,
-  useToastState,
-  type ToastItem,
-  type ToastTone,
-} from "../context/ToastContext";
-import { cn } from "../lib/utils";
-import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
+import type { CSSProperties } from "react";
+import { Toaster } from "sonner";
+import { MAX_TOASTS, useToastViewportId } from "../context/ToastContext";
 
-const toneClasses: Record<ToastTone, string> = {
-  info: "border-(--rf-live)/40 bg-(--rf-live-bg) text-(--rf-live) dark:border-(--rf-live)/25 dark:bg-(--rf-live-bg)",
-  success: "border-(--rf-done)/40 bg-(--rf-done-bg) text-(--rf-done) dark:border-(--rf-done)/25 dark:bg-(--rf-done-bg)",
-  warn: "border-(--rf-held)/40 bg-(--rf-held-bg) text-(--rf-held) dark:border-(--rf-held)/25 dark:bg-(--rf-held-bg)",
-  error: "border-(--rf-failed)/40 bg-(--rf-failed-bg) text-(--rf-failed) dark:border-(--rf-failed)/30 dark:bg-(--rf-failed-bg)",
-};
-
-const toneDotClasses: Record<ToastTone, string> = {
-  info: "bg-(--rf-live)",
-  success: "bg-(--rf-done)",
-  warn: "bg-(--rf-held)",
-  error: "bg-(--rf-failed)",
-};
-
-function AnimatedToast({
-  toast,
-  onDismiss,
-}: {
-  toast: ToastItem;
-  onDismiss: (id: string) => void;
-}) {
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  return (
-    <li
-      className={cn(
-        "pointer-events-auto rounded-sm border shadow-lg backdrop-blur-xl transition-(--tp-transform-opacity) duration-200 ease-out",
-        visible
-          ? "translate-y-0 opacity-100"
-          : "translate-y-3 opacity-0",
-        toneClasses[toast.tone],
-      )}
-    >
-      <div className="flex items-start gap-3 px-3 py-2.5">
-        {toast.actor?.type === "agent" ? (
-          <AgentAvatar agent={{ id: toast.actor.id, name: toast.actor.name, appearance: toast.actor.appearance }} size={24} />
-        ) : toast.actor?.type === "user" ? (
-          <Avatar size="sm" aria-hidden="true">
-            {toast.actor.image && <AvatarImage src={toast.actor.image} alt="" />}
-            <AvatarFallback>{deriveInitials(toast.actor.name)}</AvatarFallback>
-          </Avatar>
-        ) : (
-          <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", toneDotClasses[toast.tone])} />
-        )}
-        <div className={cn("min-w-0 flex-1", ANALYTICS_MASK_CLASS)}>
-          <p className="text-sm font-semibold leading-5">{toast.title}</p>
-          {toast.body && (
-            <p className="mt-1 text-xs leading-4 opacity-70">
-              {toast.body}
-            </p>
-          )}
-          {toast.action &&
-            (toast.action.onClick ? (
-              <button
-                type="button"
-                onClick={() => {
-                  toast.action?.onClick?.();
-                  onDismiss(toast.id);
-                }}
-                className="mt-2 inline-flex text-xs font-medium underline underline-offset-4 hover:opacity-90"
-              >
-                {toast.action.label}
-              </button>
-            ) : toast.action.href ? (
-              <Link
-                to={toast.action.href}
-                onClick={() => onDismiss(toast.id)}
-                className="mt-2 inline-flex text-xs font-medium underline underline-offset-4 hover:opacity-90"
-              >
-                {toast.action.label}
-              </Link>
-            ) : null)}
-        </div>
-        <button
-          type="button"
-          aria-label="Dismiss notification"
-          onClick={() => onDismiss(toast.id)}
-          className="mt-0.5 shrink-0 rounded p-1 opacity-50 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </li>
-  );
-}
+const viewportStyle = {
+  "--width": "var(--container-sm)",
+  "--gap": "calc(var(--spacing) * 2)",
+} as CSSProperties;
 
 export function ToastViewport() {
-  const toasts = useToastState();
-  const { dismissToast } = useToastActions();
-
-  if (toasts.length === 0) return null;
+  const id = useToastViewportId();
 
   return (
-    <aside
-      aria-live="polite"
-      aria-atomic="false"
-      className="pointer-events-none fixed inset-x-3 bottom-(--mobile-nav-overlay-bottom) z-(--z-120) max-w-sm px-1 sm:inset-x-auto sm:left-3 sm:w-full md:bottom-3"
-    >
-      <ol className="flex w-full flex-col-reverse gap-2">
-        {toasts.map((toast) => (
-          <AnimatedToast
-            key={toast.id}
-            toast={toast}
-            onDismiss={dismissToast}
-          />
-        ))}
-      </ol>
-    </aside>
+    <Toaster
+      id={id}
+      position="bottom-left"
+      expand
+      visibleToasts={MAX_TOASTS}
+      swipeDirections={[]}
+      className="paperclip-toaster max-w-sm"
+      offset={{ left: "calc(var(--spacing) * 4)", bottom: "var(--toast-bottom)" }}
+      mobileOffset={{ left: "calc(var(--spacing) * 4)", right: "calc(var(--spacing) * 4)", bottom: "var(--toast-bottom)" }}
+      style={viewportStyle}
+    />
   );
 }

@@ -4,6 +4,32 @@
 @import "./rational.css";
 @plugin "@tailwindcss/typography";
 
+[data-sonner-toaster].paperclip-toaster[data-x-position="left"] {
+  --toast-bottom: var(--mobile-nav-overlay-bottom);
+  left: var(--offset-left);
+  z-index: var(--z-120);
+  width: min(var(--width), calc(100% - var(--offset-left) * 2));
+  font-family: inherit;
+}
+
+.paperclip-toaster[data-sonner-toaster] [data-sonner-toast] {
+  width: 100%;
+}
+
+@media (width >= 48rem) {
+  [data-sonner-toaster].paperclip-toaster[data-x-position="left"] {
+    --toast-bottom: calc(var(--spacing) * 3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toaster].paperclip-toaster,
+  .paperclip-toaster [data-sonner-toast] {
+    animation: none;
+    transition: none;
+  }
+}
+
 @layer components {
   /* Keep the shortcut in the layout. The immediate control owns its reveal. */
   .kbd-on-hover {
@@ -3527,7 +3553,6 @@ span.paperclip-mention-chip[data-mention-kind="external-object"] {
   --tp-width-min-width: width,min-width; /* Extracted from ui/src/components/KanbanBoard.tsx (transition-[width,min-width]). */
   --tp-background-color-right: background-color,right; /* Extracted from ui/src/components/ScrollToBottom.tsx (transition-[background-color,right]). */
   --tp-background-color-border-color-color: background-color,border-color,color; /* Extracted from ui/src/components/SystemNotice.tsx (transition-[background-color,border-color,color]). */
-  --tp-transform-opacity: transform,opacity; /* Extracted from ui/src/components/ToastViewport.tsx (transition-[transform,opacity]). */
   --tp-color-box-shadow: color,box-shadow; /* Extracted from ui/src/components/ui/badge.tsx (transition-[color,box-shadow]). */
   --tp-color-background-color-border-color-box-shadow-opacity: color,background-color,border-color,box-shadow,opacity; /* Extracted from ui/src/components/ui/button.tsx (transition-[color,background-color,border-color,box-shadow,opacity]). */
   --tp-border-color-background-color: border-color,background-color; /* Extracted from ui/src/components/ui/radio-card.tsx (transition-[border-color,background-color]). */
@@ -3542,7 +3567,7 @@ span.paperclip-mention-chip[data-mention-kind="external-object"] {
   --z-1: 1; /* Extracted from ui/src/components/IssueDocumentAnnotations.tsx (z-[1]). */
   --z-200: 200; /* Extracted from ui/src/components/Layout.tsx (z-[200]). */
   --z-9999: 9999; /* Extracted from ui/src/components/MarkdownEditor.tsx (z-[9999]). */
-  --z-120: 120; /* Extracted from ui/src/components/ToastViewport.tsx (z-[120]). */
+  --z-120: 120; /* Toast viewport. */
   --s-0_98: 0.98; /* Extracted from ui/src/pages/Inbox.tsx (scale-[0.98]). */
   --s-1_02: 1.02; /* Extracted from ui/src/components/CaseAttachmentsGallery.tsx (scale-[1.02]). */
   --e-cubic-bezier-0_16-1-0_3-1: cubic-bezier(0.16,1,0.3,1); /* Extracted from ui/src/components/ui/alert-dialog.tsx (ease-[cubic-bezier(0.16,1,0.3,1)]). */
