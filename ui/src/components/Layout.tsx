@@ -460,7 +460,6 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
-    onGoToInbox: () => navigate("/inbox"),
     onGoTo: handleGoTo,
   });
 
