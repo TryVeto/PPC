@@ -88,7 +88,7 @@ export function WorkflowCanvas({ graph, agentNames, phase, selection, onSelect, 
       deleteKeyCode={null} onNodesChange={onNodesChange} onConnect={onConnect}
       onNodeClick={(_event, node) => onSelect?.({ type: "node", id: node.id })}
       onEdgeClick={(_event, edge) => onSelect?.({ type: "edge", id: edge.id })}
-      onPaneClick={() => onSelect?.(null)} proOptions={{ hideAttribution: true }}>
+      onPaneClick={() => onSelect?.(null)}>
       <Background color="var(--border)" gap={18} />
       <Controls showInteractive={false} />
     </ReactFlow>

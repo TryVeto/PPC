@@ -3,6 +3,7 @@
   --xy-edge-stroke-selected: var(--foreground);
   --xy-edge-label-color: var(--foreground);
   --xy-edge-label-background-color: var(--background);
+  --xy-attribution-background-color: var(--background);
   --xy-connectionline-stroke: var(--ring);
   --xy-controls-button-background-color: var(--background);
   --xy-controls-button-background-color-hover: var(--accent);
@@ -28,3 +29,5 @@
 .workflow-canvas .react-flow__handle-right.target { top: 44%; }
 .workflow-canvas .target { background: var(--card); border-color: var(--muted-foreground); }
 .workflow-canvas-readonly .react-flow__handle { opacity: 0; }
+
+.workflow-canvas .react-flow__attribution a { color: var(--muted-foreground); }
