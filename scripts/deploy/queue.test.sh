@@ -91,3 +91,14 @@ echo "deploy queue drain response checks passed"
   if wait_for_tsc; then echo "Compiler probe failed open" >&2; exit 1; fi
 )
 echo "deploy queue compiler wait checks passed"
+
+# A normal cold start has no listener yet and must never invoke the ERR trap.
+(
+  lsof() { return 1; }
+  trap 'touch "$scratch/unexpected-probe-error"' ERR
+  [[ -z "$(find_listener)" ]]
+  test ! -e "$scratch/unexpected-probe-error"
+  lsof() { printf '%s\n' 123 123 456; }
+  [[ "$(find_listener)" == $'123\n456' ]]
+)
+echo "deploy queue listener discovery checks passed"
