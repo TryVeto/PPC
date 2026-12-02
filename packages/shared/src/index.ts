@@ -490,6 +490,7 @@ export {
   RESPONSIBILITY_STATUS_UPDATE_ORIGIN_KIND,
   RESPONSIBILITY_DASHBOARD_ORIGIN_KIND,
   LINEAR_BRIDGE_ORIGIN_KIND,
+  RUN_FAILURE_ORIGIN_KIND,
   ONBOARDING_CHAT_ORIGIN_KIND,
   ONBOARDING_WELCOME_CHOICE_KEY_PREFIX,
   ISSUE_WATCHDOG_DISCOVERY_KINDS,
@@ -3172,6 +3173,7 @@ export * from "./prompt-injection-prevention.js";
 export * from "./workspace-provider.js";
 export * from "./workflows.js";
 export { isValidIanaTimeZone, updateWorkspacePreferenceSchema, WORKSPACE_PREFERENCE_TIME_ZONE_MAX_LENGTH, type UpdateWorkspacePreference, type WorkspacePreference } from "./workspace-preferences.js";
+export { CHAT_RAIL_PIN_LIMIT, chatRailPinSchema, startChatThreadSchema, type ChatRailPreferences } from "./chat-rail.js";
 export * from "./agent-configuration.js";
 export {
   remoteWorkspaceSourceSchema,
@@ -3205,4 +3207,6 @@ export { antigravitySwarmAvailable, antigravitySwarmWorkModeAllows, isAntigravit
 export * from "./cloud-inference.js";
 export * from "./upstream-failure-codes.js";
 
+export * from "./retros.js";
+export * from "./wiki.js";
 export * from "./company-guardrails.js";

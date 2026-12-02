@@ -1,3 +1,4 @@
+import { codexRtkConfigToml, resolveCodexRtk } from "./codex/rtk-config.js";
 import { isOpenRouterUrl, openRouterCodexHeaders } from "./openrouter-attribution.js";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -8,12 +9,14 @@ import {
   mkdir,
   open,
   readdir,
+  realpath,
   rename,
   rm,
   writeFile,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
+import { linkSharedSkillHome, unlinkSharedSkillHome } from "./native-skill-set.js";
 import { codexObservabilityToml } from "./agent-observability.js";
 
 import type { NativeRuntimeContextSnapshot } from "../contracts/runtime-context.js";
@@ -182,14 +185,14 @@ async function removeMaterializedTree(
   skillsHome: string,
   removeTree: (path: string) => Promise<void>,
 ): Promise<void> {
-  const exists = await lstat(skillsHome).then(
-    () => true,
+  const info = await lstat(skillsHome).catch(
     (error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return false;
+      if (error.code === "ENOENT") return null;
       throw error;
     },
   );
-  if (!exists) return;
+  if (!info) return;
+  if (info.isSymbolicLink()) return unlinkSharedSkillHome(skillsHome);
   await unprotectMaterializedTree(skillsHome);
   await removeTree(skillsHome);
 }
@@ -208,6 +211,8 @@ export async function materializeNativeRuntimeSkills(
   context: NativeRuntimeContextSnapshot | null,
   skillsHome: string,
   dependencies: {
+    reuseSkillSet?: boolean;
+    linkFile?: typeof import("node:fs/promises").link;
     /** Internal test seam for failed staging cleanup coverage. */
     removeTree?: (path: string) => Promise<void>;
     /** Internal test seam for publication failure coverage. */
@@ -236,9 +241,6 @@ export async function materializeNativeRuntimeSkills(
         }
       }
     }
-    for (const skill of context.skills) {
-      await assertSafeTree(skill.bundle.rootPath);
-    }
   }
 
   const skillsHomeExists = await lstat(skillsHome).then(
@@ -249,6 +251,7 @@ export async function materializeNativeRuntimeSkills(
     },
   );
   if (skillsHomeExists) {
+    for (const skill of context?.skills ?? []) await assertSafeTree(skill.bundle.rootPath);
     throw new Error(
       "runtime context skills home must be a fresh destination",
     );
@@ -259,6 +262,10 @@ export async function materializeNativeRuntimeSkills(
   const stagingHome = join(parent, `.paperclip-skills-staging-${nonce}`);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   await chmod(parent, 0o700);
+  if (context?.skills.length && dependencies.reuseSkillSet
+    && process.env.PAPERCLIP_SKILL_SET_REUSE !== "0"
+    && await linkSharedSkillHome(context.skills, skillsHome, safeMaterializationTarget, dependencies.linkFile).catch(() => false)) return;
+  for (const skill of context?.skills ?? []) await assertSafeTree(skill.bundle.rootPath);
   await mkdir(stagingHome, { mode: 0o700 });
   try {
     for (const skill of context?.skills ?? []) {
@@ -337,10 +344,13 @@ export async function prepareIsolatedCodexHome(input: {
   codexHome: string;
   sourceCodexHome?: string | null;
   apiKey?: string | null;
+  reuseSkillSet?: boolean;
+  rtkEnvironment?: NodeJS.ProcessEnv;
 }): Promise<void> {
   await materializeNativeRuntimeSkills(
     input.context,
     join(input.codexHome, "skills"),
+    { reuseSkillSet: input.reuseSkillSet },
   );
 
   const providerConfig = await managedCodexProviderConfig(input.sourceCodexHome);
@@ -350,8 +360,10 @@ export async function prepareIsolatedCodexHome(input: {
 
 async function writeIsolatedCodexConfig(input: CodexAuthInput, providerConfig: string): Promise<void> {
   const configPath = join(input.codexHome, "config.toml");
+  const rtk = input.rtkEnvironment && await resolveCodexRtk(input.rtkEnvironment);
   await mkdir(input.codexHome, { recursive: true, mode: 0o700 });
   await chmod(input.codexHome, 0o700);
+  const rtkConfig = rtk ? codexRtkConfigToml(join(await realpath(input.codexHome), "config.toml"), rtk) : "";
   const temporaryConfig = join(input.codexHome, `.config-${randomUUID()}.tmp`);
   try {
     await writeFile(temporaryConfig, [
@@ -363,6 +375,8 @@ async function writeIsolatedCodexConfig(input: CodexAuthInput, providerConfig: s
       // snapshot would turn ephemeral credentials into durable session state.
       "[features]",
       "shell_snapshot = false",
+      "apps = false",
+      ...(rtk ? ["hooks = true", rtkConfig] : []),
       "",
     ].join("\n"), { mode: 0o600, flag: "wx" });
     await rename(temporaryConfig, configPath);
@@ -372,6 +386,7 @@ async function writeIsolatedCodexConfig(input: CodexAuthInput, providerConfig: s
 
 type CodexAuthInput = {
   codexHome: string;
+  rtkEnvironment?: NodeJS.ProcessEnv;
   sourceCodexHome?: string | null;
   apiKey?: string | null;
   observability?: import("./agent-observability.js").ProviderObservabilityLaunch;

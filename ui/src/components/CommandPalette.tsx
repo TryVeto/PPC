@@ -20,7 +20,7 @@ import {
   Inbox,
   Keyboard,
   KeyRound,
-  LayoutDashboard,
+  House,
   Library,
   Link2,
   ScrollText,
@@ -40,7 +40,7 @@ import {
   Shield,
   SlidersHorizontal,
   SquarePen,
-  Stamp,
+  ShieldCheck,
   Sun,
   Target,
   Timer,
@@ -654,16 +654,16 @@ export function CommandPalette() {
     }
 
     // Pages
+    page("dashboard", "Home", resolveNavShortcutPath("home"), House, { keywords: ["home", "dashboard", "new task", "prompt"], keys: navShortcutKeys("home") });
     if (responsibilitiesEnabled) {
-      page("dashboard", "Dashboard", "/responsibilities", Compass, { keywords: ["home", "responsibilities"], keys: navShortcutKeys("home") });
-    } else {
-      page("dashboard", "Dashboard", resolveNavShortcutPath("home"), LayoutDashboard, { keywords: ["home"], keys: navShortcutKeys("home") });
+      page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"] });
     }
     page("inbox", "Inbox", "/decisions", Inbox, {
       keywords: ["decisions", "approvals", "needs me", "attention", "notifications"],
       description: "What's waiting on you: decisions, approvals and questions from agents.",
       keys: navShortcutKeys("inbox"),
     });
+    page("approvals", "Approvals", resolveNavShortcutPath("approvals"), ShieldCheck, { keywords: ["pending", "review", "sign off"], keys: navShortcutKeys("approvals") });
     if (combinedInboxTasksEnabled) {
       page("my-work", "My work", "/issues?view=mine", Inbox, { keywords: ["assigned to me", "mine"] });
     }
@@ -679,7 +679,6 @@ export function CommandPalette() {
     page("artifacts", "Files", "/artifacts", Package, { keywords: ["artifacts", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
     page("skills", "Skills", "/skills", Library, { keywords: ["abilities", "playbooks"], searchOnly: true });
     page("plugins", "Plugins", "/apps", Puzzle, { keywords: ["apps", "integrations", "connections", "tools"], searchOnly: true });
-    page("approvals", "Approvals", "/approvals/pending", Stamp, { keywords: ["pending", "review", "sign off"], searchOnly: true });
     page("audit", "Audit", "/activity", History, { keywords: ["activity", "log", "history", "events"], searchOnly: true });
     page("runs", "Runs", "/activity/runs", Timer, { context: "Audit", keywords: ["executions", "heartbeats", "jobs"], searchOnly: true });
     page("costs", "Costs", "/activity/costs", DollarSign, { context: "Audit", keywords: ["spend", "money", "usage", "billing", "tokens"], searchOnly: true });
@@ -1094,7 +1093,7 @@ function PaletteRow({ row, selected, onSelect }: { row: RankedEntry; selected: b
         </span>
       ) : null}
       {entry.hint ? <span className="shrink-0 text-xs text-(--rf-ink-3)">{entry.hint}</span> : null}
-      {entry.keys && entry.keys.length > 0 ? <Kbd keys={entry.keys} className="ml-0" /> : null}
+      {entry.keys && entry.keys.length > 0 ? <Kbd reveal keys={entry.keys} className="ml-0" /> : null}
     </CommandItem>
   );
 }

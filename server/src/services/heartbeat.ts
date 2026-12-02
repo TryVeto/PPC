@@ -49,7 +49,8 @@ import { hasStoppedLocalProcessTree, legacyAdapterNeedsLocalProcessSettlement } 
 import { dotRunnerBroker } from "./dot-runner-broker.js";
 import { withRunExecutionTiming, measureRunPhase, measureWorkspaceSyncPhase, isWorkspaceSyncDetailPhase } from "./execution-preparation-timing.js";
 import { createHeartbeatPreparationTiming } from "./heartbeat/preparation-timing.js";
-import { beginRunStartupStages, endRunStartup, finishRunStartupStages } from "./run-startup-stage.js";
+import { beginRunStartupStages, endRunStartup, finishRunStartupStages, getActiveRunStartupStep, getRunStartupStage } from "./run-startup-stage.js";
+import { watchSlowAgentStart } from "../sentry.js";
 import { createHeartbeatInstructionCopyRelease, createHeartbeatInstructionWorkingCopy } from "./heartbeat/instruction-working-copy.js";
 import { AgentDirectoryPreparationDeferral, deferRunForBusyAgentDirectory, prepareWithAgentDirectoryDeferral, REATTACH_AGENT_DIRECTORY_WAIT_MS } from "./heartbeat/agent-directory-busy.js";
 import { preparePredecessorRetirementFallback } from "./heartbeat/predecessor-retirement-fallback.js";
@@ -388,6 +389,7 @@ import {
   agents,
   agentWakeupRequests,
   chatActions,
+  companies,
   heartbeatRuns,
   environmentLeases,
   issueComments,
@@ -397,6 +399,7 @@ import {
   projectWorkspaces,
 } from "@paperclipai/db";
 import { conflict, HttpError, notFound } from "../errors.js";
+import { withCompanyReasoningEffort } from "./heartbeat/company-reasoning-effort.js";
 
 import { logger } from "../middleware/logger.js";
 import { publishLiveEvent } from "./live-events.js";
@@ -2136,6 +2139,12 @@ export function heartbeatService(
       beginRunStartupStages({ id: run.id, companyId: run.companyId, agentId: run.agentId,
         issueId: run.issueId ?? (typeof run.contextSnapshot?.issueId === "string" ? run.contextSnapshot.issueId : null) });
     } catch (error) { logger.warn({ runId: run.id, error }, "Could not start run startup status"); }
+    const slowStartup = watchSlowAgentStart(
+      { runId: run.id, companyId: run.companyId, agentId: run.agentId, taskId: run.issueId ?? cleanupGateIssueId },
+      runOptions.nativeRestartRecovery ? attemptStartedAtMs : Math.min(run.startedAt?.getTime() ?? attemptStartedAtMs, attemptStartedAtMs),
+      () => getRunStartupStage(run.id)?.stage ?? "awaiting_agent_activity",
+      () => getActiveRunStartupStep(run.id),
+    );
     const timePreparation = createHeartbeatPreparationTiming(run.id);
     const executionControl = createAdapterExecutionControl();
     endStorageOutageWaitOn(executionControl.controller.signal);
@@ -2986,8 +2995,13 @@ export function heartbeatService(
         policy: { trustPreset, experimentalInstanceSettings, recovering: Boolean(runOptions.nativeRestartRecovery || runOptions.nativeLeaseOwner) },
         services: { issuesSvc, getPinnedSkillTestContext },
       }));
+      const companyEffort = routerHasPersistedInput ? undefined : await db
+        .select({ effort: companies.defaultReasoningEffort })
+        .from(companies)
+        .where(eq(companies.id, agent.companyId))
+        .then((rows) => rows[0]?.effort);
       const selectWorkspace = async () => {
-        const sourceWorkspaceConfig = buildExecutionWorkspaceAdapterConfig({
+        const workspaceConfig = buildExecutionWorkspaceAdapterConfig({
           agentConfig: config,
           projectPolicy: projectExecutionWorkspacePolicy,
           issueSettings: issueExecutionWorkspaceSettings,
@@ -2999,6 +3013,7 @@ export function heartbeatService(
             ...(requestedAiBinding?.mode === "router" ? parseObject(parseObject(context.aiRouterSelection).runtimeConfig) : {}),
           },
         });
+        const sourceWorkspaceConfig = withCompanyReasoningEffort(agent.adapterType, workspaceConfig, companyEffort);
         const selection = await timePreparation("environment_selection", () => selectHeartbeatEnvironment(db, {
           run, agent,
           task: { issueRef, issueContext, issueId, context, executionProjectId, workspaceProjectContext, boundSourceWorkspace,
@@ -3898,6 +3913,7 @@ export function heartbeatService(
             dispatchPendingNativeStatusWakeups,
           },
           effects: {
+            onAgentWorking: slowStartup?.agentWorking,
             onUsageCaptureReady: (value) => { persistUsageCaptureFailure = value; },
             onNativeDispatchStarted: () => { nativeDispatchStarted = true; },
             onLegacyAdapterEntered: () => {
@@ -3969,6 +3985,7 @@ export function heartbeatService(
           issueContext, onLog,
         }));
       } catch (err) {
+        slowStartup?.stop();
         await persistUsageCaptureFailure?.();
         const agentDirectoryDeferral = await deferRunForBusyAgentDirectory(db, {
           run, error: err, leaseOwner: runOptions.nativeLeaseOwner, restartRecovery: runOptions.nativeRestartRecovery,
@@ -4223,6 +4240,7 @@ export function heartbeatService(
             logger.warn({ err: error, runId: run.id }, "Failed native recovery preparation could not be settled"));
       }
     } finally {
+      slowStartup?.stop();
       let caseHandoffCleanupSettled = false;
       let failedProcessCancellationSeen = failedProcessRunCancellations.has(run.id);
       await instructionWorkingCopy?.nativeInstructionReservation?.release().catch(error => logger.warn({ runId: run.id, err: error }, "Managed warm session preparation cleanup failed"));

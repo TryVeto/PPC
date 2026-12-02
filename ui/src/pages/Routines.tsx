@@ -1,10 +1,11 @@
+import { TriggersPausedBanner } from "@/components/settings/TriggersPausedBanner";
 import { useRoutineListView } from "../hooks/useRoutineListView";
 import { routineFilterKeys } from "../lib/routine-list-view";
 import { buildRoutineFilterOptions, selectRoutineRows } from "../lib/routine-list-data";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate, useSearchParams } from "@/lib/router";
+import { Link, Navigate, useNavigate, useSearchParams } from "@/lib/router";
 import { Bot, Box, Folder, Plus, Repeat, Sparkles } from "lucide-react";
 import {
   LOOP_TRIGGER_ORDER,
@@ -32,6 +33,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useToastActions } from "../context/ToastContext";
 import { buildCompanyUserProfileMap } from "../lib/company-members";
 import { cn } from "../lib/utils";
+import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "@/lib/keyboardShortcuts";
 import { queryKeys } from "../lib/queryKeys";
 import { retryTransientOnly } from "../lib/query-client";
 import { groupBy } from "../lib/groupBy";
@@ -225,20 +227,6 @@ export function Routines() {
   useEffect(() => {
     setBreadcrumbs([{ label: "Loops" }]);
   }, [setBreadcrumbs]);
-
-  // "/" jumps to Find loops, as in the prototype. N (New loop) is bound app-wide elsewhere.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if (!searchRef.current) return;
-      event.preventDefault();
-      searchRef.current.focus();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const routinesQuery = useQuery({
     queryKey: queryKeys.routines.list(selectedCompanyId!),
@@ -555,10 +543,26 @@ export function Routines() {
     setFolderDialogOpen(true);
   }
 
-  function openCreateRoutine() {
+  const openCreateRoutine = useCallback(() => {
     setCreateFolderId(folderSelection === "all" || folderSelection === "unfiled" ? null : folderSelection);
     setComposerOpen(true);
-  }
+  }, [folderSelection]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (isKeyboardShortcutTextInputTarget(event.target) || hasBlockingShortcutDialog()) return;
+      if (event.key === "n" && selectedCompanyId) {
+        event.preventDefault();
+        openCreateRoutine();
+      } else if (event.key === "/" && searchRef.current) {
+        event.preventDefault();
+        searchRef.current.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [openCreateRoutine, selectedCompanyId]);
 
   function handleRunNow(routine: RoutineListItem) {
     setRunDialogRoutine(routine);
@@ -649,6 +653,10 @@ export function Routines() {
   const GroupIcon = GROUP_ICONS[effectiveGroupBy];
   return (
     <div className={cn("min-w-0 max-w-full space-y-4", emptyList && "empty-state-page")}>
+      <TriggersPausedBanner />
+      <Link className="inline-flex text-sm text-muted-foreground underline-offset-4 hover:underline" to="/company/settings/triggers">
+        View triggers
+      </Link>
       <LoopsHeader
         scope={scope}
         onScopeChange={setScope}

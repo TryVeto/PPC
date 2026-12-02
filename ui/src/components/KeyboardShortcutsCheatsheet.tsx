@@ -1,5 +1,5 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { NAV_SHORTCUTS, modKeyLabel } from "@/lib/nav-shortcuts";
+import { HISTORY_SHORTCUTS, NAV_SHORTCUTS, modKeyLabel, newSessionKeys } from "@/lib/nav-shortcuts";
 
 export interface ShortcutEntry {
   keys: string[];
@@ -21,6 +21,7 @@ export function buildSections(): ShortcutSection[] {
       shortcuts: [
         { keys: [modKeyLabel(), "K"], label: "Command menu", combo: true },
         { keys: ["/"], label: "Search current page or quick search" },
+        { keys: newSessionKeys(), label: "New session", combo: true },
         { keys: ["q"], label: "Quick add a task (n and c work too)" },
         { keys: ["⇧", "q"], label: "Ramble tasks out loud", combo: true },
         { keys: ["⌥", "Space"], label: "Quick add from anywhere, even mid-typing", combo: true },
@@ -28,6 +29,11 @@ export function buildSections(): ShortcutSection[] {
         { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
         { keys: ["["], label: "Collapse or expand sidebar" },
         { keys: ["]"], label: "Toggle panel" },
+        ...HISTORY_SHORTCUTS.map(({ key, label }) => ({
+          keys: [modKeyLabel(), key],
+          label,
+          combo: true,
+        })),
         { keys: ["?"], label: "Show keyboard shortcuts" },
         { keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true },
       ],

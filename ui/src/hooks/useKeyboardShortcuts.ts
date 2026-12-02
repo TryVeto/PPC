@@ -5,7 +5,7 @@ import {
   isKeyboardShortcutTextInputTarget,
   isModifierOnlyKey,
 } from "../lib/keyboardShortcuts";
-import { findNavShortcutByKey, type NavShortcutId } from "../lib/nav-shortcuts";
+import { findNavShortcutByKey, HISTORY_SHORTCUTS, NEW_SESSION_KEY, type NavShortcutId } from "../lib/nav-shortcuts";
 
 export interface QuickAddShortcut {
   mode: "type" | "ramble";
@@ -15,12 +15,14 @@ export interface QuickAddShortcut {
 
 interface ShortcutHandlers {
   onNewIssue?: () => void;
+  onNewSession?: () => void;
   /** Q, ⇧Q, ⌥Space and ⌥⇧R. N and C go to onNewIssue. */
   onQuickAdd?: (shortcut: QuickAddShortcut) => void;
   onSearch?: () => void;
   onToggleSidebar?: () => void;
   onTogglePanel?: () => void;
   onShowShortcuts?: () => void;
+  onNavigateHistory?: (delta: -1 | 1) => void;
   onGoToInbox?: () => void;
   /**
    * G then a letter from NAV_SHORTCUTS (g h, g b, g l...). G I goes to
@@ -44,11 +46,13 @@ function hasBlockingDialogOtherThanQuickAdd(): boolean {
 
 export function useKeyboardShortcuts({
   onNewIssue,
+  onNewSession,
   onQuickAdd,
   onSearch,
   onToggleSidebar,
   onTogglePanel,
   onShowShortcuts,
+  onNavigateHistory,
   onGoToInbox,
   onGoTo,
 }: ShortcutHandlers) {
@@ -141,6 +145,17 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      if (
+        onNewSession && e.key.toLowerCase() === NEW_SESSION_KEY &&
+        e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing &&
+        !hasBlockingShortcutDialog()
+      ) {
+        e.preventDefault();
+        disarmGoChord();
+        if (!e.repeat) onNewSession();
+        return;
+      }
+
       // Don't fire shortcuts when typing in inputs
       if (isKeyboardShortcutTextInputTarget(e.target)) {
         return;
@@ -150,6 +165,16 @@ export function useKeyboardShortcuts({
       // keyboard until it closes (Escape or its own controls).
       if (hasBlockingShortcutDialog()) {
         return;
+      }
+
+      if (onNavigateHistory && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey) {
+        const shortcut = HISTORY_SHORTCUTS.find(({ key }) => key === e.key);
+        if (shortcut) {
+          e.preventDefault();
+          disarmGoChord();
+          onNavigateHistory(shortcut.delta);
+          return;
+        }
       }
 
       const bare = !e.metaKey && !e.ctrlKey && !e.altKey;
@@ -212,5 +237,5 @@ export function useKeyboardShortcuts({
       document.removeEventListener("focusin", handleFocusIn, true);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onNewIssue, onQuickAdd, onSearch, onToggleSidebar, onTogglePanel, onShowShortcuts, onGoToInbox, onGoTo]);
+  }, [onNewIssue, onNewSession, onQuickAdd, onSearch, onToggleSidebar, onTogglePanel, onShowShortcuts, onNavigateHistory, onGoToInbox, onGoTo]);
 }

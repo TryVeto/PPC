@@ -308,6 +308,13 @@ export const INSTANCE_FEATURE_CATALOG: Record<InstanceFeatureKey, FeatureCatalog
     cloudDefault: false,
     selfHostedDefault: false,
   },
+  enableSliteInstructionSync: {
+    title: "Slite → Paperclip instruction sync",
+    description: "Lets agents run the job that copies agent instructions from Slite into Paperclip. Slite calls work either way.",
+    tier: "preference",
+    cloudDefault: false,
+    selfHostedDefault: false,
+  },
   enableBetaSkills: {
     title: "Beta skills",
     description: "Allow agents to pin beta releases of the Paperclip core skill.",

@@ -1,3 +1,5 @@
+import { useWorkStatus } from "@/context/WorkStatusContext";
+import { WorkStatusIndicator } from "./WorkStatusIndicator";
 import {
   MessagesSquare,
   ChartNoAxesColumn,
@@ -5,6 +7,7 @@ import {
   Compass,
   FolderOpen,
   Inbox,
+  ShieldCheck,
   House,
   MessageCircle,
   Package,
@@ -17,7 +20,6 @@ import {
 import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabled";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
-import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
 import {
   sidebarToggleKeys,
@@ -26,11 +28,12 @@ import {
 } from "@/lib/nav-shortcuts";
 import { useCompany } from "../context/CompanyContext";
 import { useSidebar } from "../context/SidebarContext";
+import { useApprovalQueue } from "../hooks/useApprovalQueue";
 import { useInboxBadge } from "../hooks/useInboxBadge";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { cn } from "../lib/utils";
 import { HotkeyTooltip } from "./HotkeyTooltip";
-import { NewTaskPlusButton } from "./NewTaskPlusButton";
+import { NewSessionPlusButton } from "./NewTaskPlusButton";
 import { NotificationsBell } from "./NotificationsBell";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu";
 import { SidebarNavItem } from "./SidebarNavItem";
@@ -78,11 +81,11 @@ export function SidebarRail() {
   const { selectedCompanyId } = useCompany();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const { enabled: agentChatEnabled } = useAgentChatEnabled();
-  const chatNavigation = useAgentChatNavigation();
-  const unreadChatCount = chatNavigation.chats.data?.filter((chat) => chat.isUnreadForMe).length ?? 0;
+  const { agentTotal, sessionTotal } = useWorkStatus();
   const { enabled: combinedInboxTasks } = useCombinedInboxTasksEnabled();
-  const { enabled: responsibilitiesHome } = useResponsibilitiesEnabled();
+  const { enabled: showResponsibilities } = useResponsibilitiesEnabled();
   const inboxBadge = useInboxBadge(selectedCompanyId);
+  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
   const inboxTone = inboxBadge.failedRuns > 0 ? "danger" : "default";
 
   return (
@@ -102,7 +105,7 @@ export function SidebarRail() {
         aria-label="Sections"
         className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto scrollbar-auto-hide pb-2"
       >
-        <NewTaskPlusButton variant="disc" side="right" className="size-10" />
+        <NewSessionPlusButton />
         <HotkeyTooltip label="Search" keys={commandMenuKeys()}>
           <button type="button" aria-label="Search" onClick={openCommandMenu} className={railButtonClass}>
             <Search className="size-4" />
@@ -113,9 +116,9 @@ export function SidebarRail() {
 
         <SidebarNavItem
           compact
-          to={responsibilitiesHome ? "/responsibilities" : "/home"}
-          label={responsibilitiesHome ? "Dashboard" : "Home"}
-          icon={responsibilitiesHome ? Compass : House}
+          to="/home"
+          label="Home"
+          icon={House}
           shortcut={navShortcutKeys("home")}
         />
         {combinedInboxTasks ? null : (
@@ -131,6 +134,7 @@ export function SidebarRail() {
             shortcut={navShortcutKeys("inbox")}
           />
         )}
+        <SidebarNavItem compact to="/approvals" label="Approvals" icon={ShieldCheck} badge={pendingApprovals} badgeLabel="pending approvals" shortcut={navShortcutKeys("approvals")} />
         <SidebarNavItem
           compact
           to="/issues"
@@ -148,15 +152,23 @@ export function SidebarRail() {
             to="/chats"
             label="Agents"
             icon={MessageCircle}
-            badge={unreadChatCount}
-            badgeLabel="unread chats"
+            statusIndicator={<WorkStatusIndicator status={agentTotal} dot />}
             shortcut={navShortcutKeys("chats")}
           />
         ) : null}
-        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />
+        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} statusIndicator={<WorkStatusIndicator status={sessionTotal} dot />} shortcut={navShortcutKeys("sessions")} />
+
+        <span className="my-1.5 h-px w-6 shrink-0 bg-border" aria-hidden="true" />
+
+        {showResponsibilities ? (
+          <SidebarNavItem compact to="/responsibilities" label="Responsibilities" icon={Compass} />
+        ) : null}
+        <SidebarNavItem compact to="/overview" label="Overview" icon={ChartNoAxesColumn} shortcut={navShortcutKeys("overview")} />
+
+        <span className="my-1.5 h-px w-6 shrink-0 bg-border" aria-hidden="true" />
+
         <SidebarNavItem compact to="/projects" label="Projects" icon={FolderOpen} shortcut={navShortcutKeys("projects")} />
         <SidebarNavItem compact to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
-        <SidebarNavItem compact to="/overview" label="Overview" icon={ChartNoAxesColumn} shortcut={navShortcutKeys("overview")} />
         <SidebarNavItem compact to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
         <SidebarNavItem compact to="/agents" label="All agents" icon={Users} shortcut={navShortcutKeys("agents")} />
       </nav>

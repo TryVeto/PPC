@@ -8,6 +8,7 @@ import { Navigate, Outlet, Route, Routes, useActiveCompanyPrefix, useLocation, u
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n";
 import { Layout } from "./components/Layout";
+import { CompanyChatRailLayout } from "./components/chat-rail/CompanyChatRail";
 import { ConferenceRoomChatGate } from "./components/ConferenceRoomChatGate";
 import { ResponsibilitiesGate } from "./components/ResponsibilitiesGate";
 import { CompanyHomeRedirect } from "./components/CompanyHomeRedirect";
@@ -97,6 +98,8 @@ const RoutineDetail = lazy(() => import("./pages/RoutineDetail").then((module) =
 const UserProfile = lazy(() => import("./pages/UserProfile").then((module) => ({ default: module.UserProfile })));
 const ExecutionWorkspaceDetail = lazy(() => import("./pages/ExecutionWorkspaceDetail").then((module) => ({ default: module.ExecutionWorkspaceDetail })));
 const Ideas = lazy(() => import("./pages/Ideas").then((module) => ({ default: module.Ideas })));
+const Wiki = lazy(() => import("./pages/Wiki").then((module) => ({ default: module.Wiki })));
+const Retros = lazy(() => import("./pages/Retros").then((module) => ({ default: module.Retros })));
 const Goals = lazy(() => import("./pages/Goals").then((module) => ({ default: module.Goals })));
 const Artifacts = lazy(() => import("./pages/Artifacts").then((module) => ({ default: module.Artifacts })));
 const GoalDetail = lazy(() => import("./pages/GoalDetail").then((module) => ({ default: module.GoalDetail })));
@@ -111,6 +114,7 @@ const BoardChat = lazy(() => import("./pages/BoardChat").then((module) => ({ def
 const Standup = lazy(() => import("./pages/Standup").then((module) => ({ default: module.Standup })));
 const AgentRooms = lazy(() => import("./pages/AgentRooms").then((module) => ({ default: module.AgentRooms })));
 const Channels = lazy(() => import("./pages/Channels").then((module) => ({ default: module.Channels })));
+const CompanyTriggers = lazy(() => import("./pages/CompanyTriggers").then((module) => ({ default: module.CompanyTriggers })));
 const CompanySettings = lazy(() => import("./pages/CompanySettings").then((module) => ({ default: module.CompanySettings })));
 const AiAccountsSettings = lazy(() => import("./pages/AiAccountsSettings").then((module) => ({ default: module.AiAccountsSettings })));
 const GuardrailsSettings = lazy(() => import("./pages/GuardrailsSettings").then((module) => ({ default: module.GuardrailsSettings })));
@@ -192,6 +196,7 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="onboarding" element={<OnboardingRoutePage />} />
       <Route path="companies" element={<Companies />} />
       <Route path="company/settings" element={<CompanySettings />} />
+      <Route path="company/settings/triggers" element={<CompanyTriggers />} />
       <Route path="company/settings/ai-accounts" element={<AiAccountsSettings />} />
       <Route path="company/settings/guardrails" element={<GuardrailsSettings />} />
       <Route path="company/settings/agent-defaults" element={<AgentDefaultsSettings />} />
@@ -416,9 +421,11 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       </Route>
       <Route path="ideas" element={<Ideas />} />
       <Route path="goals" element={<Goals />} />
+      <Route path="wiki/:page?" element={<Wiki />} />
+      <Route path="retros" element={<Retros />} />
       <Route path="goals/:goalId" element={<GoalDetail />} />
       <Route path="artifacts" element={<Artifacts />} />
-      <Route path="approvals" element={<Navigate to="/approvals/pending" replace />} />
+      <Route path="approvals" element={<Approvals />} />
       <Route path="approvals/pending" element={<Approvals />} />
       <Route path="approvals/all" element={<Approvals />} />
       <Route path="approvals/:approvalId" element={<ApprovalDetail />} />
@@ -930,7 +937,9 @@ export function App() {
           <Route path="execution-workspaces/:workspaceId/issues" element={<UnprefixedExecutionWorkspaceRedirect />} />
           <Route path="execution-workspaces/:workspaceId/routines" element={<UnprefixedExecutionWorkspaceRedirect />} />
           <Route path="company/settings/finance" element={<UnprefixedBoardRedirect />} />
-          <Route path=":companyPrefix" element={streamlinedUiEnabled ? <Layout /> : <ProductionLayout />}>
+          <Route path=":companyPrefix" element={<CompanyChatRailLayout>
+            {streamlinedUiEnabled ? <Layout /> : <ProductionLayout />}
+          </CompanyChatRailLayout>}>
             {boardRoutes(streamlinedUiEnabled, combinedInboxTasksEnabled)}
           </Route>
           <Route path="*" element={<NotFoundPage scope="global" />} />

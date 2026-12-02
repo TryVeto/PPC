@@ -133,6 +133,7 @@ import { toIssueWorkProduct } from "./work-products.js";
 import { projectService } from "./projects.js";
 import { normalizePortablePath } from "./portable-path.js";
 import { folderService } from "./folders.js";
+import { isSliteInstructionSyncSkill, readSliteInstructionSyncEnabled } from "./slite-integration.js";
 import {
   copyCatalogSkillFile,
   getCatalogPackageMetadata,
@@ -413,6 +414,7 @@ type RuntimeSkillEntryOptions = {
   versionSelections?: Map<string, string | null>;
   selectionConfig?: Record<string, unknown>;
   includeLegacy?: boolean;
+  adapterType?: string;
   onlyKeys?: Set<string>;
   snapshotLatest?: boolean;
   /**
@@ -6221,7 +6223,7 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     const references = !options.onlyKeys && options.selectionConfig ? await listReferenceTargets(companyId) : [];
     const selectedKeys = options.onlyKeys ?? (options.selectionConfig ? new Set(
       (options.includeLegacy ? resolveLegacyPaperclipDesiredSkillNames : resolvePaperclipDesiredSkillNames)(
-        options.selectionConfig, references.map(skill => ({ key: skill.key, runtimeName: buildSkillRuntimeName(skill.key, skill.slug) }))),
+        options.selectionConfig, references.map(skill => ({ key: skill.key, runtimeName: buildSkillRuntimeName(skill.key, skill.slug) })), options.adapterType),
     ) : undefined);
     let skills = await measureRunPhase("skills.rows", () => readFullSkillRows(companyId, selectedKeys, unrestrictedOnly));
     for (const [key, versionId] of options.versionSelections ?? []) {
@@ -6242,9 +6244,14 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
       return id ? [id] : [];
     }));
 
+    // The Slite → Paperclip instruction sync is paused unless its switch in
+    // Settings → Feature flags → Custom is on; only then do agents get the skill.
+    const sliteSyncPaused = skills.some(skill => isSliteInstructionSyncSkill(skill.slug))
+      && !(await readSliteInstructionSyncEnabled(db));
     const selected: Array<{ skill: CompanySkill; selection: RuntimeSkillVersionSelection; installedResolution: RuntimeSkillSourceResolution | null }> = [];
     for (let skill of skills) {
       if (selectedKeys && !selectedKeys.has(skill.key)) continue;
+      if (sliteSyncPaused && isSliteInstructionSyncSkill(skill.slug)) continue;
       let installedResolution: RuntimeSkillSourceResolution | null = null;
       const unpinned = !options.versionSelections?.get(skill.key);
       const installedDirectory = options.snapshotLatest && unpinned && skill.sourceType === "local_path"
