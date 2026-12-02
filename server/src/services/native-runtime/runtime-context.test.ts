@@ -15,8 +15,13 @@ const serviceMocks = vi.hoisted(() => ({
   getEffectiveToolAssignmentsForAgent: vi.fn(),
   githubBotConnectionIdsForRun: vi.fn(),
   spekoToolsForSession: vi.fn(),
+  decide: vi.fn(),
 }));
 
+vi.mock("../decision-models.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../decision-models.js")>(),
+  decisionModelService: () => ({ decide: serviceMocks.decide }),
+}));
 vi.mock("../voice/speko-agent-tools.js", () => ({ spekoToolsForSession: serviceMocks.spekoToolsForSession }));
 vi.mock("../chat-github-tools.js", () => ({
   githubBotConnectionIdsForRun: serviceMocks.githubBotConnectionIdsForRun,
@@ -106,6 +111,49 @@ afterEach(async () => {
 });
 
 describe("buildNativeRuntimeContext", () => {
+  it("prepares only selected deferred sources and keeps their digest on a compatible continuation", async () => {
+    const skillSource = await mkdtemp(path.join(tmpdir(), "paperclip-selected-skill-"));
+    temporaryRoots.push(skillSource);
+    await writeFile(path.join(skillSource, "SKILL.md"), "# Assigned skill");
+    serviceMocks.exportFiles.mockResolvedValue({ entryFile: "AGENTS.md", files: { "AGENTS.md": "Instructions" } });
+    const entries = Array.from({ length: 21 }, (_, index) => ({
+      key: `company/skill-${index}`, runtimeName: `skill-${index}`, versionId: `version-${index}`,
+      source: "/unprepared", sourceDeferred: true,
+    }));
+    serviceMocks.decide.mockImplementation(async (_context, request) => ({
+      status: "succeeded",
+      answers: Object.fromEntries(request.state.skills.map(({ id, key }: { id: string; key: string }) => [
+        id, { type: "boolean", probability: Number(key.split("-").at(-1)) / 21 },
+      ])),
+    }));
+    const prepareDeferredSkillSources = vi.fn(async (versions: Map<string, string | null>) =>
+      entries.filter(entry => versions.has(entry.key)).map(entry => ({ ...entry, source: skillSource, sourceDeferred: false })));
+    const onEvent = vi.fn(async () => {});
+    const input = {
+      db: {} as Db,
+      agent: { id: "agent-1", companyId: "company-1", name: "Agent", adapterType: "paperclip_runner", adapterConfig: {} },
+      runId: "run-1",
+      runtimeConfig: { paperclipSkillSync: { desiredSkills: entries.map(entry => entry.key) } },
+      runtimeSkillEntries: entries,
+      prepareDeferredSkillSources,
+      skillSelection: { issueId: "issue-1", title: "Task", description: null, wakeText: "Pick skills", onEvent },
+    };
+    const initial = await buildNativeRuntimeContext(input);
+    expect(initial.skills).toHaveLength(20);
+    expect(initial.skills.map(skill => skill.key)).not.toContain("company/skill-0");
+    expect(prepareDeferredSkillSources).toHaveBeenCalledExactlyOnceWith(new Map(entries.slice(1).map(entry => [entry.key, entry.versionId])));
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({
+      eventType: "runtime_context.skill_selection", payload: expect.objectContaining({ assignedCount: 21, selectedCount: 20 }),
+    }));
+    serviceMocks.decide.mockClear();
+    const resumed = await buildNativeRuntimeContext({
+      ...input, runId: "run-2", skillSelection: { ...input.skillSelection, wakeText: "A different follow-up",
+        sessionKeys: new Set(initial.skills.map(skill => skill.key)) },
+    });
+    expect(resumed.aggregateDigest).toBe(initial.aggregateDigest);
+    expect(serviceMocks.decide).not.toHaveBeenCalled();
+  });
+
   it("uses committed instructions when the disk projection is stale", async () => {
     serviceMocks.exportFiles.mockResolvedValue({
       entryFile: "AGENTS.md",
