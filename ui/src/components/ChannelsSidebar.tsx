@@ -7,6 +7,7 @@ import type { Agent, AgentRoom, Channel, ChannelThreadsInboxCursor } from "@pape
 import { ChannelLoadError, ChannelSkeleton } from "./channel-workspace/ChannelStates";
 import { Kbd } from "@/components/Kbd";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentFolderList } from "@/components/agents/AgentFolderList";
 import { Button } from "@/components/ui/button";
 import { Link, useNavigate } from "@/lib/router";
 import { channelsApi } from "../api/channels";
@@ -250,10 +251,10 @@ export function ChannelsSidebar({
               <UsersRound className="size-4 shrink-0" /><span className="truncate">{room.name}</span>
             </Link>)}
           </> : null}
-          {agents.length > 0 && (
+          {(channelsFirst || agents.length > 0) && (
             <>
               <h2 className="mt-4 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Agents</h2>
-              {agents.map(agent => {
+              <AgentFolderList key={companyId} companyId={companyId} agents={agents} renderRow={agent => {
                 const reason = agentChatUnavailableReason(agent);
                 return (
                   <Link key={agent.id} to={`/chats/${agentRouteRef(agent)}`} onClick={onNavigate} className={cn(rowButton, "shrink-0")}
@@ -268,7 +269,7 @@ export function ChannelsSidebar({
                     />}
                   </Link>
                 );
-              })}
+              }} />
             </>
           )}
         </div>

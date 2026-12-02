@@ -74,6 +74,11 @@ unread message counts. The open chat names the agent and links to its current
 task when available. On desktop, opening Agents folds the workspace nav into
 its icon rail. Leaving Agents restores the prior nav preference.
 
+Board users can create named folders in the Agents chat list and move agents
+between folders or back to Unfiled. Folders are shared within the organization.
+They organize the list without changing access, reporting lines, or pinned chat
+shortcuts. Deleting a folder moves its agents back to Unfiled.
+
 ### Agent Execution
 
 Agents have an **Advanced** tab for editing their settings across all configuration tabs

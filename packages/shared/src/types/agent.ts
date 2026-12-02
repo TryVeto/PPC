@@ -109,6 +109,7 @@ export interface Agent {
   lifecycleVersion?: number;
   lifecycleError?: string | null;
   reportsTo: string | null;
+  folderId?: string | null;
   capabilities: string | null;
   adapterType: AgentAdapterType;
   adapterConfig: Record<string, unknown>;

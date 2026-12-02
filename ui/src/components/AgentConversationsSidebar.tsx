@@ -80,6 +80,7 @@ export function AgentConversationsSidebar({ compact = false, mobileSwitcher = fa
   return <AgentConversationSidebar key={`${companyId}:${userId}`} agents={orderedAgents} availableAgents={roster}
     compact={compact}
     mobileSwitcher={mobileSwitcher}
+    folderCompanyId={companyId ?? undefined}
     existingChatAgentIds={existingChatAgentIds}
     activeId={active?.id}
     activeAgent={active}

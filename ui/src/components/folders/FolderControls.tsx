@@ -638,7 +638,11 @@ export function FolderFormDialog({
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit folder" : "Create folder"}</DialogTitle>
           <DialogDescription>
-            {kind === "routine" ? "Organize loops in this organization." : "Organize installed organization skills."}
+            {{
+              routine: "Organize loops in this organization.",
+              skill: "Organize installed organization skills.",
+              agent: "Group agents in this organization.",
+            }[kind]}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -647,10 +651,11 @@ export function FolderFormDialog({
             <Input
               id="folder-name"
               value={name}
+              maxLength={120}
               onChange={(event) => setName(event.target.value)}
               autoFocus
               onKeyDown={(event) => {
-                if (event.key === "Enter" && name.trim()) onSubmit({ name: name.trim(), color });
+                if (event.key === "Enter" && name.trim() && !pending) onSubmit({ name: name.trim(), color });
               }}
             />
           </div>

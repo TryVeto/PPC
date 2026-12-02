@@ -7,6 +7,7 @@ import { Badge } from "./ui/badge";
 import type { Agent } from "@paperclipai/shared";
 import { AgentChatPicker } from "@/components/AgentChatPicker";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentFolderList } from "@/components/agents/AgentFolderList";
 import { AgentChatStatusDot } from "@/components/chat/AgentChatStatusDot";
 import { StandupNavRow } from "@/components/StandupNavRow";
 import { Button } from "@/components/ui/button";
@@ -42,13 +43,14 @@ export interface AgentConversationSidebarProps {
   renderAgentAction?: (agent: Agent) => ReactNode;
   pinnedAgentIds?: readonly string[];
   onReorderPins?: (ids: string[]) => void;
+  folderCompanyId?: string;
 }
 
 const NO_PINNED_AGENTS: readonly string[] = [];
 const contactRowClassName = "agent-pin-row agent-contact-pin-row group/agent-pin relative rounded-md";
 
 /** Searchable navigation for one conversation per agent. */
-export function AgentConversationSidebar({ agents, compact = false, mobileSwitcher = false, existingChatAgentIds, availableAgents = agents, activeId, activeAgent: providedActiveAgent, workingAgentIds, unreadAgentIds = [], unreadMessageCounts, workStatus, loading = false, error, onRetry, initialSearch = "", onSelect, onBrowse, onAddChat, historyLoading, historyError, onRetryHistory, onCreateAgent, renderAgentAction, pinnedAgentIds = NO_PINNED_AGENTS, onReorderPins }: AgentConversationSidebarProps) {
+export function AgentConversationSidebar({ agents, compact = false, mobileSwitcher = false, existingChatAgentIds, availableAgents = agents, activeId, activeAgent: providedActiveAgent, workingAgentIds, unreadAgentIds = [], unreadMessageCounts, workStatus, loading = false, error, onRetry, initialSearch = "", onSelect, onBrowse, onAddChat, historyLoading, historyError, onRetryHistory, onCreateAgent, renderAgentAction, pinnedAgentIds = NO_PINNED_AGENTS, onReorderPins, folderCompanyId }: AgentConversationSidebarProps) {
   const navigate = useNavigate();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState(initialSearch);
@@ -147,6 +149,37 @@ export function AgentConversationSidebar({ agents, compact = false, mobileSwitch
     setSearch("");
     searchRef.current?.focus();
   }
+  function renderContact(agent: Agent, shortcut: boolean) {
+    const unreadCount = unreadMessageCounts?.get(agent.id) ?? 0;
+    const hasUnread = unreadCount > 0 || unreadIds.has(agent.id);
+    const status = workStatus?.(agent);
+    const unreadAttention = unreadCount || Number(hasUnread);
+    const otherAttention = Math.max(0, (status?.needsAttention ?? 0) - unreadAttention);
+    const canReorder = shortcut && !!onReorderPins;
+    const content = <><Link to={`/chats/${encodeURIComponent(agent.status === "terminated" ? agent.id : agentRouteRef(agent))}`}
+      aria-current={activeId === agent.id ? "page" : undefined}
+      title={`${agent.name}${agent.title ? ` · ${agent.title}` : ""}`}
+      onClick={event => { if (onSelect) { event.preventDefault(); onSelect(agent); } }}
+      className={cn("agent-contact-row flex min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", renderAgentAction && "group-hover/agent-pin:pr-10 group-focus-within/agent-pin:pr-10 pointer-coarse:pr-10", canReorder && "group-hover/agent-pin:pr-16 group-focus-within/agent-pin:pr-16 pointer-coarse:pr-16", activeId === agent.id ? "bg-accent text-accent-foreground" : "group-hover/agent-pin:bg-accent/60 group-focus-within/agent-pin:bg-accent/60")}>
+      <AgentAvatar agent={agent} size={20} />
+      <span className="agent-pin-text flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="truncate text-sm">{agent.name}</span>
+        {agent.status === "terminated" ? <span className="shrink-0 text-xs text-muted-foreground">Terminated</span> : null}
+      </span>
+      <AgentChatStatusDot status={agent.status} working={workingAgentIds?.has(agent.id) ?? status?.working ?? false} />
+      {unreadCount > 0 ? <Badge variant="ghost" aria-label={`${unreadCount} unread ${unreadCount === 1 ? "message" : "messages"} from ${agent.name}`} className="shrink-0 bg-primary font-mono tabular-nums text-primary-foreground">{unreadCount}</Badge>
+        : unreadIds.has(agent.id) && <span role="img" aria-label={`Unread messages from ${agent.name}`} className="size-2 shrink-0 rounded-full bg-primary" />}
+      {otherAttention > 0 && <WorkStatusIndicator status={{ needsAttention: otherAttention, working: false }} />}
+    </Link>{renderAgentAction?.(agent)}</>;
+    const rowProps = {
+      className: contactRowClassName,
+      "data-selected": activeId === agent.id || undefined,
+      "data-has-unread": hasUnread || undefined,
+    };
+    return canReorder ? <SortablePinnedRow key={agent.id} id={agent.id} label={agent.name} {...rowProps}
+      handleClassName="agent-chat-pin right-1.5 size-6 focus-visible:outline-none group-hover/agent-pin:opacity-100 group-focus-within/agent-pin:opacity-100" handleIconClassName="size-4">{content}</SortablePinnedRow>
+      : <div key={agent.id} {...rowProps}>{content}</div>;
+  }
   return <aside aria-labelledby={headingId} className="flex h-full min-h-0 flex-col border-r border-border bg-background">
     <h2 id={headingId} className="sr-only">Chat contacts</h2>
     <div className="flex shrink-0 items-center gap-2 px-3 pb-3 pt-5">
@@ -171,36 +204,15 @@ export function AgentConversationSidebar({ agents, compact = false, mobileSwitch
           <div className="size-5 shrink-0 rounded-full bg-muted" />
           <div className="h-3 w-2/3 rounded-sm bg-muted" />
         </div>)}
-      </div> : visible.length ? <nav aria-label="Agent conversations" className="flex flex-col gap-px">
+      </div> : visible.length || (folderCompanyId && !query) ? <nav aria-label="Agent conversations" className="flex flex-col gap-px">
         <SortablePinnedList keys={visiblePinnedIds} onReorder={onReorderPins}>
-        {visible.map(agent => {
-          const unreadCount = unreadMessageCounts?.get(agent.id) ?? 0;
-          const hasUnread = unreadCount > 0 || unreadIds.has(agent.id);
-          const status = workStatus?.(agent);
-          const unreadAttention = unreadCount || Number(hasUnread);
-          const otherAttention = Math.max(0, (status?.needsAttention ?? 0) - unreadAttention);
-          const canReorder = pinnedIds.has(agent.id) && !!onReorderPins;
-          const content = <><Link to={`/chats/${encodeURIComponent(agent.status === "terminated" ? agent.id : agentRouteRef(agent))}`}
-          aria-current={activeId === agent.id ? "page" : undefined}
-          title={`${agent.name}${agent.title ? ` · ${agent.title}` : ""}`}
-          onClick={event => { if (onSelect) { event.preventDefault(); onSelect(agent); } }}
-          className={cn("agent-contact-row flex min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", renderAgentAction && "group-hover/agent-pin:pr-10 group-focus-within/agent-pin:pr-10 pointer-coarse:pr-10", canReorder && "group-hover/agent-pin:pr-16 group-focus-within/agent-pin:pr-16 pointer-coarse:pr-16", activeId === agent.id ? "bg-accent text-accent-foreground" : "group-hover/agent-pin:bg-accent/60 group-focus-within/agent-pin:bg-accent/60")}>
-          <AgentAvatar agent={agent} size={20} />
-          <span className="agent-pin-text flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="truncate text-sm">{agent.name}</span>
-            {agent.status === "terminated" ? <span className="shrink-0 text-xs text-muted-foreground">Terminated</span> : null}
-          </span>
-          <AgentChatStatusDot status={agent.status} working={workingAgentIds?.has(agent.id) ?? status?.working ?? false} />
-          {unreadCount > 0 ? <Badge variant="ghost" aria-label={`${unreadCount} unread ${unreadCount === 1 ? "message" : "messages"} from ${agent.name}`} className="shrink-0 bg-primary font-mono tabular-nums text-primary-foreground">{unreadCount}</Badge>
-            : unreadIds.has(agent.id) && <span role="img" aria-label={`Unread messages from ${agent.name}`} className="size-2 shrink-0 rounded-full bg-primary" />}
-          {otherAttention > 0 && <WorkStatusIndicator status={{ needsAttention: otherAttention, working: false }} />}
-        </Link>{renderAgentAction?.(agent)}</>;
-          return <SortablePinnedRow key={agent.id} id={agent.id} label={agent.name} disabled={!canReorder} className={contactRowClassName}
-            data-selected={activeId === agent.id || undefined} data-has-unread={hasUnread || undefined}
-            handleClassName="agent-chat-pin right-1.5 size-6 focus-visible:outline-none group-hover/agent-pin:opacity-100 group-focus-within/agent-pin:opacity-100" handleIconClassName="size-4">{content}</SortablePinnedRow>;
-        })}
+          {folderCompanyId ? (
+            <AgentFolderList companyId={folderCompanyId} agents={matching} shortcuts={pins} filtering={!!query}
+              renderRow={(agent, shortcut) => renderContact(agent, !!shortcut)} />
+          ) : visible.map(agent => renderContact(agent, pinnedIds.has(agent.id)))}
         </SortablePinnedList>
-      </nav> : !agents.length && (historyLoading || historyError) ? null : <div className="flex flex-col items-start gap-2 px-2 py-6">
+      </nav> : null}
+      {!error && !loading && visible.length === 0 && (agents.length > 0 || (!historyLoading && !historyError)) && <div className="flex flex-col items-start gap-2 px-2 py-6">
         <p className="text-sm font-medium">{agents.length ? "No agents found" : "No chats yet"}</p>
         <p className="text-xs leading-relaxed text-muted-foreground">{agents.length ? "Try another name or role." : "Choose an agent to start a conversation."}</p>
         {!agents.length && <Button variant="outline" size="sm" onClick={() => setPickerOpen(true)}>Choose an agent</Button>}

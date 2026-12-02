@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Request } from "express";
 import type { Db } from "@paperclipai/db";
 import {
   createFolderSchema,
@@ -11,7 +12,7 @@ import {
 import { validate } from "../middleware/validate.js";
 import { badRequest, forbidden } from "../errors.js";
 import { folderService, logActivity } from "../services/index.js";
-import { assertCompanyAccess, getActorInfo } from "./authz.js";
+import { assertBoard, assertCompanyAccess, getActorInfo } from "./authz.js";
 
 export function folderRoutes(db: Db) {
   const router = Router();
@@ -23,15 +24,25 @@ export function folderRoutes(db: Db) {
     return result.data;
   }
 
+  async function assertFolderAccess(req: Request, companyId: string, folderId: string) {
+    assertCompanyAccess(req, companyId);
+    if (req.actor.type !== "board" && (await svc.getFolder(companyId, folderId))?.kind === "agent") {
+      assertBoard(req, ["Agents", "/agents/all"]);
+    }
+  }
+
   router.get("/companies/:companyId/folders", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
-    res.json(await svc.list(companyId, parseKind(req.query.kind)));
+    const kind = parseKind(req.query.kind);
+    if (kind === "agent") assertBoard(req, ["Agents", "/agents/all"]);
+    res.json(await svc.list(companyId, kind));
   });
 
   router.post("/companies/:companyId/folders", validate(createFolderSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (req.body.kind === "agent") assertBoard(req, ["Agents", "/agents/all"]);
     const created = await svc.create(companyId, req.body);
     const actor = getActorInfo(req);
     await logActivity(db, {
@@ -79,7 +90,7 @@ export function folderRoutes(db: Db) {
   router.patch("/companies/:companyId/folders/:folderId", validate(updateFolderSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     const folderId = req.params.folderId as string;
-    assertCompanyAccess(req, companyId);
+    await assertFolderAccess(req, companyId, folderId);
     const updated = await svc.update(companyId, folderId, req.body);
     if (!updated) {
       res.status(404).json({ error: "Folder not found" });
@@ -104,6 +115,7 @@ export function folderRoutes(db: Db) {
   router.post("/companies/:companyId/folders/items/move", validate(moveFolderItemSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (req.body.kind === "agent") assertBoard(req, ["Agents", "/agents/all"]);
     const moved = await svc.moveItem(companyId, req.body);
     const actor = getActorInfo(req);
     await logActivity(db, {
@@ -114,7 +126,7 @@ export function folderRoutes(db: Db) {
       runId: actor.runId,
       agentApiKeyId: actor.agentApiKeyId,
       action: "folder.item_moved",
-      entityType: req.body.kind === "routine" ? "routine" : "company_skill",
+      entityType: moved.kind === "agent" ? "agent" : moved.kind === "routine" ? "routine" : "company_skill",
       entityId: moved.itemId,
       details: { kind: moved.kind, folderId: moved.folderId },
     });
@@ -124,7 +136,7 @@ export function folderRoutes(db: Db) {
   router.post("/companies/:companyId/folders/:folderId/move", validate(moveFolderSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     const folderId = req.params.folderId as string;
-    assertCompanyAccess(req, companyId);
+    await assertFolderAccess(req, companyId, folderId);
     const updated = await svc.moveFolder(companyId, folderId, req.body);
     if (!updated) {
       res.status(404).json({ error: "Folder not found" });
@@ -149,7 +161,7 @@ export function folderRoutes(db: Db) {
   router.delete("/companies/:companyId/folders/:folderId", async (req, res) => {
     const companyId = req.params.companyId as string;
     const folderId = req.params.folderId as string;
-    assertCompanyAccess(req, companyId);
+    await assertFolderAccess(req, companyId, folderId);
     const deleted = await svc.deleteFolder(companyId, folderId);
     if (!deleted) {
       res.status(404).json({ error: "Folder not found" });
