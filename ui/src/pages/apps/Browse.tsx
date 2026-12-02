@@ -57,7 +57,7 @@ import {
   normalizeConnectionQuery,
   nativeConnectorRequiresCustomerOAuthApp,
 } from "@paperclipai/shared";
-import { useNavigate, useParams, useSearchParams } from "@/lib/router";
+import { Link, useNavigate, useParams, useSearchParams } from "@/lib/router";
 import { PLUGIN_CATEGORIES, isPluginCategoryId, pluginCategoryId, type PluginCategoryId, type PluginTileState } from "./PluginMarketplace";
 import { aggregatorPluginCategory } from "./plugin-categories";
 import { ConnectorOverview } from "./ConnectorOverview";
@@ -1161,10 +1161,9 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
       : connection && isConnectionAvailableToAgents(connection) ? "Agents can use it" : null;
     return (
       <div role="listitem" key={row.key} data-app-slug={row.slug} data-connected={state === "connected"}>
-        <button
-          type="button"
+        <Link
           className="flex w-full items-center gap-3 rounded-lg border border-border px-3 py-2 text-left hover:bg-accent/50 focus-visible:outline-ring"
-          onClick={() => navigate(row.networkConnections ? "/apps/tailscale" : `/apps/plugin/${encodeURIComponent(row.key)}${tab === "all" ? "" : `?from=${tab}`}`)}
+          to={row.networkConnections ? "/apps/tailscale" : `/apps/plugin/${encodeURIComponent(row.key)}${tab === "all" ? "" : `?from=${tab}`}`}
         >
           <AppLogo name={row.name} brandKey={row.brandKey} logoUrl={row.logoUrl} darkLogoUrl={row.darkLogoUrl} size={28} />
           <span className="min-w-0 flex-1">
@@ -1182,7 +1181,7 @@ export function Browse({ renderAccountDetails = (connection) => connection.conne
             <AvatarFallback>{deriveInitials(owner.label)}</AvatarFallback>
           </Avatar> : null}
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </button>
+        </Link>
       </div>
     );
   }

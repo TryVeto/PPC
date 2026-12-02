@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
 import type { ToolMcpGatewayWithTokens } from "@paperclipai/shared";
-import { useNavigate } from "@/lib/router";
+import { Link, useNavigate } from "@/lib/router";
 import { useCompany } from "@/context/CompanyContext";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useToast } from "@/context/ToastContext";
@@ -229,12 +229,11 @@ export function GatewaysList() {
                       {rows.map(({ gateway, scope, appsLabel, active, expiring, lastUsed, href }) => (
                         <tr
                           key={gateway.id}
-                          onClick={() => navigate(href)}
-                          className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/30"
+                          className="relative cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/30"
                         >
                           <td className="w-64 max-w-64 whitespace-nowrap px-4 py-3">
-                            <div className="font-medium text-foreground">{gateway.name}</div>
-                            <CopyableGatewayUrl endpointPath={gateway.endpointPath} />
+                            <Link to={href} className="block font-medium text-foreground after:absolute after:inset-0 focus-visible:underline">{gateway.name}</Link>
+                            <div className="relative z-10 w-fit"><CopyableGatewayUrl endpointPath={gateway.endpointPath} /></div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{scope}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{appsLabel}</td>
@@ -245,7 +244,7 @@ export function GatewaysList() {
                             {lastUsed ? <RelativeTime value={lastUsed} /> : "—"}
                           </td>
                           <td className="px-4 py-3">
-                            <div className="flex justify-end">{toggle(gateway)}</div>
+                            <div className="relative z-10 ml-auto w-fit">{toggle(gateway)}</div>
                           </td>
                         </tr>
                       ))}
@@ -263,15 +262,14 @@ export function GatewaysList() {
                   {rows.map(({ gateway, scope, appsLabel, active, expiring, lastUsed, href }) => (
                     <div
                       key={gateway.id}
-                      onClick={() => navigate(href)}
-                      className="cursor-pointer rounded-lg border border-border p-4 transition-colors hover:bg-muted/30"
+                      className="relative cursor-pointer rounded-lg border border-border p-4 transition-colors hover:bg-muted/30"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="font-medium text-foreground">{gateway.name}</div>
-                          <CopyableGatewayUrl endpointPath={gateway.endpointPath} />
+                          <Link to={href} className="block font-medium text-foreground after:absolute after:inset-0 focus-visible:underline">{gateway.name}</Link>
+                          <div className="relative z-10 w-fit max-w-full"><CopyableGatewayUrl endpointPath={gateway.endpointPath} /></div>
                         </div>
-                        <div className="shrink-0">{toggle(gateway)}</div>
+                        <div className="relative z-10 shrink-0">{toggle(gateway)}</div>
                       </div>
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                         <MobileField label="Scope" value={scope} />
