@@ -103,6 +103,7 @@ echo "deploy queue drain response checks passed"
     esac
     step=$((step + 1))
   }
+  unset SECONDS
   SECONDS=0
   wait_for_idle > "$scratch/drain.log"
   [[ "$step" == 6 ]]
@@ -134,11 +135,64 @@ echo "deploy queue compiler wait checks passed"
 
 # A normal cold start has no listener yet and must never invoke the ERR trap.
 (
+  set -E
   lsof() { return 1; }
   trap 'touch "$scratch/unexpected-probe-error"' ERR
-  [[ -z "$(find_listener)" ]]
+  output=$(find_listener)
+  [[ -z "$output" ]]
   test ! -e "$scratch/unexpected-probe-error"
   lsof() { printf '%s\n' 123 123 456; }
   [[ "$(find_listener)" == $'123\n456' ]]
 )
 echo "deploy queue listener discovery checks passed"
+
+# The timeout must kill children first, then the listener and its wrapper.
+# The listener has already closed its socket, so use the recorded identities.
+(
+  listener=123
+  wrapper=456
+  shutdown_timeout=3
+  unset SECONDS
+  SECONDS=0
+  process_start() { [[ ! -e "$scratch/killed-$1" ]] && printf 'start-%s\n' "$1"; }
+  pgrep() { [[ "$*" == "-P 123" ]] && printf '234\n567\n'; }
+  ps() {
+    case "$2" in
+      234) printf ' 123\n' ;;
+      567) printf ' 1\n' ;; # Reparented before the signal.
+      *) return 99 ;;
+    esac
+  }
+  kill() {
+    [[ "$1" == -KILL && "$SECONDS" == 3 ]] || exit 99
+    printf '%s\n' "$2" >> "$scratch/kills"
+    touch "$scratch/killed-$2"
+  }
+  sleep() { SECONDS=$((SECONDS + 1)); }
+  wait_for_shutdown start-123 start-456 > "$scratch/shutdown.log"
+  diff -u <(printf '234\n123\n456\n') "$scratch/kills"
+  grep -q 'Shutdown timed out for listener 123 and wrapper 456' "$queue/ALERT"
+  grep -q 'exited after 4 seconds' "$scratch/shutdown.log"
+)
+
+# A reused listener PID is not the old process; a stuck wrapper still times out.
+(
+  listener=123
+  wrapper=456
+  shutdown_timeout=1
+  unset SECONDS
+  SECONDS=0
+  process_start() { printf 'new-%s\n' "$1"; }
+  pgrep() { exit 99; }
+  kill() {
+    [[ "$*" == "-KILL 456" ]] || exit 99
+    printf '%s\n' "$2" >> "$scratch/wrapper-kills"
+    # Simulate a signal that did not stop its target.
+    return 1
+  }
+  sleep() { SECONDS=$((SECONDS + 1)); }
+  wait_for_shutdown old-123 new-456
+) > "$scratch/wrapper-shutdown.log" && exit 1
+[[ "$(cat "$scratch/wrapper-kills")" == 456 ]]
+grep -q 'BLOCKED retiring PPC processes did not exit after SIGKILL' "$scratch/wrapper-shutdown.log"
+echo "deploy queue bounded shutdown checks passed"

@@ -24,9 +24,18 @@ running executions and in-flight wakes to settle. If only restartable
 preparations remain, admission stays open so Paperclip can recover them. The
 worker closes admission again, checks persisted running rows
 using the restart script, then sends SIGTERM to the verified server listener.
-It waits for the listener and CLI wrapper to exit before asking launchd to start
-the next release. It verifies both health endpoints, the exact build SHA, and
-the restart report when there was a previous listener.
+The server bounds each teardown step after the drain and allows up to 150
+seconds for shutdown as a whole. At that deadline it logs the pending step and
+exits with code 1. Plugin workers are stopped as part of teardown.
+
+The deployer waits up to 165 seconds for the listener and CLI wrapper to exit.
+If they have not exited, it alerts and sends SIGKILL to the listener's children,
+then the listener and wrapper, checking that the original processes still own
+those PIDs. It blocks the cutover if the old listener or wrapper survives another
+5 seconds. Set `PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS` in the environment of the
+deploy worker to override the 165-second wait. The worker verifies both health
+endpoints, the exact build SHA, and the restart report when there was a previous
+listener, even when it uses SIGKILL.
 
 ## Mac setup
 
