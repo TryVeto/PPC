@@ -1,9 +1,45 @@
 #!/bin/bash
 # Source-based release preparation for the PPC launchd service.
+verify_release_sentry() (
+  cd server || exit 1
+  test -e node_modules/@sentry/node || exit 1
+  node --input-type=module -e '
+    import { checkExactPeerVersions } from "./src/peer-version-check.ts";
+    const result = checkExactPeerVersions(["@sentry/node"]);
+    if (!result.ok) throw new Error(`Invalid Sentry SDK: ${JSON.stringify(result.detail)}`);
+    await import("@sentry/node");
+  '
+)
+
+prepare_release_sentry() {
+  local version prefix="$PWD/.deploy-server-deps" link=server/node_modules/@sentry/node
+  verify_release_sentry >/dev/null 2>&1 && return 0
+  version=$(node -e '
+    const pkg = require("./server/package.json");
+    const version = pkg.peerDependencies?.["@sentry/node"];
+    if (!pkg.peerDependenciesMeta?.["@sentry/node"]?.optional || !/^\d+\.\d+\.\d+$/.test(version)) {
+      throw new Error("server/package.json must pin the optional Sentry SDK to one exact version");
+    }
+    process.stdout.write(version);
+  ') || return 1
+  log "Installing server Sentry SDK @$version for this release"
+  mkdir -p "$prefix" "${link%/*}" || return 1
+  npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund \
+    --package-lock=false --prefer-offline "@sentry/node@$version" || return 1
+  if [[ ! -e "$link" && ! -L "$link" ]]; then
+    ln -s "../../../.deploy-server-deps/node_modules/@sentry/node" "$link" || return 1
+  fi
+  verify_release_sentry
+}
+
 prepare_release() (
   set -e
   local sha=$1 base=$2 base_sha=$3 release="$releases/$1" dist relative
-  if [[ -f "$release/.deploy-ready" ]]; then return; fi
+  if [[ -f "$release/.deploy-ready" ]]; then
+    cd "$release" || exit 1
+    prepare_release_sentry || exit 1
+    return
+  fi
   # An incomplete export has never been selected by the launcher.
   if [[ -e "$release" ]]; then
     local incomplete
@@ -24,6 +60,7 @@ prepare_release() (
 
   log "Installing locked dependencies for $sha"
   CI=true pnpm install --frozen-lockfile --prefer-offline || exit 1
+  prepare_release_sentry || exit 1
 
   if ! git -C "$checkout" diff --quiet "$base_sha" "$sha" -- \
     packages/paperclip-runner packages/paperclip-eval-kernel patches \

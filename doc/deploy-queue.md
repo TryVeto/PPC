@@ -58,3 +58,7 @@ release export and Paperclip applies pending migrations at startup. Keep
 migrations compatible with the prior release during rollout. Rollback selects
 the prepared last-good application build while keeping applied database
 migrations and the master checkout in place.
+
+Release preparation installs the exact server Sentry SDK declared in
+`server/package.json` and verifies that the new release can load it. The
+worker blocks cutover if the check fails, before stopping the serving process.
