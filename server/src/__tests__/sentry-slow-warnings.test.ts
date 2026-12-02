@@ -136,6 +136,39 @@ describe("slow warnings", () => {
     expect(sdk.captureMessage).not.toHaveBeenCalled();
   });
 
+  it("includes the active native startup operation in a starting_agent warning", async () => {
+    const { sentry, sdk } = await enableSentry();
+    const { createNativeRunTrace } = await import("../services/native-runtime/native-run-trace.js");
+    const { beginRunStartupStages, finishRunStartupStages, getActiveRunStartupStep, getRunStartupStage } =
+      await import("../services/run-startup-stage.js");
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    beginRunStartupStages({ id: reference.runId, companyId: reference.companyId, agentId: reference.agentId, issueId: reference.taskId });
+    const warning = sentry.watchSlowAgentStart(reference, startedAt,
+      () => getRunStartupStage(reference.runId)?.stage ?? "awaiting_agent_activity",
+      () => getActiveRunStartupStep(reference.runId))!;
+    const trace = createNativeRunTrace({ runId: reference.runId, startedAtMs: startedAt });
+    try {
+      const startup = trace.start("runner.session.startup", { startedAtMs: startedAt + 25_000 });
+      const staging = trace.start("runner.runtime.stage", { parentName: startup.name, startedAtMs: startedAt + 40_000 });
+      await trace.record({ name: "runner.process.launch", parentName: startup.name,
+        startedAtMs: startedAt + 35_000, endedAtMs: startedAt + 36_000 });
+      await vi.advanceTimersByTimeAsync(60_001);
+      expect(sdk.captureMessage).toHaveBeenCalledExactlyOnceWith("Slow agent start: starting_agent", expect.objectContaining({
+        tags: expect.objectContaining({ startup_step: "runner.runtime.stage" }),
+        contexts: { slow_agent_start: { total_ms: 60_001, startup_step_ms: 20_001 } },
+      }));
+      await trace.end(staging);
+      expect(getActiveRunStartupStep(reference.runId)?.name).toBe("runner.session.startup");
+      await trace.end(startup, { outcome: "failed" });
+      expect(getActiveRunStartupStep(reference.runId)).toBeUndefined();
+    } finally {
+      warning.stop();
+      await trace.finish("ok");
+      finishRunStartupStages(reference.runId);
+    }
+  });
+
   it("uses recorded phases when first activity is handled before a delayed timer", async () => {
     const { sentry, sdk } = await enableSentry();
     vi.useFakeTimers();
