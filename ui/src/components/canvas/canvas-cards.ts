@@ -42,7 +42,7 @@ export async function loadCanvasCard(companyId: string, { kind, id }: CanvasCard
     }
     case "wiki": {
       const page = await wikiApi.get(companyId, id);
-      return page.companyId === companyId ? { title: page.title ?? page.slug, status: page.archivedAt ? "archived" : undefined, href: `/wiki/${encodeURIComponent(page.slug)}` } : null;
+      return page.companyId === companyId ? { title: page.title ?? page.slug, href: `/wiki/${encodeURIComponent(page.slug)}` } : null;
     }
   }
 }
