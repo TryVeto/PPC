@@ -6,7 +6,8 @@
  *     weight and spacing, never from decoration.
  *   - Colour carries meaning only, one meaning per hue:
  *       held   (amber)  waits on a human: review, approval, decision
- *       live   (blue)   an agent is speaking or working right now
+ *       open   (blue)   open work, information, or an agent speaking
+ *       running (teal) execution is underway
  *       done   (green)  finished, and nothing else
  *       failed (red)    blocked, errored or failed
  *     Everything else is grey. "To do" is not a warning, so it is grey.
@@ -14,10 +15,10 @@
  *   - A section is one flat panel: a 1px border, radius 12, no shadow, a
  *     plain header row, rows split by hairlines. No cards in cards.
  *   - Status is a small pill: the hue's text on its own dark tint.
- *   - Column headers are 11px caps in ink-3; everything else is sentence case.
+ *   - Column headers and other labels use sentence case.
  *   - Radius 8 / 12 / 16. Visible focus. Shadows only on floating layers.
  *   - One easing curve: cubic-bezier(0.16, 1, 0.3, 1). Hover 150ms,
- *     reveals 300-550ms. Motion follows input, never performs.
+ *     reveals up to 300ms. Motion follows input, never performs.
  *   - Machine values (ids, durations, counts in tables) use mono and
  *     tabular figures.
  *   - Type is Geist and Geist Mono (as in Symphony), antialiased, with
@@ -159,15 +160,15 @@ html.dark .coordinator-workspace {
 
   /* Status — one meaning per hue. */
   --status-task-backlog: var(--rf-ink-3);
-  --status-task-todo: var(--rf-ink-2);
-  --status-task-in_progress: var(--rf-live);
+  --status-task-todo: var(--rf-live);
+  --status-task-in_progress: var(--status-agent-running);
   --status-task-in_review: var(--rf-held);
   --status-task-done: var(--rf-done);
   --status-task-blocked: var(--rf-failed);
   --status-task-cancelled: var(--rf-ink-3);
   --status-task-icon-backlog: var(--rf-ink-3);
-  --status-task-icon-todo: var(--rf-ink-2);
-  --status-task-icon-in_progress: var(--rf-live);
+  --status-task-icon-todo: var(--rf-live);
+  --status-task-icon-in_progress: var(--status-agent-running);
   --status-task-icon-in_review: var(--rf-held);
   --status-task-icon-done: var(--rf-done);
   --status-task-icon-blocked: var(--rf-failed);

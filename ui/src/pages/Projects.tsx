@@ -140,7 +140,7 @@ function SortHeader({
         type="button"
         onClick={() => onSort(sortKey)}
         className={cn(
-          "inline-flex w-full items-center gap-1 uppercase tracking-wider hover:text-foreground",
+          "inline-flex w-full items-center gap-1 hover:text-foreground",
           align === "end" && "justify-end",
           active && "text-foreground",
         )}

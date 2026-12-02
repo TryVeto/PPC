@@ -82,6 +82,7 @@ export function ApprovalDetail() {
     queryClient.invalidateQueries({ queryKey: queryKeys.approvals.comments(approvalId) });
     queryClient.invalidateQueries({ queryKey: queryKeys.approvals.issues(approvalId) });
     if (approval?.companyId) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.attention(approval.companyId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(approval.companyId) });
       queryClient.invalidateQueries({
         queryKey: queryKeys.approvals.list(approval.companyId, "pending"),

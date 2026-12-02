@@ -40,7 +40,6 @@ import {
   Shield,
   SlidersHorizontal,
   SquarePen,
-  ShieldCheck,
   Sun,
   Target,
   Timer,
@@ -658,12 +657,11 @@ export function CommandPalette() {
     if (responsibilitiesEnabled) {
       page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"] });
     }
-    page("inbox", "Inbox", "/decisions", Inbox, {
-      keywords: ["decisions", "approvals", "needs me", "attention", "notifications"],
+    page("inbox", "Needs you", resolveNavShortcutPath("inbox"), Inbox, {
+      keywords: ["inbox", "decisions", "approvals", "pending", "review", "attention", "notifications"],
       description: "What's waiting on you: decisions, approvals and questions from agents.",
       keys: navShortcutKeys("inbox"),
     });
-    page("approvals", "Approvals", resolveNavShortcutPath("approvals"), ShieldCheck, { keywords: ["pending", "review", "sign off"], keys: navShortcutKeys("approvals") });
     if (combinedInboxTasksEnabled) {
       page("my-work", "My work", "/issues?view=mine", Inbox, { keywords: ["assigned to me", "mine"] });
     }
@@ -675,10 +673,10 @@ export function CommandPalette() {
     page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], keys: navShortcutKeys("overview") });
     page("goals", "Goals", "/goals", Target, { keywords: ["objectives", "okrs"], searchOnly: true });
     page("agents", "All agents", "/agents/all", Bot, { keywords: ["team", "org chart", "employees", "bots"], keys: navShortcutKeys("agents") });
-    page("routines", "Loops", "/routines", Repeat, { keywords: ["routines", "schedules", "recurring", "cron"], keys: navShortcutKeys("loops") });
-    page("artifacts", "Files", "/artifacts", Package, { keywords: ["artifacts", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
+    page("routines", "Routines", "/routines", Repeat, { keywords: ["loops", "schedules", "recurring", "cron"], keys: navShortcutKeys("loops") });
+    page("artifacts", "Artifacts", "/artifacts", Package, { keywords: ["files", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
     page("skills", "Skills", "/skills", Library, { keywords: ["abilities", "playbooks"], searchOnly: true });
-    page("plugins", "Plugins", "/apps", Puzzle, { keywords: ["apps", "integrations", "connections", "tools"], searchOnly: true });
+    page("plugins", "Apps", "/apps", Puzzle, { keywords: ["plugins", "connectors", "integrations", "connections", "tools"], searchOnly: true });
     page("audit", "Audit", "/activity", History, { keywords: ["activity", "log", "history", "events"], searchOnly: true });
     page("runs", "Runs", "/activity/runs", Timer, { context: "Audit", keywords: ["executions", "heartbeats", "jobs"], searchOnly: true });
     page("costs", "Costs", "/activity/costs", DollarSign, { context: "Audit", keywords: ["spend", "money", "usage", "billing", "tokens"], searchOnly: true });

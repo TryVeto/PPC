@@ -229,7 +229,7 @@ export function AccountsList({ accounts, tag }: { accounts: FinanceAccount[]; ta
           <li key={account.id} className="flex items-center gap-3 px-3 py-2">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm text-foreground">
-                {tag ? <span className="mr-1.5 rounded border border-border px-1 py-px text-[10px] uppercase tracking-wide text-muted-foreground" data-finance-account-tag={tag}>{tag}</span> : null}
+                {tag ? <span className="mr-1.5 rounded border border-border px-1 py-px text-nano text-muted-foreground" data-finance-account-tag={tag}>{tag}</span> : null}
                 {account.name}
                 {account.mask && !account.name.includes(account.mask) ? <span className="text-muted-foreground"> ···{account.mask}</span> : null}
               </p>
@@ -360,7 +360,7 @@ export function CreditScoreCard({ summary }: { summary: CreditScoreSummary | und
               <p className="text-2xl font-semibold tabular-nums text-foreground">
                 {entry.score}
                 {scoreChange(entry) ? (
-                  <span className={entry.change! > 0 ? "ml-1.5 text-xs font-normal text-emerald-600" : "ml-1.5 text-xs font-normal text-destructive"}>
+                  <span className={entry.change! > 0 ? "ml-1.5 text-xs font-normal text-(--rf-done)" : "ml-1.5 text-xs font-normal text-destructive"}>
                     {scoreChange(entry)}
                   </span>
                 ) : null}

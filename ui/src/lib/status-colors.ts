@@ -9,22 +9,22 @@
 // Issue status colors
 // ---------------------------------------------------------------------------
 
-// PAP-75 brand mapping ("blue = liveness"): todo → amber (queued), in_progress
-// → blue (live). See `issueStatusColor` below for the canonical chip palette.
-//
-// The brand mapping is the default status palette. Chat-specific gating stays
-// isolated to the Conference Room route/nav/API and does not control task
-// status presentation.
+const neutralIcon = "text-muted-foreground border-muted-foreground";
+const openIcon = "text-(--rf-live) border-(--rf-live)";
+const waitingIcon = "text-(--rf-held) border-(--rf-held)";
+const doneIcon = "text-(--rf-done) border-(--rf-done)";
+const failedIcon = "text-(--rf-failed) border-(--rf-failed)";
+const runningIcon = "text-(--status-agent-running) border-(--status-agent-running)";
 
 /** StatusIcon circle: text + border classes */
 export const issueStatusIcon: Record<string, string> = {
-  backlog: "text-muted-foreground border-muted-foreground",
-  todo: "text-amber-600 border-amber-600 dark:text-amber-400 dark:border-amber-400",
-  in_progress: "text-blue-600 border-blue-600 dark:text-blue-400 dark:border-blue-400",
-  in_review: "text-violet-600 border-violet-600 dark:text-violet-400 dark:border-violet-400",
-  done: "text-green-600 border-green-600 dark:text-green-400 dark:border-green-400",
-  cancelled: "text-neutral-500 border-neutral-500",
-  blocked: "text-red-600 border-red-600 dark:text-red-400 dark:border-red-400",
+  backlog: neutralIcon,
+  todo: openIcon,
+  in_progress: runningIcon,
+  in_review: waitingIcon,
+  done: doneIcon,
+  cancelled: neutralIcon,
+  blocked: failedIcon,
 };
 
 export const issueStatusIconDefault = "text-muted-foreground border-muted-foreground";
@@ -32,12 +32,12 @@ export const issueStatusIconDefault = "text-muted-foreground border-muted-foregr
 /** Text-only color for issue statuses (dropdowns, labels) */
 export const issueStatusText: Record<string, string> = {
   backlog: "text-muted-foreground",
-  todo: "text-amber-600 dark:text-amber-400",
-  in_progress: "text-blue-600 dark:text-blue-400",
-  in_review: "text-violet-600 dark:text-violet-400",
-  done: "text-green-600 dark:text-green-400",
-  cancelled: "text-neutral-500",
-  blocked: "text-red-600 dark:text-red-400",
+  todo: "text-(--rf-live)",
+  in_progress: "text-(--status-agent-running)",
+  in_review: "text-(--rf-held)",
+  done: "text-(--rf-done)",
+  cancelled: "text-muted-foreground",
+  blocked: "text-(--rf-failed)",
 };
 
 export const issueStatusTextDefault = "text-muted-foreground";
@@ -53,13 +53,20 @@ export const issueStatusTextDefault = "text-muted-foreground";
 
 export type BrandChipColor = "gray" | "blue" | "amber" | "green" | "violet" | "red";
 
+const neutralBadge = "bg-muted text-muted-foreground";
+const openBadge = "bg-(--rf-live-bg) text-(--rf-live)";
+const waitingBadge = "bg-(--rf-held-bg) text-(--rf-held)";
+const doneBadge = "bg-(--rf-done-bg) text-(--rf-done)";
+const failedBadge = "bg-(--rf-failed-bg) text-(--rf-failed)";
+const runningBadge = "bg-(--status-running-background) text-(--status-agent-running)";
+
 export const brandChipBadge: Record<BrandChipColor, string> = {
-  gray: "bg-[#F5F3F0] text-[#52585D] border-[#A8AEB2] dark:bg-[#6e696024] dark:text-[#9A958A] dark:border-[#9e958a73]",
-  blue: "bg-[#DBEAFE] text-[#1D4ED8] border-[#2563EB] dark:bg-[#2563eb2e] dark:text-[#2563EB] dark:border-[#2563eb73]",
-  amber: "bg-[#FEF3C7] text-[#B45309] border-[#F59E0B] dark:bg-[#f59e0b24] dark:text-[#F59E0B] dark:border-[#f59e0b73]",
-  green: "bg-[#DCFCE7] text-[#188A3C] border-[#22C55E] dark:bg-[#22c55e1f] dark:text-[#22C55E] dark:border-[#22c55e73]",
-  violet: "bg-[#EDE9FE] text-[#5B21B6] border-[#7C3AED] dark:bg-[#7c3aed2e] dark:text-[#7C3AED] dark:border-[#7c3aed73]",
-  red: "bg-[#FEE2E2] text-[#991B1B] border-[#DC2626] dark:bg-[#dc26262e] dark:text-[#DC2626] dark:border-[#dc262673]",
+  gray: `${neutralBadge} border-border`,
+  blue: `${openBadge} border-(--rf-live)/30`,
+  amber: `${waitingBadge} border-(--rf-held)/30`,
+  green: `${doneBadge} border-(--rf-done)/30`,
+  violet: `${waitingBadge} border-(--rf-held)/30`,
+  red: `${failedBadge} border-(--rf-failed)/30`,
 };
 
 // ---------------------------------------------------------------------------
@@ -75,63 +82,61 @@ export const statusBadge: Record<string, string> = {
   // shared run-status red entry below.
   active: `border ${brandChipBadge.green}`,
   running: "border border-(--status-agent-running)/30 bg-(--status-running-background) text-(--status-agent-running)",
-  scheduled_retry: "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300",
+  scheduled_retry: waitingBadge,
   paused: `border ${brandChipBadge.amber}`,
   idle: `border ${brandChipBadge.gray}`,
   archived: "bg-muted text-muted-foreground",
 
   // Goal statuses
   planned: "bg-muted text-muted-foreground",
-  achieved: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  completed: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
+  achieved: doneBadge,
+  completed: doneBadge,
 
   // Run statuses
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  timed_out: "bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300",
-  succeeded: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  ok: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  warning: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  error: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  info: "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300",
-  terminated: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  pending: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/50 dark:text-yellow-300",
-  // Skill Studio test-run "queued" aligns with pending (yellow). PAP-12962 D6.
-  queued: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/50 dark:text-yellow-300",
+  failed: failedBadge,
+  timed_out: failedBadge,
+  succeeded: doneBadge,
+  ok: doneBadge,
+  warning: waitingBadge,
+  error: failedBadge,
+  info: openBadge,
+  terminated: failedBadge,
+  pending: waitingBadge,
+  queued: waitingBadge,
 
   // Approval statuses
-  pending_approval: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  revision_requested: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  approved: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  rejected: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
+  pending_approval: waitingBadge,
+  revision_requested: waitingBadge,
+  approved: doneBadge,
+  rejected: failedBadge,
 
   // Case statuses (PAP-12968 E3) — `draft` is the neutral pre-work state,
   // rendered as a muted gray alias of `backlog`/`planned`. The other case
   // statuses (in_progress/in_review/approved/done/cancelled) already map above.
   draft: "bg-muted text-muted-foreground",
 
-  // Issue statuses — consistent hues with issueStatusIcon above (PAP-75 brand
-  // mapping: todo → amber, in_progress → blue "liveness").
+  // Tasks use the same status families as their icons.
   backlog: "bg-muted text-muted-foreground",
-  todo: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  in_progress: "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300",
-  in_review: "bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300",
-  blocked: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  done: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
+  todo: openBadge,
+  in_progress: runningBadge,
+  in_review: waitingBadge,
+  blocked: failedBadge,
+  done: doneBadge,
   cancelled: "bg-muted text-muted-foreground",
 
   // Tool access — policy decisions, catalog, and runtime health (Tools & Access, PAP-10389)
-  allowed: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  denied: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  block: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  "require-approval": "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  redacted: "bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300",
-  "rate-limit": "bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300",
-  deferred: "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300",
+  allowed: doneBadge,
+  denied: failedBadge,
+  block: failedBadge,
+  "require-approval": waitingBadge,
+  redacted: neutralBadge,
+  "rate-limit": waitingBadge,
+  deferred: waitingBadge,
   hidden: "bg-muted text-muted-foreground",
-  quarantined: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  "runtime-error": "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  healthy: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  degraded: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
+  quarantined: failedBadge,
+  "runtime-error": failedBadge,
+  healthy: doneBadge,
+  degraded: waitingBadge,
   unchecked: "bg-muted text-muted-foreground",
 };
 
@@ -161,10 +166,10 @@ export const agentStatusColorDefault: AgentBadgeColor = "gray";
 
 /** Heartbeat-capsule fill (solid) per colour name. gray darkens in dark mode. */
 export const agentStatusCapsule: Record<AgentBadgeColor, string> = {
-  gray: "bg-[#A8AEB2] dark:bg-[#6E6960]",
-  blue: "bg-[#2563EB]",
-  amber: "bg-[#F59E0B]",
-  red: "bg-[#DC2626]",
+  gray: "bg-muted-foreground",
+  blue: "bg-(--status-agent-running)",
+  amber: "bg-(--rf-held)",
+  red: "bg-(--rf-failed)",
 };
 
 /** Error capsule motion. Honors reduced-motion. */
@@ -197,14 +202,9 @@ export const runningLabelText = "text-(--status-agent-running)";
 export type BannerTone = "info" | "warning" | "danger";
 
 export const brandBanner: Record<BannerTone, string> = {
-  info: "border-[#2563EB]/40 bg-[#DBEAFE]/50 text-[#1D4ED8] dark:border-[#2563eb59] dark:bg-[#2563eb14] dark:text-[#93C5FD]",
-  warning: "border-[#F59E0B]/50 bg-[#FEF3C7]/60 text-[#B45309] dark:border-[#f59e0b59] dark:bg-[#f59e0b12] dark:text-[#F59E0B]",
-  // PAP-14031: aligned to the proven `failed`/`error` chip recipe (bg-red-100 /
-  // text-red-700 pair) so title + body both clear WCAG AA 4.5:1 in light and
-  // dark on either `--background` or `--card`. The prior `text-destructive` on
-  // `bg-destructive/10` measured ~3.7–4.3:1 — under AA for normal text. Border
-  // keeps the destructive hue for continuity with other danger surfaces.
-  danger: "border-destructive/40 bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
+  info: `border-(--rf-live)/40 ${openBadge}`,
+  warning: `border-(--rf-held)/40 ${waitingBadge}`,
+  danger: `border-(--rf-failed)/40 ${failedBadge}`,
 };
 
 export const issueStatusColor: Record<string, BrandChipColor> = {
@@ -282,28 +282,28 @@ export const taskStatusIconVarDefault = "--status-task-icon-backlog";
 
 export const agentStatusDot: Record<string, string> = {
   running: "bg-(--status-agent-running)",
-  active: "bg-green-400",
-  paused: "bg-yellow-400",
-  idle: "bg-yellow-400",
-  pending_approval: "bg-amber-400",
-  error: "bg-red-400",
-  archived: "bg-neutral-400",
+  active: "bg-(--rf-done)",
+  paused: "bg-(--rf-held)",
+  idle: "bg-muted-foreground",
+  pending_approval: "bg-(--rf-held)",
+  error: "bg-(--rf-failed)",
+  archived: "bg-muted-foreground",
 };
 
-export const agentStatusDotDefault = "bg-neutral-400";
+export const agentStatusDotDefault = "bg-muted-foreground";
 
 // ---------------------------------------------------------------------------
 // Priority colors
 // ---------------------------------------------------------------------------
 
 export const priorityColor: Record<string, string> = {
-  critical: "text-red-600 dark:text-red-400",
-  high: "text-orange-600 dark:text-orange-400",
-  medium: "text-yellow-600 dark:text-yellow-400",
-  low: "text-blue-600 dark:text-blue-400",
+  critical: "text-(--rf-failed)",
+  high: "text-(--rf-held)",
+  medium: "text-muted-foreground",
+  low: "text-(--rf-live)",
 };
 
-export const priorityColorDefault = "text-yellow-600 dark:text-yellow-400";
+export const priorityColorDefault = "text-muted-foreground";
 
 // ---------------------------------------------------------------------------
 // External object status — colors & severity ranking
@@ -326,36 +326,36 @@ export const priorityColorDefault = "text-yellow-600 dark:text-yellow-400";
 //   unreachable   → red + dashed
 
 export const externalObjectStatusIcon: Record<string, string> = {
-  unknown: "text-muted-foreground border-muted-foreground",
-  open: "text-blue-600 border-blue-600 dark:text-blue-400 dark:border-blue-400",
-  waiting: "text-amber-600 border-amber-600 dark:text-amber-400 dark:border-amber-400",
-  running: "text-(--status-agent-running) border-(--status-agent-running)",
-  succeeded: "text-green-600 border-green-600 dark:text-green-400 dark:border-green-400",
-  merged: "text-violet-600 border-violet-600 dark:text-violet-400 dark:border-violet-400",
-  failed: "text-red-600 border-red-600 dark:text-red-400 dark:border-red-400",
-  blocked: "text-red-600 border-red-600 dark:text-red-400 dark:border-red-400",
-  closed: "text-neutral-500 border-neutral-500",
-  archived: "text-neutral-500 border-neutral-500",
-  auth_required: "text-amber-600 border-amber-600 dark:text-amber-400 dark:border-amber-400",
-  rate_limited: "text-amber-600 border-amber-600 dark:text-amber-400 dark:border-amber-400",
-  unreachable: "text-red-600 border-red-600 dark:text-red-400 dark:border-red-400",
+  unknown: neutralIcon,
+  open: openIcon,
+  waiting: waitingIcon,
+  running: runningIcon,
+  succeeded: doneIcon,
+  merged: doneIcon,
+  failed: failedIcon,
+  blocked: failedIcon,
+  closed: neutralIcon,
+  archived: neutralIcon,
+  auth_required: waitingIcon,
+  rate_limited: waitingIcon,
+  unreachable: failedIcon,
 };
 
 export const externalObjectStatusIconDefault = "text-muted-foreground border-muted-foreground";
 
 export const externalObjectStatusBadge: Record<string, string> = {
   unknown: "bg-muted text-muted-foreground",
-  open: "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300",
-  waiting: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  running: "bg-(--status-running-background) text-(--status-agent-running)",
-  succeeded: "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300",
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  blocked: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
+  open: openBadge,
+  waiting: waitingBadge,
+  running: runningBadge,
+  succeeded: doneBadge,
+  failed: failedBadge,
+  blocked: failedBadge,
   closed: "bg-muted text-muted-foreground",
   archived: "bg-muted text-muted-foreground",
-  auth_required: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  rate_limited: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  unreachable: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
+  auth_required: waitingBadge,
+  rate_limited: waitingBadge,
+  unreachable: failedBadge,
 };
 
 export const externalObjectStatusBadgeDefault = "bg-muted text-muted-foreground";

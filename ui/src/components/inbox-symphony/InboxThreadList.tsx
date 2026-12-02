@@ -328,7 +328,7 @@ function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 function FilterLabel({ children }: { children: ReactNode }) {
-  return <span className="w-[120px] shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-(--rf-ink-3)">{children}</span>;
+  return <span className="w-[120px] shrink-0 text-micro font-medium text-muted-foreground">{children}</span>;
 }
 
 function toggle<T>(list: readonly T[], value: T): T[] {

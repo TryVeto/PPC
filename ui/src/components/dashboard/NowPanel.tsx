@@ -12,7 +12,7 @@ import { Panel } from "@/components/Panel";
 import { QueryView } from "@/components/QueryView";
 import { useAttentionViewFeed } from "@/hooks/useAttentionViews";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "@/hooks/useSharedPolling";
-import { attentionDetailLine, attentionKind, attentionTaskRef, sourceMeta } from "@/lib/attention";
+import { attentionTaskRef } from "@/lib/attention";
 import { coordinatorCardTitle } from "@/lib/coordinator-attention";
 import { queryKeys } from "@/lib/queryKeys";
 import { Link } from "@/lib/router";
@@ -22,7 +22,7 @@ import { needsYouItems, runLatestLine, workingRuns } from "@/pages/Dashboard";
 
 const LIVE_INTERVAL = 5_000;
 const WORKING_LIMIT = 8;
-const ATTENTION_LIMIT = 5;
+const attentionDateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 export function useDashboardLiveRuns(companyId: string) {
   const queryKey = [...queryKeys.liveRuns(companyId), "home", { distinctTasks: true }] as const;
@@ -177,40 +177,34 @@ function ScheduledRetry({ run, issue, previous }: { run: HeartbeatRun; issue: Co
 }
 
 export function NeedsYouPanel({ companyId }: { companyId: string }) {
-  const attentionFeed = useAttentionViewFeed(companyId, "mine");
+  const attentionFeed = useAttentionViewFeed(companyId, "mine", { refetchInterval: 60_000 });
   const needsYou = useMemo(() => needsYouItems(attentionFeed.data?.items), [attentionFeed.data?.items]);
-  const attentionCount = attentionFeed.data?.deskBadgeCount ?? needsYou.length;
   return (
-    <Panel title="Needs you" right={attentionCount > 0 && (
-      <Link to="/inbox" className="text-xs text-muted-foreground hover:underline">
-        {attentionCount > ATTENTION_LIMIT ? `All ${attentionCount}` : "Open inbox"}
-      </Link>
-    )}>
+    <Panel title="Needs you" className="border-(--rf-held)/30" right={
+      <Link to="/inbox/closed" className="inline-flex min-h-10 shrink-0 items-center text-xs text-muted-foreground hover:underline">History</Link>
+    }>
       <div className="border-t border-border">
         <QueryView query={attentionFeed} action="load items that need you">
           {() => needsYou.length === 0 ? (
             <p className="px-4 py-3 text-sm text-muted-foreground">Nothing needs you.</p>
           ) : (
             <ul className="divide-y divide-border">
-              {needsYou.slice(0, ATTENTION_LIMIT).map((item) => {
-                const failed = attentionKind(item) === "blocking";
+              {needsYou.map((item) => {
                 const task = attentionTaskRef(item);
-                const detail = attentionDetailLine(item) ?? item.whyNow;
-
+                const title = coordinatorCardTitle(item);
+                const date = new Date(item.activityAt);
+                const dateLabel = Number.isFinite(date.valueOf()) ? attentionDateFormat.format(date) : null;
+                const href = item.subject.href ?? task?.href ?? "/decisions";
                 return (
                   <li key={item.id}>
-                    <Link to={item.subject.href ?? task?.href ?? "/inbox"}
-                      className="flex flex-col gap-0.5 px-4 py-3 text-sm text-inherit no-underline transition-colors hover:bg-accent/50"
+                    <Link to={href}
+                      disableIssueQuicklook
+                      className="grid min-h-10 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-sm text-inherit no-underline transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
                     >
-                      <span className="flex items-start justify-between gap-3">
-                        <span className={cn("min-w-0 break-words font-medium", failed && "text-(--rf-failed)")}>{coordinatorCardTitle(item)}</span>
-                        <span className={cn(
-                          "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                          failed ? "bg-(--rf-failed-bg) text-(--rf-failed)" : "bg-(--rf-held-bg) text-(--rf-held)",
-                        )}>{failed ? "Failed" : "Needs you"}</span>
-                      </span>
-                      <span className="text-xs text-muted-foreground">{[task?.identifier, sourceMeta(item.sourceKind).label].filter(Boolean).join(" · ")}</span>
-                      {detail && <span className={cn("line-clamp-2 break-words text-xs", failed ? "text-(--rf-failed)" : "text-muted-foreground")} title={detail}>{detail}</span>}
+                      <span className="truncate font-medium" title={title}>{title}</span>
+                      {dateLabel
+                        ? <time className="whitespace-nowrap text-xs tabular-nums text-muted-foreground" dateTime={item.activityAt} title={date.toLocaleString()}>{dateLabel}</time>
+                        : <span aria-label="Date unavailable" className="text-xs text-muted-foreground">—</span>}
                     </Link>
                   </li>
                 );

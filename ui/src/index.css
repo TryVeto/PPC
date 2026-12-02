@@ -443,6 +443,7 @@
   --control-size-9: calc(var(--control-spacing) * 9);
   --control-size-10: calc(var(--control-spacing) * 10);
   --control-pointer-target: 40px;
+  --icon-stroke-width: 1.5;
   --control-inset-1: var(--control-spacing);
   --control-inset-2: calc(var(--control-spacing) * 2);
   --control-inset-3: calc(var(--control-spacing) * 3);
@@ -1075,8 +1076,12 @@
   body {
     @apply antialiased bg-background text-foreground;
     font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
     height: 100%;
     overflow: hidden;
+  }
+  svg.lucide {
+    stroke-width: var(--icon-stroke-width);
   }
   h1,
   h2,

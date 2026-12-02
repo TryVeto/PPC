@@ -31,13 +31,13 @@ export interface NavShortcut {
 
 export const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: "home", key: "h", label: "Home", path: "/home" },
-  { id: "inbox", key: "i", label: "Inbox", path: "/inbox" },
-  { id: "approvals", key: "p", label: "Approvals", path: "/approvals" },
+  { id: "inbox", key: "i", label: "Needs you", path: "/overview#needs-you" },
+  { id: "approvals", key: "p", label: "Needs you", path: "/overview#needs-you" },
   { id: "tasks", key: "t", label: "Tasks", path: "/issues" },
   { id: "projects", key: "b", label: "Projects", path: "/projects" },
-  { id: "loops", key: "l", label: "Loops", path: "/routines" },
+  { id: "loops", key: "l", label: "Routines", path: "/routines" },
   { id: "overview", key: "a", label: "Overview", path: "/overview" },
-  { id: "files", key: "f", label: "Files", path: "/artifacts" },
+  { id: "files", key: "f", label: "Artifacts", path: "/artifacts" },
   { id: "chats", key: "m", label: "Agents", path: "/chats" },
   { id: "sessions", key: "o", label: "Sessions", path: "/sessions" },
   { id: "agents", key: "e", label: "All agents", path: "/agents" },

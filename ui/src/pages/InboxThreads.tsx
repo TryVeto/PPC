@@ -290,6 +290,7 @@ export function InboxThreads() {
           onOpenSource={current.openHref ? () => openSource(current) : undefined}
           actions={item && !external && current.tab === "needs" ? (
             <InboxAttentionActions
+              key={item.id}
               item={item}
               companyId={companyId}
               agentMap={agentMap}

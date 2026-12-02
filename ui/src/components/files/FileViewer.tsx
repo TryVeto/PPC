@@ -336,7 +336,7 @@ function CsvTable({ rows, notes, anchor, highlighted, onAnchor }: {
     notes.find((note) => note.anchor?.kind === "cell" && note.anchor.row === row && note.anchor.column === column);
   return (
     <div className="flex flex-col gap-3">
-      <span className="font-mono text-xs uppercase tracking-wider text-(--rf-ink-3)">
+      <span className="text-xs text-muted-foreground">
         {body.length} {body.length === 1 ? "row" : "rows"} · {header.length} columns
       </span>
       <div className="overflow-x-auto rounded-xl border border-border">
@@ -725,7 +725,7 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
       </div>
 
       <div className="flex h-10 shrink-0 items-center gap-3 border-t border-border px-5">
-        <span className="font-mono text-xs uppercase tracking-wider text-(--rf-ink-3)">Sent in</span>
+        <span className="text-xs text-muted-foreground">Sent in</span>
         <Link
           to={`/issues/${file.issue.identifier}`}
           className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

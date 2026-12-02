@@ -1,11 +1,8 @@
-import { useMemo, type ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useQueryClient } from "@tanstack/react-query";
 import type { AttentionFeed, AttentionItem } from "@paperclipai/shared";
 import { expect, waitFor, within } from "storybook/test";
-import { coordinatorAttentionQueryKey } from "@/lib/coordinator-attention";
 import { installFixtureApi } from "../../support/capability-gaps/api";
-import { storybookAuthSession, storybookEmptyCostSummary } from "../../fixtures/paperclipData";
+import { storybookEmptyCostSummary } from "../../fixtures/paperclipData";
 import { Layout } from "@/components/Layout";
 import { Route, Routes } from "@/lib/router";
 import CombinedDashboard from "@/pages/CombinedDashboard";
@@ -25,7 +22,11 @@ function attentionItem(
   const issue = { kind: "issue", id: `issue-${id}`, companyId, title, identifier, status: "in_review", href: `/PAP/issues/${identifier}` };
   return {
     id, companyId, sourceKind, whyNow, severity: "high", rank: 0,
-    subject: sourceKind === "approval" ? { ...issue, kind: "approval", id: `approval-${id}`, title, identifier: null, href: "/PAP/approvals" } : issue,
+    subject: sourceKind === "approval"
+      ? { ...issue, kind: "approval", id: `approval-${id}`, title, identifier: null, href: `/PAP/approvals/approval-${id}` }
+      : sourceKind === "decision"
+        ? { ...issue, kind: "decision", id: `decision-${id}`, href: `/PAP/decisions?decisionId=decision-${id}` }
+        : issue,
     relatedIssue: issue, dismissal: null, obligationKey: null, obligationLeadId: null, detail: null,
     decisionVerbs: [], inlineResolvable: false, activityAt: minutesAgo(minutes), createdAt: minutesAgo(minutes), updatedAt: minutesAgo(minutes),
   } as unknown as AttentionItem;
@@ -35,24 +36,26 @@ const NEEDS_YOU: AttentionItem[] = [
   attentionItem("a1", "approval", "PAP-214", "Hire a QA agent for the release train", "Approval requested by CEO.", 12),
   attentionItem("a2", "failed_run", "PAP-198", "Agent skills installation UX", "Typecheck failed after applying the requested dashboard change.", 40),
   attentionItem("a3", "issue_thread_interaction", "PAP-205", "Pick the onboarding copy", "CodexCoder asked which of two drafts to ship.", 95),
+  attentionItem("a4", "decision", "PAP-231", "Choose a release date", "Pick one of two dates.", 1440),
 ];
 
-function PrimeNeedsYou({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient();
-  useMemo(() => {
-    const feed = {
-      companyId, generatedAt: new Date().toISOString(), totalCount: NEEDS_YOU.length, deskBadgeCount: NEEDS_YOU.length,
-      viewCounts: { mine: NEEDS_YOU.length, unassigned: 0, company: 0, archived: 0, all: NEEDS_YOU.length },
-      nextCursor: null, countsBySourceKind: {} as AttentionFeed["countsBySourceKind"], items: NEEDS_YOU,
-    } as AttentionFeed;
-    queryClient.setQueryData(coordinatorAttentionQueryKey(companyId, storybookAuthSession.user!.id, "mine"), feed);
-  }, [queryClient]);
-  return <>{children}</>;
+function attentionFeed(): AttentionFeed {
+  return {
+    companyId, generatedAt: new Date().toISOString(), totalCount: NEEDS_YOU.length, deskBadgeCount: NEEDS_YOU.length,
+    viewCounts: { mine: NEEDS_YOU.length, unassigned: 0, company: 0, archived: 0, all: NEEDS_YOU.length },
+    nextCursor: null, countsBySourceKind: {},
+    items: [
+      ...NEEDS_YOU,
+      {
+        ...attentionItem("evidence", "issue_thread_interaction", "PAP-214", "Duplicate approval evidence", "Already represented by the approval.", 16),
+        obligationLeadId: "a1",
+      },
+    ],
+  } as AttentionFeed;
 }
 
 function RoutedDashboardPage() {
   return (
-    <PrimeNeedsYou>
     <PluginLauncherProvider>
       <Routes>
         <Route path="/:companyPrefix" element={<Layout />}>
@@ -60,7 +63,6 @@ function RoutedDashboardPage() {
         </Route>
       </Routes>
     </PluginLauncherProvider>
-    </PrimeNeedsYou>
   );
 }
 
@@ -69,6 +71,7 @@ const meta = {
   title: "Oversight and operation/Dashboards and audit trails/Dashboard (Mobile)",
   component: RoutedDashboardPage,
   beforeEach: () => installFixtureApi([
+    { path: `/api/companies/${companyId}/attention`, read: attentionFeed },
     { path: `/api/companies/${companyId}/costs/summary`, read: () => storybookEmptyCostSummary },
     { path: `/api/companies/${companyId}/costs/by-agent`, read: () => [] },
     { path: `/api/companies/${companyId}/costs/by-project`, read: () => [] },
@@ -96,6 +99,20 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+async function expectCompactNeedsYou() {
+  const list = document.querySelector<HTMLElement>("#needs-you");
+  if (!list) throw new Error("Needs you list is missing");
+  await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(NEEDS_YOU.length));
+  const rows = within(list).getAllByRole("listitem");
+  for (const [index, row] of rows.entries()) {
+    const link = within(row).getByRole("link");
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", NEEDS_YOU[index].subject.href ?? "");
+    await expect(row.querySelector("time")).toBeVisible();
+    await expect(row.querySelector('[data-slot="badge"], [data-slot="avatar"]')).toBeNull();
+  }
+}
+
 export const DashboardMobile: Story = {
   globals: { viewport: { value: "mobile", isRotated: false } },
   parameters: {
@@ -107,6 +124,7 @@ export const DashboardMobile: Story = {
     const page = within(document.body);
     await expect(await page.findByRole("heading", { name: "Now" })).toBeVisible();
     await expect(await page.findByRole("heading", { name: "Needs you" })).toBeVisible();
+    await expectCompactNeedsYou();
     await waitFor(() => expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth));
   },
 };
@@ -120,6 +138,7 @@ export const DashboardDesktop: Story = {
     const page = within(document.body);
     await expect(await page.findByRole("heading", { name: "Now" })).toBeVisible();
     await expect(await page.findByRole("heading", { name: "Needs you" })).toBeVisible();
+    await expectCompactNeedsYou();
     await expect(await page.findByRole("heading", { name: "Finished" })).toBeVisible();
   },
 };

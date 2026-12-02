@@ -550,7 +550,7 @@ function MatchedIssueList({ queries, mentioned }: { queries: StatusCardDryRun["q
   if (matched.length === 0 && mentionedOnly.length === 0) {
     return (
       <div className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-        The compiled query matches no issues right now.
+        The query matches no tasks right now.
       </div>
     );
   }
@@ -620,7 +620,7 @@ function ChangeRow({ change }: { change: StatusCardUpdate["changes"][number] }) 
 }
 
 function describeChangeKind(changeKind: string): string {
-  if (changeKind === "entered_query" || changeKind === "new") return "new issue matched the query";
+  if (changeKind === "entered_query" || changeKind === "new") return "new task matched the query";
   if (changeKind === "left_query") return "left the query";
   return changeKind.replace(/_/g, " ");
 }

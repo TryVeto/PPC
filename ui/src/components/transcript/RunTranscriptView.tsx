@@ -869,7 +869,7 @@ function TranscriptProviderActivity({ block, density }: { block: Extract<Transcr
   const children = Array.isArray(block.payload.children) ? block.payload.children.map(asRecord).filter((value): value is Record<string, unknown> => value !== null) : [];
   const sources = Array.isArray(block.payload.sources) ? block.payload.sources.map(asRecord).filter((value): value is Record<string, unknown> => value !== null) : [];
   const output = typeof block.payload.output === "string" ? block.payload.output.slice(-(8 * 1024)) : "";
-  return <div className={cn("rounded-xl border p-2", block.status === "failed" ? "border-(--rf-failed)/30 bg-red-500/[0.05]" : "border-border/70 bg-muted/20")} data-provider-family={block.family}>
+  return <div className={cn("rounded-xl border p-2", block.status === "failed" ? "border-(--rf-failed)/30 bg-(--rf-failed-bg)" : "border-border/70 bg-muted/20")} data-provider-family={block.family}>
     <button type="button" className="flex min-h-8 w-full items-center gap-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
       <span aria-hidden="true">{block.status === "running" ? "⏳" : block.status === "failed" ? "✕" : block.status === "interrupted" ? "■" : "✓"}</span>
       <strong className={cn("font-mono", density === "compact" ? "text-(length:--text-micro)" : "text-xs")}>{block.title}</strong>
@@ -1050,7 +1050,7 @@ function TranscriptToolCard({
         : "text-(--rf-done)";
   const detailsClass = cn(
     "space-y-3",
-    block.status === "error" && "rounded-xl border border-(--rf-failed)/20 bg-red-500/[0.06] p-3",
+    block.status === "error" && "rounded-xl border border-(--rf-failed)/20 bg-(--rf-failed-bg) p-3",
   );
   const iconClass = cn(
     "mt-0.5 h-3.5 w-3.5 shrink-0",
@@ -1067,7 +1067,7 @@ function TranscriptToolCard({
       : summarizeToolResult(block.result, block.isError, density);
 
   return (
-    <div className={cn(block.status === "error" && "rounded-xl border border-(--rf-failed)/20 bg-red-500/[0.04] p-3")}>
+    <div className={cn(block.status === "error" && "rounded-xl border border-(--rf-failed)/20 bg-(--rf-failed-bg) p-3")}>
       <div className="flex items-start gap-2">
         {block.status === "error" ? (
           <CircleAlert className={iconClass} />
@@ -1172,7 +1172,7 @@ function TranscriptCommandGroup({
       : "text-foreground/70";
 
   return (
-    <div className={cn(showExpandedErrorState && "rounded-xl border border-(--rf-failed)/20 bg-red-500/[0.04] p-3")}>
+    <div className={cn(showExpandedErrorState && "rounded-xl border border-(--rf-failed)/20 bg-(--rf-failed-bg) p-3")}>
       <div
         role="button"
         tabIndex={0}
@@ -1196,7 +1196,7 @@ function TranscriptCommandGroup({
                 "inline-flex h-6 w-6 items-center justify-center rounded-full border",
                 index > 0 && "-ml-1.5",
                 isRunning
-                  ? "border-(--rf-live)/25 bg-blue-500/[0.08] text-(--rf-live)"
+                  ? "border-(--rf-live)/25 bg-(--rf-live-bg) text-(--rf-live)"
                   : "border-border/70 bg-background text-foreground/55",
               )}
             >
@@ -1241,16 +1241,16 @@ function TranscriptCommandGroup({
         </button>
       </div>
       {open && (
-        <div className={cn("mt-3 space-y-3", hasError && "rounded-xl border border-(--rf-failed)/20 bg-red-500/[0.06] p-3")}>
+        <div className={cn("mt-3 space-y-3", hasError && "rounded-xl border border-(--rf-failed)/20 bg-(--rf-failed-bg) p-3")}>
           {block.items.map((item, index) => (
             <div key={`${item.ts}-${index}`} className="space-y-2">
               <div className="flex items-center gap-2">
                 <span className={cn(
                   "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
                   item.status === "error"
-                    ? "border-(--rf-failed)/25 bg-red-500/[0.08] text-(--rf-failed)"
+                    ? "border-(--rf-failed)/25 bg-(--rf-failed-bg) text-(--rf-failed)"
                     : item.status === "running"
-                      ? "border-(--rf-live)/25 bg-blue-500/[0.08] text-(--rf-live)"
+                      ? "border-(--rf-live)/25 bg-(--rf-live-bg) text-(--rf-live)"
                       : "border-border/70 bg-background text-foreground/55",
                 )}>
                   <TerminalSquare className="h-3 w-3" />
@@ -1333,9 +1333,9 @@ function TranscriptToolGroup({
                   "inline-flex h-6 w-6 items-center justify-center rounded-full border",
                   index > 0 && "-ml-1.5",
                   isItemRunning
-                    ? "border-(--rf-live)/25 bg-blue-500/[0.08] text-(--rf-live)"
+                    ? "border-(--rf-live)/25 bg-(--rf-live-bg) text-(--rf-live)"
                     : isItemError
-                      ? "border-(--rf-failed)/25 bg-red-500/[0.08] text-(--rf-failed)"
+                      ? "border-(--rf-failed)/25 bg-(--rf-failed-bg) text-(--rf-failed)"
                       : "border-border/70 bg-background text-foreground/55",
                 )}
               >
@@ -1377,9 +1377,9 @@ function TranscriptToolGroup({
                 <span className={cn(
                   "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
                   item.status === "error"
-                    ? "border-(--rf-failed)/25 bg-red-500/[0.08] text-(--rf-failed)"
+                    ? "border-(--rf-failed)/25 bg-(--rf-failed-bg) text-(--rf-failed)"
                     : item.status === "running"
-                      ? "border-(--rf-live)/25 bg-blue-500/[0.08] text-(--rf-live)"
+                      ? "border-(--rf-live)/25 bg-(--rf-live-bg) text-(--rf-live)"
                       : "border-border/70 bg-background text-foreground/55",
                 )}>
                   <ToolFamilyIcon name={item.name} className="h-3 w-3" />
@@ -1462,7 +1462,7 @@ function TranscriptEventRow({
   const compact = density === "compact";
   const toneClasses =
     block.tone === "error"
-      ? "rounded-xl border border-(--rf-failed)/20 bg-red-500/[0.06] p-3 text-(--rf-failed)"
+      ? "rounded-xl border border-(--rf-failed)/20 bg-(--rf-failed-bg) p-3 text-(--rf-failed)"
       : block.tone === "warn"
         ? "text-(--rf-held)"
         : block.tone === "info"
@@ -1530,7 +1530,7 @@ function TranscriptDiffGroup({
     : "diff";
 
   return (
-    <div className="rounded-xl border border-(--rf-live)/20 bg-blue-500/[0.04] p-2">
+    <div className="rounded-xl border border-(--rf-live)/20 bg-(--rf-live-bg) p-2">
       <div
         role="button"
         tabIndex={0}
@@ -1561,7 +1561,7 @@ function TranscriptDiffGroup({
             switch (hunk.changeType) {
               case "remove":
                 return (
-                  <span key={key} className="block bg-red-500/[0.10] text-(--rf-failed) -mx-2 px-2">
+                  <span key={key} className="block bg-(--diff-remove-bg) text-(--rf-failed) -mx-2 px-2">
                     <span className="select-none mr-2 text-(--rf-failed) dark:text-(--rf-failed)/50">-</span>
                     {hunk.text}
                     {"\n"}
@@ -1569,7 +1569,7 @@ function TranscriptDiffGroup({
                 );
               case "add":
                 return (
-                  <span key={key} className="block bg-emerald-500/[0.10] text-(--rf-done) -mx-2 px-2">
+                  <span key={key} className="block bg-(--diff-add-bg) text-(--rf-done) -mx-2 px-2">
                     <span className="select-none mr-2 text-(--rf-done) dark:text-(--rf-done)/50">+</span>
                     {hunk.text}
                     {"\n"}
@@ -1616,7 +1616,7 @@ function TranscriptStderrGroup({
   const [open, setOpen] = useState(false);
   const compact = density === "compact";
   return (
-    <div className="rounded-xl border border-(--rf-held)/20 bg-amber-500/[0.06] p-2 text-(--rf-held)">
+    <div className="rounded-xl border border-(--rf-held)/20 bg-(--rf-held-bg) p-2 text-(--rf-held)">
       <div
         role="button"
         tabIndex={0}
@@ -1652,7 +1652,7 @@ function TranscriptSystemGroup({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="rounded-xl border border-(--rf-live)/20 bg-blue-500/[0.04] p-2 text-(--rf-live)">
+    <div className="rounded-xl border border-(--rf-live)/20 bg-(--rf-live-bg) p-2 text-(--rf-live)">
       <div
         role="button"
         tabIndex={0}

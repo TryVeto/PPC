@@ -36,7 +36,6 @@ import {
 import { deriveInitials } from "@/components/Identity";
 import { Kbd } from "@/components/Kbd";
 
-/** "Loops" is the name the app shows for routines. Routes, API calls and types keep "routine". */
 
 export type LoopsScope = "mine" | "all";
 export type LoopTriggerKind = "schedule" | "webhook" | "heartbeat" | "api" | "manual";
@@ -184,7 +183,7 @@ export function LoopsHeader({
   const filtersActive = triggerFilter.length > 0 || projectFilter.length > 0 || agentFilter.length > 0 || hiddenFiltersActive;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border pb-3">
-      <h1 className="text-base font-medium text-foreground">Loops</h1>
+      <h1 className="text-base font-medium text-foreground">Routines</h1>
       <div role="group" aria-label="Whose loops" className="flex items-center gap-1">
         {(["mine", "all"] as const).map((value) => (
           <button
@@ -194,7 +193,7 @@ export function LoopsHeader({
             onClick={() => onScopeChange(value)}
             className="h-7 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-(--rf-hover) aria-pressed:text-foreground"
           >
-            {value === "mine" ? "My loops" : "All"}
+            {value === "mine" ? "My routines" : "All"}
           </button>
         ))}
       </div>

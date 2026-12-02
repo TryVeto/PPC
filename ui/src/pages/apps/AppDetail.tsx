@@ -286,7 +286,7 @@ function StandardAppDetail({ renderActions, renderAgentSettings, renderConnectio
   useEffect(() => {
     if (!activeTab) return;
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Apps", href: "/apps" },
       ...(pluginHref ? [{ label: baseAppName, href: pluginHref }] : []),
       { label: appName },
     ]);
@@ -605,7 +605,7 @@ function StandardAppDetail({ renderActions, renderAgentSettings, renderConnectio
       {authorization.fallback}
       {workspaceGate.dialog}
       <div className="flex flex-col gap-4">
-      <ConnectionBackLink label={pluginHref ? baseAppName : "Plugins"} href={pluginHref ?? "/apps"} />
+      <ConnectionBackLink label={pluginHref ? baseAppName : "Apps"} href={pluginHref ?? "/apps"} />
       <AppDetailHeader
         appName={appName}
         connection={connection}

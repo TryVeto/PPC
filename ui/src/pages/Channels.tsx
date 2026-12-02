@@ -218,7 +218,7 @@ function Comment({
         <span className="flex flex-wrap items-baseline gap-x-2 pr-24">
           <span className="text-[15px] font-semibold">{message.authorName}</span>
           {message.authorAgentId ? (
-            <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Agent</span>
+            <span className="text-nano text-muted-foreground">Agent</span>
           ) : null}
           <span className="text-[13px] text-muted-foreground" title={formatDateTime(message.createdAt)}>
             {relativeTime(message.createdAt)}

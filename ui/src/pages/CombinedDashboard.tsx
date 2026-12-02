@@ -22,7 +22,7 @@ import { useDialogActions } from "@/context/DialogContext";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "@/hooks/useSharedPolling";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { queryKeys } from "@/lib/queryKeys";
-import { Link } from "@/lib/router";
+import { Link, useLocation } from "@/lib/router";
 import { derivePausedAgentBanner } from "./Dashboard";
 
 function DashboardBanners({ companyId, agents, agentsRefreshing, budgets }: {
@@ -94,6 +94,13 @@ function DashboardBanners({ companyId, agents, agentsRefreshing, budgets }: {
 }
 
 function CompanyDashboard({ companyId }: { companyId: string }) {
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (hash !== "#needs-you") return;
+    const section = document.getElementById("needs-you");
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView?.({ block: "start" });
+  }, [hash, key]);
   const [range, setRange] = useState<OverviewRange>("7d");
   const [filter, setFilter] = useState<OverviewFilter>(EMPTY_OVERVIEW_FILTER);
   const completedWork = useCompletedWork({ companyId, range, filter });
@@ -132,6 +139,9 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
           </div>
         </div>
       </header>
+      <div id="needs-you" tabIndex={-1} className="scroll-mt-4 focus-visible:outline-ring">
+        <NeedsYouPanel companyId={companyId} />
+      </div>
       <OverviewFilterChips filter={filter} onChange={setFilter} agents={agentOptions} projects={projectOptions} />
 
       <DashboardBanners companyId={companyId} agents={agents.data} agentsRefreshing={agents.isFetching} budgets={dashboard.data?.budgets} />
@@ -139,8 +149,6 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
       <QueryView query={dashboard} action="load company metrics">
         {(summary) => <CompanyMetricStrip summary={summary} />}
       </QueryView>
-
-      <NeedsYouPanel companyId={companyId} />
 
       <div className="@container">
         <div className="grid min-w-0 items-start gap-4 @4xl:grid-cols-3">

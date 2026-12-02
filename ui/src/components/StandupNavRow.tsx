@@ -12,7 +12,7 @@ export function StandupNavRow() {
       active ? "bg-accent text-accent-foreground" : "hover:bg-accent/60",
     )}>
     <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted">
-      <Sunrise className="size-4 text-amber-500" />
+      <Sunrise className="size-4" />
     </span>
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-sm font-medium">Standup</span>

@@ -41,7 +41,7 @@ export function GatewaysList() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Apps", href: "/apps" },
       { label: "Gateways" },
     ]);
     return () => setBreadcrumbs([]);

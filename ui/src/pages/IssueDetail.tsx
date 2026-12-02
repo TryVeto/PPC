@@ -7776,7 +7776,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
   const previewAffectedAgentCount =
     treeControlPreview?.totals.affectedAgents ?? 0;
   const reopenComposerHint = closedIsolatedWorkspaceReopenPending
-    ? "This issue's isolated workspace was archived. Your next comment or resume reopens it and rebuilds the worktree."
+    ? "This task's isolated workspace was archived. Your next comment or resume reopens it and rebuilds the worktree."
     : null;
   const composerHint = activePauseHold ? null : reopenComposerHint;
   const queuedCommentReason: "hold" | "active_run" | "other" = activePauseHold
@@ -8144,7 +8144,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
               size="icon-xs"
               onClick={() => setFileViewerPromptOpen(true)}
               title="Open file... (g f)"
-              aria-label="Open file in this issue"
+              aria-label="Open file in this task"
             >
               <FileCode2 className="h-4 w-4" />
             </Button>

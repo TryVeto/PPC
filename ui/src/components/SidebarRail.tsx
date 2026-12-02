@@ -7,7 +7,6 @@ import {
   Compass,
   FolderOpen,
   Inbox,
-  ShieldCheck,
   House,
   MessageCircle,
   Package,
@@ -17,7 +16,6 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabled";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
@@ -28,8 +26,7 @@ import {
 } from "@/lib/nav-shortcuts";
 import { useCompany } from "../context/CompanyContext";
 import { useSidebar } from "../context/SidebarContext";
-import { useApprovalQueue } from "../hooks/useApprovalQueue";
-import { useInboxBadge } from "../hooks/useInboxBadge";
+import { useCoordinatorAttentionCount } from "../hooks/useCoordinatorAttentionCount";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { cn } from "../lib/utils";
 import { HotkeyTooltip } from "./HotkeyTooltip";
@@ -82,11 +79,8 @@ export function SidebarRail() {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const { enabled: agentChatEnabled } = useAgentChatEnabled();
   const { agentTotal, sessionTotal } = useWorkStatus();
-  const { enabled: combinedInboxTasks } = useCombinedInboxTasksEnabled();
   const { enabled: showResponsibilities } = useResponsibilitiesEnabled();
-  const inboxBadge = useInboxBadge(selectedCompanyId);
-  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
-  const inboxTone = inboxBadge.failedRuns > 0 ? "danger" : "default";
+  const attentionCount = useCoordinatorAttentionCount(selectedCompanyId);
 
   return (
     <aside
@@ -121,29 +115,12 @@ export function SidebarRail() {
           icon={House}
           shortcut={navShortcutKeys("home")}
         />
-        {combinedInboxTasks ? null : (
-          <SidebarNavItem
-            compact
-            to="/inbox"
-            label="Inbox"
-            icon={Inbox}
-            badge={inboxBadge.inbox}
-            badgeLabel="unread"
-            badgeTone={inboxTone}
-            alert={inboxBadge.failedRuns > 0}
-            shortcut={navShortcutKeys("inbox")}
-          />
-        )}
-        <SidebarNavItem compact to="/approvals" label="Approvals" icon={ShieldCheck} badge={pendingApprovals} badgeLabel="pending approvals" shortcut={navShortcutKeys("approvals")} />
+        <SidebarNavItem compact to="/overview#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
         <SidebarNavItem
           compact
           to="/issues"
           label="Tasks"
           icon={CircleCheck}
-          badge={combinedInboxTasks ? inboxBadge.inbox : undefined}
-          badgeLabel="unread"
-          badgeTone={inboxTone}
-          alert={combinedInboxTasks && inboxBadge.failedRuns > 0}
           shortcut={navShortcutKeys("tasks")}
         />
         {agentChatEnabled ? (
@@ -168,8 +145,8 @@ export function SidebarRail() {
         <span className="my-1.5 h-px w-6 shrink-0 bg-border" aria-hidden="true" />
 
         <SidebarNavItem compact to="/projects" label="Projects" icon={FolderOpen} shortcut={navShortcutKeys("projects")} />
-        <SidebarNavItem compact to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
-        <SidebarNavItem compact to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
+        <SidebarNavItem compact to="/routines" label="Routines" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+        <SidebarNavItem compact to="/artifacts" label="Artifacts" icon={Package} shortcut={navShortcutKeys("files")} />
         <SidebarNavItem compact to="/agents" label="All agents" icon={Users} shortcut={navShortcutKeys("agents")} />
       </nav>
 
