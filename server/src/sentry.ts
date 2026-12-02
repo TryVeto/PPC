@@ -71,7 +71,7 @@
 // `instrumentation.ts`.
 
 import os from "node:os";
-import type { HeartbeatRunStatus } from "@paperclipai/shared";
+import type { HeartbeatRunStatus, RunStartupStage } from "@paperclipai/shared";
 import { AdapterStopTimeoutError } from "./services/adapter-stop-timeout.js";
 import { CloudPortfolioError } from "./services/cloud-portfolio-error.js";
 import { SecretSensitiveRequestError } from "./middleware/secret-sensitive-request-error.js";
@@ -108,6 +108,7 @@ interface SentryCaptureContext {
 /** The subset of the `@sentry/node` client surface this gate calls. */
 interface SentryHandle {
   captureException(error: unknown, context?: SentryCaptureContext): string;
+  captureMessage(message: string, context: SentryCaptureContext & { level: "warning" }): string;
   captureCheckIn?(checkIn: SentryCheckIn, monitorConfig?: SentryMonitorConfig): string;
   close(timeout?: number): Promise<boolean>;
 }
@@ -122,11 +123,9 @@ export interface SentryMonitorSchedule {
   maxRuntimeMinutes: number;
 }
 
-interface SentryCheckIn {
-  monitorSlug: string;
-  status: SentryCheckInStatus;
-  duration?: number;
-}
+type SentryCheckIn =
+  | { monitorSlug: string; status: "in_progress" }
+  | { monitorSlug: string; status: "ok" | "error"; duration?: number };
 
 interface SentryMonitorConfig {
   schedule: { type: "interval"; value: number; unit: "minute" };
@@ -161,6 +160,124 @@ export function sentryEnabled(): boolean {
 
 let sentryHandle: SentryHandle | null = null;
 let shutdownPromise: Promise<void> | null = null;
+const slowWarnings = new Map<string, number>();
+const SLOW_WARNING_INTERVAL_MS = 10 * 60_000;
+
+export function sentrySlowWarningsEnabled(): boolean {
+  return sentryHandle !== null;
+}
+
+function slowThreshold(value: string | undefined, fallback: number): number {
+  const ms = Number(value);
+  return Number.isFinite(ms) && ms > 0 ? ms : fallback;
+}
+
+export function slowAgentStartThreshold(): number {
+  return slowThreshold(process.env.PAPERCLIP_SENTRY_SLOW_START_MS, 60_000);
+}
+
+export function slowApiRequestThreshold(): number {
+  return slowThreshold(process.env.PAPERCLIP_SENTRY_SLOW_REQUEST_MS, 5_000);
+}
+
+function captureSlowWarning(message: string, context: SentryCaptureContext): void {
+  if (!sentryHandle) return;
+  const key = JSON.stringify(context.fingerprint);
+  const now = performance.now();
+  // Capture times are inserted in order. Expire old keys without a timer.
+  for (const [fingerprint, capturedAt] of slowWarnings) {
+    if (now - capturedAt < SLOW_WARNING_INTERVAL_MS) break;
+    slowWarnings.delete(fingerprint);
+  }
+  if (slowWarnings.has(key)) return;
+  slowWarnings.set(key, now);
+  try {
+    sentryHandle.captureMessage(message, { ...context, level: "warning" });
+  } catch (err) {
+    console.error("[paperclip] Sentry slow warning capture failed", err);
+  }
+}
+
+export function captureSlowApiRequest(method: string, routePattern: string, totalMs: number): void {
+  if (!sentryHandle || totalMs <= slowApiRequestThreshold()) return;
+  captureSlowWarning(`Slow API request: ${method} ${routePattern}`, {
+    fingerprint: ["slow-api-request", method, routePattern],
+    tags: { event_kind: "slow_api_request", http_method: method, route_pattern: routePattern },
+    contexts: { slow_api_request: { total_ms: Math.round(totalMs) } },
+  });
+}
+
+type StartupPhase = { name: string; startedAtMs: number; endedAtMs: number };
+type SlowStartReference = SentryRunReference & { taskId?: string | null };
+
+function slowStartTags(reference: SlowStartReference) {
+  return {
+    event_kind: "slow_agent_start",
+    run_id: reference.runId,
+    ...(reference.companyId ? { company_id: reference.companyId } : {}),
+    ...(reference.agentId ? { agent_id: reference.agentId } : {}),
+    ...(reference.taskId ? { task_id: reference.taskId } : {}),
+  };
+}
+
+export function watchSlowAgentStart(
+  reference: SlowStartReference,
+  startedAtMs: number,
+  readStage: () => RunStartupStage | "awaiting_agent_activity",
+  readStep?: () => { name: string; startedAtMs: number } | undefined,
+) {
+  if (!sentryHandle) return undefined;
+
+  let finished = false;
+  const delay = Math.max(1, Math.floor(slowAgentStartThreshold() - (Date.now() - startedAtMs)) + 1);
+  const timer = delay <= 2_147_483_647 ? setTimeout(() => {
+    finished = true;
+    const stage = readStage();
+    const step = readStep?.();
+    const now = Date.now();
+    captureSlowWarning(`Slow agent start: ${stage}`, {
+      fingerprint: ["slow-agent-start", stage],
+      tags: { ...slowStartTags(reference), startup_stage: stage, ...(step ? { startup_step: step.name } : {}) },
+      contexts: { slow_agent_start: { total_ms: now - startedAtMs, ...(step ? { startup_step_ms: now - step.startedAtMs } : {}) } },
+    });
+  }, delay).unref() : undefined;
+
+  function stop() {
+    finished = true;
+    clearTimeout(timer);
+  }
+
+  return {
+    agentWorking(at: number, phases: readonly StartupPhase[]) {
+      if (finished) return;
+      stop();
+      // First activity can arrive ahead of a timer delayed by the event loop.
+      captureSlowAgentStart(reference, { totalMs: at - startedAtMs, phases });
+    },
+    stop,
+  };
+}
+
+export function captureSlowAgentStart(
+  reference: SlowStartReference,
+  startup: { totalMs: number; phases: readonly StartupPhase[] },
+): void {
+  if (!sentryHandle || startup.totalMs <= slowAgentStartThreshold()) return;
+  const phases = startup.phases.map(phase => ({ name: phase.name, durationMs: phase.endedAtMs - phase.startedAtMs }));
+  let slowest = { name: "unattributed", durationMs: 0 };
+  for (const phase of phases) {
+    if (phase.durationMs > slowest.durationMs) slowest = phase;
+  }
+  captureSlowWarning(`Slow agent start: ${slowest.name}`, {
+    fingerprint: ["slow-agent-start", slowest.name],
+    tags: { ...slowStartTags(reference), slowest_phase: slowest.name },
+    contexts: {
+      slow_agent_start: { total_ms: startup.totalMs, slowest_ms: slowest.durationMs },
+      // Parallel arrays preserve order and repeated phases through SDK normalization.
+      preparation_phases: { names: phases.map(phase => phase.name), durations_ms: phases.map(phase => phase.durationMs) },
+    },
+  });
+}
 
 /**
  * Resolves once the Sentry SDK has started, or once bootstrap has failed and
@@ -278,7 +395,9 @@ export function captureCheckIn(
   if (!sentryHandle?.captureCheckIn) return;
   try {
     sentryHandle.captureCheckIn(
-      { monitorSlug, status, ...(durationSeconds === undefined ? {} : { duration: durationSeconds }) },
+      status === "in_progress"
+        ? { monitorSlug, status }
+        : { monitorSlug, status, ...(durationSeconds === undefined ? {} : { duration: durationSeconds }) },
       {
         schedule: { type: "interval", value: schedule.intervalMinutes, unit: "minute" },
         checkinMargin: schedule.checkinMarginMinutes,
@@ -651,6 +770,7 @@ async function bootstrapSentry(dsn: string): Promise<void> {
 
     sentryHandle = {
       captureException: (...args) => Sentry.captureException(...args),
+      captureMessage: (message, context) => Sentry.captureMessage(message, context),
       captureCheckIn: (checkIn, monitorConfig) => Sentry.captureCheckIn(checkIn, monitorConfig),
       close: (timeout) => Sentry.close(timeout),
     };

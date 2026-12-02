@@ -3631,8 +3631,85 @@
     {
       "idx": 520,
       "version": "7",
-      "when": 1796149393769,
-      "tag": "0520_clear_wrecker",
+      "when": 1796152791245,
+      "tag": "0520_finance_bank_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 521,
+      "version": "7",
+      "when": 1796152893961,
+      "tag": "0521_linear_project_bridge",
+      "breakpoints": true
+    },
+    {
+      "idx": 522,
+      "version": "7",
+      "when": 1796156553420,
+      "tag": "0522_company_default_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 523,
+      "version": "7",
+      "when": 1796163169599,
+      "tag": "0523_retros",
+      "breakpoints": true
+    },
+    {
+      "idx": 524,
+      "version": "7",
+      "when": 1796171964780,
+      "tag": "0524_wiki_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 525,
+      "version": "7",
+      "when": 1796174460385,
+      "tag": "0525_company_trigger_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 526,
+      "version": "7",
+      "when": 1796175890485,
+      "tag": "0526_chat_rail",
+      "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1796179007035,
+      "tag": "0527_company_job_type_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1796179007036,
+      "tag": "0528_smart_lord_hawal",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1796179007037,
+      "tag": "0529_personal_snippets",
+      "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1796186029658,
+      "tag": "0530_company_guardrails",
+      "breakpoints": true
+    },
+    {
+      "idx": 531,
+      "version": "7",
+      "when": 1796198993021,
+      "tag": "0531_personal_preferences",
       "breakpoints": true
     }
   ]

@@ -24,6 +24,7 @@ interface SidebarNavItemProps {
   className?: string;
   labelClassName?: string;
   badge?: number;
+  badgeStyle?: "count" | "dot";
   badgeTone?: "default" | "danger" | "warning";
   badgeLabel?: string;
   textBadge?: string;
@@ -39,6 +40,8 @@ interface SidebarNavItemProps {
   trailing?: ReactNode;
   /** Rendered inside the right-aligned status cluster, before the live dot. */
   liveAccessory?: ReactNode;
+  /** Rendered at the right edge on work and conversation rows. */
+  statusIndicator?: ReactNode;
   /** Extra link handlers, such as a task's open-intent prefetch. */
   linkHandlers?: Partial<IssueNavigationPrefetchHandlers>;
   /** Keyboard shortcut shown on the row, e.g. ["G", "I"]. */
@@ -59,6 +62,7 @@ export function SidebarNavItem({
   className,
   labelClassName,
   badge,
+  badgeStyle,
   badgeTone = "default",
   badgeLabel,
   textBadge,
@@ -68,6 +72,7 @@ export function SidebarNavItem({
   active,
   trailing,
   liveAccessory,
+  statusIndicator,
   linkHandlers,
   shortcut,
   compact = false,
@@ -92,6 +97,13 @@ export function SidebarNavItem({
       hasBadge ? (badgeLabel ? `${badge} ${badgeLabel}` : String(badge)) : null,
       hasLive ? `${liveCount} live` : null,
     ].filter(Boolean).join(", ");
+    const compactClassName = (isActive: boolean) => cn(
+      "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
+      isActive
+        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      className,
+    );
     return (
       <HotkeyTooltip label={label} keys={shortcut}>
         <NavLink
@@ -100,20 +112,18 @@ export function SidebarNavItem({
           end={end}
           {...linkHandlers}
           aria-label={srStatus ? `${label}, ${srStatus}` : label}
-          className={({ isActive }) =>
-            cn(
-              "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
-              (active ?? isActive)
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-              className,
-            )
-          }
+          aria-current={active === undefined ? undefined : active ? "page" : false}
+          className={active === undefined ? ({ isActive }) => compactClassName(isActive) : compactClassName(active)}
         >
           <span data-slot="sidebar-nav-icon" className="flex size-4 items-center justify-center" aria-hidden="true">
             {iconElement}
           </span>
-          {dotClass ? (
+          {hasBadge && badgeStyle === "count" ? (
+            <span data-slot="sidebar-rail-count" aria-hidden="true"
+              className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-(--channels-first-needs-you) px-1 text-center text-(length:--channels-first-type-micro) leading-4 font-medium tabular-nums text-(--channels-first-ground)">
+              {badge}
+            </span>
+          ) : statusIndicator ? <span className="absolute right-1.5 top-1.5">{statusIndicator}</span> : dotClass ? (
             <span
               data-slot="sidebar-rail-dot"
               className={cn("absolute right-2 top-2 size-1.5 rounded-full", dotClass)}
@@ -131,6 +141,7 @@ export function SidebarNavItem({
       state={SIDEBAR_SCROLL_RESET_STATE}
       end={end}
       {...linkHandlers}
+      aria-current={active === undefined ? undefined : active ? "page" : false}
       onClick={() => { if (isMobile) setSidebarOpen(false); }}
       className={({ isActive }) =>
         cn(
@@ -183,7 +194,9 @@ export function SidebarNavItem({
           )}
         </span>
       )}
-      {hasBadge && (
+      {hasBadge && badgeStyle === "dot" && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-current"
+        role="img" aria-label={badgeLabel ? `${badge} ${badgeLabel}` : String(badge)} />}
+      {hasBadge && badgeStyle !== "dot" && (
         <Badge variant="ghost"
           aria-label={badgeLabel ? `${badge} ${badgeLabel}` : undefined}
           className={cn(
@@ -199,8 +212,9 @@ export function SidebarNavItem({
         </Badge>
       )}
       {shortcut && shortcut.length > 0 ? (
-        <Kbd keys={shortcut} className="ml-0 pointer-coarse:hidden" />
+        <Kbd reveal keys={shortcut} className="ml-0" />
       ) : null}
+      {statusIndicator}
     </NavLink>
   );
 }

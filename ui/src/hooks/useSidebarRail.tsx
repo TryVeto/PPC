@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 /**
  * Desktop sidebar collapse: the full sidebar folds to an icon rail. The choice
@@ -42,21 +42,32 @@ const NOOP_RAIL: SidebarRailValue = {
 const SidebarRailContext = createContext<SidebarRailValue | null>(null);
 
 /** Owns the collapsed state. Layout calls this once and provides it. */
-export function useSidebarRailState(): SidebarRailValue {
+export function useSidebarRailState(collapseOnEnter = false): SidebarRailValue {
   const [collapsed, setCollapsedState] = useState(readStoredCollapsed);
+  const preferredCollapsed = useRef(collapsed);
+
+  useLayoutEffect(() => {
+    setCollapsedState(collapseOnEnter || preferredCollapsed.current);
+  }, [collapseOnEnter]);
+
+  const remember = useCallback((next: boolean) => {
+    if (collapseOnEnter) return;
+    preferredCollapsed.current = next;
+    writeStoredCollapsed(next);
+  }, [collapseOnEnter]);
 
   const setCollapsed = useCallback((next: boolean) => {
     setCollapsedState(next);
-    writeStoredCollapsed(next);
-  }, []);
+    remember(next);
+  }, [remember]);
 
   const toggleCollapsed = useCallback(() => {
     setCollapsedState((current) => {
       const next = !current;
-      writeStoredCollapsed(next);
+      remember(next);
       return next;
     });
-  }, []);
+  }, [remember]);
 
   return useMemo(() => ({ collapsed, setCollapsed, toggleCollapsed }), [collapsed, setCollapsed, toggleCollapsed]);
 }

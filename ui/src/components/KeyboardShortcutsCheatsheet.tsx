@@ -1,6 +1,7 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Link } from "@/lib/router";
-import { NAV_SHORTCUTS, modKeyLabel } from "@/lib/nav-shortcuts";
+import { HISTORY_SHORTCUTS, NAV_SHORTCUTS, modKeyLabel, newSessionKeys, type NavShortcut } from "@/lib/nav-shortcuts";
 import { GLOBAL_SHORTCUTS, GO_TO_PREFIX, bindingsFor, goToShortcutId, useShortcutOverrides } from "@/lib/shortcut-bindings";
 import { bindingKeycaps, type ShortcutOverrides } from "@/lib/shortcut-overrides";
 
@@ -15,6 +16,33 @@ export interface ShortcutEntry {
 export interface ShortcutSection {
   title: string;
   shortcuts: ShortcutEntry[];
+}
+
+/** Global shortcuts with fixed keys, shown beside the ones a person can set. */
+export function fixedGlobalShortcuts(): ShortcutEntry[] {
+  return [
+    { keys: newSessionKeys(), label: "New session", combo: true },
+    { keys: ["q"], label: "Quick add a task" },
+    { keys: ["⇧", "q"], label: "Ramble tasks out loud", combo: true },
+    { keys: ["⌥", "Space"], label: "Quick add from anywhere, even mid-typing", combo: true },
+    { keys: ["⌥", "⇧", "R"], label: "Quick Ramble from anywhere", combo: true },
+    { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
+    ...HISTORY_SHORTCUTS.map(({ key, label }) => ({
+      keys: [modKeyLabel(), key],
+      label,
+      combo: true,
+    })),
+  ];
+}
+
+/** A go-to destination's name, following the channels-first layout when it is on. */
+export function goToLabel(shortcut: Pick<NavShortcut, "id" | "label">, channelsFirst = false): string {
+  if (!channelsFirst) return shortcut.label;
+  if (shortcut.id === "home") return "Channels";
+  if (shortcut.id === "overview") return "Inbox";
+  if (shortcut.id === "chats") return "Agent chats";
+  if (shortcut.id === "agents") return "Agents";
+  return shortcut.label;
 }
 
 /** Shortcuts that belong to one page and keep fixed keys. */
@@ -63,7 +91,7 @@ export const PAGE_SHORTCUT_SECTIONS: ShortcutSection[] = [
   },
 ];
 
-function buildSections(overrides: ShortcutOverrides): ShortcutSection[] {
+export function buildSections(overrides: ShortcutOverrides, channelsFirst = false): ShortcutSection[] {
   return [
     {
       title: "Global",
@@ -73,7 +101,7 @@ function buildSections(overrides: ShortcutOverrides): ShortcutSection[] {
           const keys = bindingKeycaps(binding);
           return { keys, label: shortcut.label, combo: keys.length > 1 };
         })),
-        { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
+        ...fixedGlobalShortcuts(),
         { keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true },
       ],
     },
@@ -81,7 +109,7 @@ function buildSections(overrides: ShortcutOverrides): ShortcutSection[] {
       title: "Go to",
       shortcuts: NAV_SHORTCUTS.map((shortcut) => ({
         keys: [GO_TO_PREFIX, bindingsFor(goToShortcutId(shortcut.id), overrides)[0] ?? shortcut.key],
-        label: shortcut.label,
+        label: goToLabel(shortcut, channelsFirst),
       })),
     },
     ...PAGE_SHORTCUT_SECTIONS,
@@ -98,7 +126,8 @@ export function KeyCap({ children }: { children: string }) {
 
 export function KeyboardShortcutsCheatsheetContent({ onNavigate }: { onNavigate?: () => void } = {}) {
   const overrides = useShortcutOverrides();
-  const sections = buildSections(overrides);
+  const channelsFirst = useChannelsFirstLayout();
+  const sections = buildSections(overrides, channelsFirst);
   return (
     <>
       <div className="divide-y divide-border border-t border-border">

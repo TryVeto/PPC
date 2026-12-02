@@ -1,10 +1,15 @@
+import { useAttentionBadge } from "@/hooks/useAttentionViews";
+import { channelsFirstSection } from "@/lib/channels-first-navigation";
+import { classifyShellRoute } from "@/lib/shell-navigation";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { closeSessionStripPane, matchSessionStripPath, newSessionDraftId, openSessionStripPane, readSessionStrip, sessionStripHref } from "@/lib/session-strip-url";
 import { closePane, openFreshPane, sessionPanesStore } from "@/lib/session-panes";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Agent } from "@paperclipai/shared";
 import {
+  AudioLines,
   MessagesSquare,
-  ArrowRight,
   Bot,
   ChartNoAxesColumn,
   CircleCheck,
@@ -18,8 +23,9 @@ import {
   Hexagon,
   History,
   Inbox,
+  Keyboard,
   KeyRound,
-  LayoutDashboard,
+  House,
   Library,
   Link2,
   ScrollText,
@@ -38,8 +44,13 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
+  Hash,
+  Layers,
+  LayoutGrid,
+  GitBranch,
+  Lightbulb,
   SquarePen,
-  Stamp,
+  ShieldCheck,
   Sun,
   Target,
   Timer,
@@ -57,14 +68,19 @@ import { StatusIcon } from "@/components/StatusIcon";
 import { recentTaskPathRef } from "@/components/RecentTaskNavItem";
 import { openFeedbackDialog } from "@/components/FeedbackDialog";
 import { Kbd } from "@/components/Kbd";
+import { HotkeyTooltip } from "@/components/HotkeyTooltip";
 import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabled";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useHiddenSettings } from "@/hooks/useHiddenSettings";
 import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { useRecentTasks } from "@/hooks/useRecentTasks";
+import { useInboxBadge } from "@/hooks/useInboxBadge";
+import { usePrimaryAgent } from "@/hooks/usePrimaryAgent";
+import { isAgentTaskTarget } from "@/lib/company-members";
+import { createUuid } from "@/lib/uuid";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
-import { useLocation, useNavigate } from "@/lib/router";
-import { INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
+import { useActiveCompanyPrefix, useLocation, useNavigate } from "@/lib/router";
+import { experimentalSettingsPath, INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { taskStatusIconProps, taskStatusLabel } from "@/lib/task-status-presentation";
 import {
@@ -95,7 +111,9 @@ import {
   type SearchQueryParserContext,
 } from "../lib/search-query-parser";
 import {
-  newTaskKeys,
+  QUICK_ADD_KEYS,
+  QUICK_RAMBLE_KEYS,
+  OPEN_SHORTCUTS_EVENT,
   sidebarToggleKeys,
   modKeyLabel,
   navShortcutKeys,
@@ -149,11 +167,6 @@ const GROUP_BOOST: Record<GroupKey, number> = {
 const SEARCH_ALL_VALUE = "search-all";
 const TASK_SEARCH_LIMIT = 12;
 
-interface PaletteFact {
-  label: string;
-  value: string;
-}
-
 interface PaletteEntry {
   id: string;
   group: GroupKey;
@@ -171,7 +184,8 @@ interface PaletteEntry {
   badge?: string;
   kind: string;
   description?: string;
-  facts?: PaletteFact[];
+  /** Muted text on the right of the row, like "made for you". */
+  hint?: string;
   /** Only offered once the person types, so the empty palette stays short. */
   searchOnly?: boolean;
   /** Remembered in Recent when picked. */
@@ -255,10 +269,16 @@ export function CommandPalette() {
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
+  const channelsFirst = useChannelsFirstLayout();
+  const companyPrefix = useActiveCompanyPrefix();
+  const channelSection = channelsFirst ? channelsFirstSection(classifyShellRoute(location.pathname, companyPrefix ?? undefined).companySegments) : null;
+  const sessionRoute = channelsFirst ? matchSessionStripPath(location.pathname) : null;
+  const sessionRef = sessionRoute?.ref ?? null;
+  const sessionsSearch = sessionRoute ? location.search : "";
   const queryClient = useQueryClient();
   const toast = useOptionalToastActions();
   const { selectedCompanyId, selectedCompany } = useCompany();
-  const { openNewIssue, openNewAgent, openNewProject } = useDialogActions();
+  const { openQuickAdd, openNewAgent, openNewProject } = useDialogActions();
   const { isMobile, setSidebarOpen } = useSidebar();
   const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebarCollapsed } = useSidebarRail();
   const { theme, toggleTheme } = useTheme();
@@ -374,7 +394,53 @@ export function CommandPalette() {
     },
   });
 
-  const agentById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
+  const inboxBadge = useInboxBadge(open ? selectedCompanyId : null);
+  const { count: attentionCount } = useAttentionBadge(selectedCompanyId, { enabled: channelsFirst });
+  const needsYou = channelsFirst ? attentionCount : inboxBadge.inbox;
+  const showStatus = experimentalSettings?.enableStatusCards === true;
+  const showCases = experimentalSettings?.enableCases === true;
+  const showWorkspaces = experimentalSettings?.enableIsolatedWorkspaces === true;
+  const showConferenceRoom = experimentalSettings?.enableConferenceRoomChat === true;
+  const { data: primaryAgent } = usePrimaryAgent(open ? selectedCompanyId : null);
+
+  // Ask AI (⌘↵): the question becomes a task for your main agent, and its answer comes back to your Inbox.
+  const askAgent = useCallback(async (question: string) => {
+    const companyId = selectedCompanyId;
+    if (!companyId || !question) return;
+    const candidates = agents.filter(isAgentTaskTarget);
+    const agent =
+      candidates.find((item) => item.id === primaryAgent?.primaryAgentId) ??
+      candidates.find((item) => item.role === "ceo") ??
+      null;
+    setOpen(false);
+    if (!agent) {
+      toast?.pushToast({ title: "No agent to ask yet", body: "Hire an agent first, then ask again.", tone: "warn" });
+      return;
+    }
+    const title = question.length > 200 ? `${question.slice(0, 197).trimEnd()}…` : question;
+    try {
+      const issue = await issuesApi.create(companyId, {
+        title,
+        description: `${question}\n\nAsked from the command menu. Answer in a comment on this task.`,
+        status: "todo",
+        priority: "medium",
+        assigneeAgentId: agent.id,
+        idempotencyKey: createUuid(),
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.issues.list(companyId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sidebarBadges(companyId) });
+      const ref = issue.identifier ?? issue.id;
+      const prefix = selectedCompany?.issuePrefix?.trim();
+      toast?.pushToast({
+        title: `Asked ${agent.name}: “${question.length > 40 ? `${question.slice(0, 40)}…` : question}”`,
+        body: "The answer lands in your Inbox.",
+        tone: "success",
+        action: prefix ? { label: `Open ${ref}`, href: `/${prefix}/issues/${ref}` } : undefined,
+      });
+    } catch {
+      toast?.pushToast({ title: `Couldn't ask ${agent.name}`, body: "Nothing was sent. Try again.", tone: "error" });
+    }
+  }, [agents, primaryAgent?.primaryAgentId, queryClient, selectedCompany?.issuePrefix, selectedCompanyId, toast]);
 
   const staticEntries = useMemo<PaletteEntry[]>(() => {
     const entries: PaletteEntry[] = [];
@@ -392,7 +458,6 @@ export function CommandPalette() {
         icon,
         kind: "Page",
         remember: true,
-        facts: [{ label: "Opens", value: path }],
         run: () => go(path),
         ...options,
       });
@@ -417,7 +482,6 @@ export function CommandPalette() {
         description,
         remember: true,
         searchOnly: true,
-        facts: [{ label: "Opens", value: path }],
         run: () => go(path),
         ...options,
       });
@@ -425,19 +489,70 @@ export function CommandPalette() {
     const showSetting = (key: string) => !hiddenSettings.has(key);
 
     // Actions
+    if (needsYou > 0) {
+      entries.push({
+        id: "action:review-inbox",
+        group: "actions",
+        title: `Review ${needsYou} ${needsYou === 1 ? "thing" : "things"} that need you`,
+        keywords: ["inbox", "needs me", "attention", "review", "unread"],
+        icon: Inbox,
+        hint: "made for you",
+        kind: "Action",
+        description: "Opens your Inbox.",
+        run: () => go(channelsFirst ? "/inbox/mine" : "/inbox"),
+      });
+    }
     entries.push({
       id: "action:new-task",
       group: "actions",
       title: "New task",
-      keywords: ["create task", "add issue", "new issue", "todo", "ticket"],
+      keywords: ["create task", "add issue", "new issue", "todo", "ticket", "quick add"],
       icon: SquarePen,
-      keys: newTaskKeys(),
+      keys: QUICK_ADD_KEYS,
       kind: "Action",
-      description: "Opens the new task form.",
+      description: "Opens the quick add. p1 sets priority, #project, +agent and @label set the rest.",
       run: () => {
         close();
-        openNewIssue();
+        openQuickAdd();
       },
+    });
+    entries.push({
+      id: "action:ramble",
+      group: "actions",
+      title: "Ramble a few tasks",
+      keywords: ["voice", "dictate", "talk", "hex", "speak", "quick ramble"],
+      icon: AudioLines,
+      keys: QUICK_RAMBLE_KEYS,
+      kind: "Action",
+      description: "Say your tasks out loud. Hex does the listening.",
+      run: () => {
+        close();
+        openQuickAdd({ mode: "ramble" });
+      },
+    });
+    entries.push({
+      id: "action:shortcuts",
+      group: "actions",
+      title: "Show keyboard shortcuts",
+      keywords: ["hotkeys", "keys", "cheatsheet", "help"],
+      icon: Keyboard,
+      keys: ["?"],
+      kind: "Action",
+      description: "Every shortcut on one sheet.",
+      run: () => {
+        close();
+        window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT));
+      },
+    });
+    entries.push({
+      id: "action:usage",
+      group: "actions",
+      title: "Show usage",
+      keywords: ["costs", "spend", "tokens", "billing", "limits"],
+      icon: DollarSign,
+      kind: "Action",
+      description: "What runs cost, by agent and by day.",
+      run: () => go("/activity/costs"),
     });
     if (onIssueDetail && fileViewerEnabled) {
       entries.push({
@@ -508,7 +623,31 @@ export function CommandPalette() {
         openFeedbackDialog();
       },
     });
-    if (!isMobile) {
+    if (channelsFirst) {
+      const current = readSessionStrip(sessionsSearch, sessionRef);
+      entries.push({
+        id: "action:new-session-pane",
+        group: "actions",
+        title: "New session pane",
+        keywords: ["sessions", "pane", "new chat"],
+        icon: MessagesSquare,
+        kind: "Action",
+        run: () => go(sessionStripHref(sessionsSearch, openSessionStripPane(current, newSessionDraftId()))),
+      });
+      const active = current.active;
+      if (active) entries.push({
+        id: "action:close-session-pane",
+        group: "actions",
+        title: "Close session pane",
+        keywords: ["sessions", "pane", "close"],
+        icon: MessagesSquare,
+        keys: [modKeyLabel(), "W"],
+        kind: "Action",
+        searchOnly: true,
+        run: () => go(sessionStripHref(sessionsSearch, closeSessionStripPane(current, active))),
+      });
+    }
+    if (!isMobile && !channelsFirst) {
       entries.push({
         id: "action:new-session-pane",
         group: "actions",
@@ -542,6 +681,8 @@ export function CommandPalette() {
           go(ref ? `/sessions/${encodeURIComponent(ref)}` : "/sessions");
         },
       });
+    }
+    if (channelsFirst ? channelSection !== null : !isMobile) {
       entries.push({
         id: "action:toggle-sidebar",
         group: "actions",
@@ -550,7 +691,7 @@ export function CommandPalette() {
         icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose,
         keys: sidebarToggleKeys(),
         kind: "Action",
-        description: "Shrinks the sidebar to an icon rail, or opens it again.",
+        description: channelsFirst ? "Shows or hides this section’s sidebar." : "Shrinks the sidebar to an icon rail, or opens it again.",
         searchOnly: true,
         run: () => {
           close();
@@ -560,32 +701,50 @@ export function CommandPalette() {
     }
 
     // Pages
-    if (responsibilitiesEnabled) {
-      page("dashboard", "Dashboard", "/responsibilities", Compass, { keywords: ["home", "responsibilities"], keys: navShortcutKeys("home") });
+    if (channelsFirst) {
+      page("channels", "Channels", "/channels", Hash, { keywords: ["home", "channels", "conversations"], keys: navShortcutKeys("home") });
+      page("dashboard", "Home composer", "/home", House, { keywords: ["new task", "new session", "prompt"], searchOnly: true });
+      if (showStatus) page("status", "Status", "/status", LayoutGrid, { searchOnly: true });
+      if (showCases) page("cases", "Cases", "/cases", Layers, { searchOnly: true });
+      if (showWorkspaces) page("workspaces", "Workspaces", "/workspaces", GitBranch, { searchOnly: true });
+      if (showConferenceRoom) page("conference-room", "Conference Room", "/board-chat", MessagesSquare, { searchOnly: true });
+      page("ideas", "Ideas", "/ideas", Lightbulb, { searchOnly: true });
+      page("wiki", "Wiki", "/wiki", Library, { searchOnly: true });
+      page("org", "Org chart", "/org", Users, { searchOnly: true });
+      page("standup", "Standup", "/standup", MessageSquareText, { searchOnly: true });
+      page("retros", "Retros", "/retros", History, { searchOnly: true });
+      page("live-dashboard", "Live dashboard", "/dashboard/live", ChartNoAxesColumn, { searchOnly: true });
+      page("companies", "Organizations", "/companies", Users, { searchOnly: true });
+      page("timeline", "Timeline", "/activity/timeline", History, { searchOnly: true });
+      page("commentary", "Commentary", "/activity/commentary", MessageSquareText, { searchOnly: true });
+      page("decisions", "Decisions", "/decisions", Inbox, { searchOnly: true });
     } else {
-      page("dashboard", "Dashboard", resolveNavShortcutPath("home"), LayoutDashboard, { keywords: ["home"], keys: navShortcutKeys("home") });
+      page("dashboard", "Home", resolveNavShortcutPath("home"), House, { keywords: ["home", "dashboard", "new task", "prompt"], keys: navShortcutKeys("home") });
     }
-    page("inbox", "Inbox", "/decisions", Inbox, {
-      keywords: ["decisions", "approvals", "needs me", "attention", "notifications"],
+    if (responsibilitiesEnabled) {
+      page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"], searchOnly: channelsFirst });
+    }
+    page("inbox", "Inbox", channelsFirst ? "/inbox/mine" : "/decisions", Inbox, {
+      keywords: ["decisions", "approvals", "needs me", "attention", "notifications", ...(channelsFirst ? ["overview"] : [])],
       description: "What's waiting on you: decisions, approvals and questions from agents.",
       keys: navShortcutKeys("inbox"),
     });
+    page("approvals", "Approvals", resolveNavShortcutPath("approvals"), ShieldCheck, { keywords: ["pending", "review", "sign off"], keys: navShortcutKeys("approvals") });
     if (combinedInboxTasksEnabled) {
       page("my-work", "My work", "/issues?view=mine", Inbox, { keywords: ["assigned to me", "mine"] });
     }
-    page("chat", "Agents", "/chats", MessageCircle, { keywords: ["chat", "messages", "conversations", "dm", "talk"], keys: navShortcutKeys("chats") });
+    page("chat", channelsFirst ? "Agent chats" : "Agents", "/chats", MessageCircle, { keywords: ["chat", "messages", "conversations", "dm", "talk"], keys: navShortcutKeys("chats") });
     page("sessions", "Sessions", "/sessions", MessagesSquare, { keywords: ["threads", "work", "conversations", "craft"], keys: navShortcutKeys("sessions") });
     page("rooms", "Rooms", "/rooms", UsersRound, { keywords: ["group chat", "multi-agent", "channels"], searchOnly: true });
     page("tasks", "Tasks", "/issues", CircleCheck, { keywords: ["issues", "tickets", "todo", "board"], keys: navShortcutKeys("tasks") });
     page("projects", "Projects", "/projects", Hexagon, { keywords: ["bets", "cycles"], keys: navShortcutKeys("projects") });
-    page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], keys: navShortcutKeys("overview") });
+    if (!channelsFirst) page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], keys: navShortcutKeys("overview") });
     page("goals", "Goals", "/goals", Target, { keywords: ["objectives", "okrs"], searchOnly: true });
-    page("agents", "All agents", "/agents/all", Bot, { keywords: ["team", "org chart", "employees", "bots"], keys: navShortcutKeys("agents") });
+    page("agents", channelsFirst ? "Agents" : "All agents", "/agents/all", Bot, { keywords: ["team", "org chart", "employees", "bots"], keys: navShortcutKeys("agents") });
     page("routines", "Loops", "/routines", Repeat, { keywords: ["routines", "schedules", "recurring", "cron"], keys: navShortcutKeys("loops") });
     page("artifacts", "Files", "/artifacts", Package, { keywords: ["artifacts", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
     page("skills", "Skills", "/skills", Library, { keywords: ["abilities", "playbooks"], searchOnly: true });
     page("plugins", "Plugins", "/apps", Puzzle, { keywords: ["apps", "integrations", "connections", "tools"], searchOnly: true });
-    page("approvals", "Approvals", "/approvals/pending", Stamp, { keywords: ["pending", "review", "sign off"], searchOnly: true });
     page("audit", "Audit", "/activity", History, { keywords: ["activity", "log", "history", "events"], searchOnly: true });
     page("runs", "Runs", "/activity/runs", Timer, { context: "Audit", keywords: ["executions", "heartbeats", "jobs"], searchOnly: true });
     page("costs", "Costs", "/activity/costs", DollarSign, { context: "Audit", keywords: ["spend", "money", "usage", "billing", "tokens"], searchOnly: true });
@@ -612,6 +771,8 @@ export function CommandPalette() {
       setting("environments", "Environments", `${INSTANCE_SETTINGS_PATH_PREFIX}/environments`, MonitorCog, ["sandbox", "machines", "runtime", "workspaces"], "Where agents run.");
     }
     setting("instructions", "Instructions", "/company/settings/instructions", ScrollText, ["global instructions", "agents.md", "system prompt", "adhd", "prompt", "rules"], "What every agent reads first, on every run.");
+    setting("agent-defaults", "Agent defaults", "/company/settings/agent-defaults", Bot, ["default model", "default connection", "everyday", "light", "gpt", "new agents", "agents settings"], "The connection and model new agents start on.");
+    setting("ai-accounts", "AI accounts", "/company/settings/ai-accounts", Bot, ["openai", "anthropic", "claude", "chatgpt", "openrouter", "model", "subscription", "api key", "llm"], "Model accounts your agents run on.");
     setting("connections", "Connections", "/company/settings/connections", Link2, ["integrations", "oauth", "accounts", "apps"], "Accounts connected to this workspace.");
     if (showSetting("instance.access")) {
       setting("access", "Access", `${INSTANCE_SETTINGS_PATH_PREFIX}/access`, Shield, ["permissions", "sign in", "auth", "security", "roles"], "Who can sign in, and how.");
@@ -622,9 +783,9 @@ export function CommandPalette() {
     if (!isCloud && showSetting("company.import")) {
       setting("import", "Import", "/company/import", Upload, ["restore", "upload"], "Bring a workspace in from an export.");
     }
-    if (showSetting("instance.experimental")) {
-      setting("experimental", "Experimental", `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`, FlaskConical, ["labs", "beta", "feature flags", "flags"], "Features that are still being tried out.");
-    }
+    setting("experimental", "Experimental",
+      experimentalSettingsPath(showSetting("instance.experimental")),
+      FlaskConical, ["labs", "beta", "feature flags", "channels-first layout"], "Features that are still being tried out.");
     if (showSetting("instance.plugins")) {
       setting("system-plugins", "System plugins", `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, Puzzle, ["extensions", "installed plugins"], "Plugins installed on this instance.");
     }
@@ -636,7 +797,6 @@ export function CommandPalette() {
     for (const agent of agents) {
       const ref = agentRouteRef(agent);
       const role = humanize(agent.title) ?? humanize(agent.role);
-      const status = humanize(agent.status);
       const paused = agent.status === "paused";
       const avatar = <AgentAvatar agent={agent} size={20} />;
       entries.push({
@@ -649,11 +809,6 @@ export function CommandPalette() {
         badge: paused ? "Paused" : undefined,
         kind: "Agent",
         remember: true,
-        facts: [
-          ...(role ? [{ label: "Role", value: role }] : []),
-          ...(status ? [{ label: "Status", value: status }] : []),
-          ...(agent.adapterType ? [{ label: "Runs on", value: humanize(agent.adapterType) ?? agent.adapterType }] : []),
-        ],
         run: () => go(agentUrl(agent)),
       });
       for (const section of AGENT_DETAIL_NAVIGATION) {
@@ -671,10 +826,6 @@ export function CommandPalette() {
             kind: `${section.label} page`,
             searchOnly: true,
             remember: true,
-            facts: [
-              { label: "Agent", value: agent.name },
-              { label: "Opens", value: path },
-            ],
             run: () => go(path),
           });
         }
@@ -723,7 +874,6 @@ export function CommandPalette() {
         description: project.description ?? undefined,
         searchOnly: true,
         remember: true,
-        facts: [{ label: "Opens", value: path }],
         run: () => go(path),
       });
     }
@@ -734,6 +884,14 @@ export function CommandPalette() {
   }, [
     agents,
     close,
+    channelsFirst,
+    channelSection,
+    showStatus,
+    showCases,
+    showWorkspaces,
+    showConferenceRoom,
+    sessionRef,
+    sessionsSearch,
     combinedInboxTasksEnabled,
     fileViewerEnabled,
     go,
@@ -742,9 +900,10 @@ export function CommandPalette() {
     isMobile,
     sidebarCollapsed,
     toggleSidebarCollapsed,
+    needsYou,
     onIssueDetail,
     openNewAgent,
-    openNewIssue,
+    openQuickAdd,
     openNewProject,
     projects,
     responsibilitiesEnabled,
@@ -754,7 +913,6 @@ export function CommandPalette() {
 
   const taskEntry = useCallback((task: PaletteTask, fallbackScore?: number): PaletteEntry => {
     const path = `/issues/${recentTaskPathRef(task)}`;
-    const assignee = task.assigneeAgentId ? agentById.get(task.assigneeAgentId) : undefined;
     return {
       id: `task:${task.id}`,
       group: "tasks",
@@ -765,14 +923,9 @@ export function CommandPalette() {
       kind: "Task",
       remember: false,
       fallbackScore,
-      facts: [
-        { label: "Status", value: taskStatusLabel(task.displayStatus ?? task.status) },
-        ...(assignee ? [{ label: "Assignee", value: assignee.name }] : []),
-        { label: "Opens", value: path },
-      ],
       run: () => go(path),
     };
-  }, [agentById, go]);
+  }, [go]);
 
   const groups = useMemo<RankedGroup[]>(() => {
     if (!searching) {
@@ -792,7 +945,7 @@ export function CommandPalette() {
         staticEntries.filter((entry) => entry.group === group && !entry.searchOnly).slice(0, cap).map(unranked);
       return [
         { key: "recent", rows: recentRows },
-        { key: "actions", rows: pick("actions", 5) },
+        { key: "actions", rows: pick("actions", 7) },
         { key: "goto", rows: pick("goto", 10) },
         { key: "agents", rows: pick("agents", 8) },
       ] satisfies RankedGroup[];
@@ -853,21 +1006,6 @@ export function CommandPalette() {
     setSelected(firstValue);
   }, [firstValue, searchQuery]);
 
-  const selectedRow =
-    visibleRows.find((row) => row.entry.id === selected) ??
-    (searching && selected === SEARCH_ALL_VALUE
-      ? unranked({
-          id: SEARCH_ALL_VALUE,
-          group: "actions",
-          title: `Search everything for “${searchQuery}”`,
-          icon: Search,
-          kind: "Search",
-          description: "Looks inside task titles, descriptions, comments and documents.",
-          keys: [modKeyLabel(), "↵"],
-          run: goFullSearch,
-        })
-      : null);
-
   function choose(entry: PaletteEntry) {
     if (entry.remember && recentsKey) {
       setRecentIds(pushPaletteRecent(recentsKey, entry.id.replace(/^recent:/, "")));
@@ -887,40 +1025,58 @@ export function CommandPalette() {
     >
       <DialogContent
         showCloseButton={false}
-        className="gap-0 overflow-hidden rounded-xl border-border bg-(--rf-raised) p-0 shadow-(--rf-overlay-shadow) sm:max-w-3xl md:top-1/6 md:translate-y-0"
+        className="gap-0 overflow-hidden rounded-xl border-transparent bg-(--rf-raised) p-0 shadow-(--rf-overlay-shadow) sm:max-w-(--sz-680px) md:top-(--sz-120px) md:translate-y-0"
         data-testid="command-palette"
       >
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <DialogDescription className="sr-only">
-          Jump to any page, setting, agent, project or task, or run an action.
+          Jump to any page, setting, agent, project or task, run an action, or ask an agent with {modKeyLabel()} Enter.
         </DialogDescription>
         <Command
           shouldFilter={false}
           loop
           value={selected}
           onValueChange={setSelected}
-          className="bg-transparent text-foreground **:data-[slot=command-input-wrapper]:h-12 **:data-[slot=command-input-wrapper]:px-4 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-(--rf-ink-3) [&_[cmdk-group]]:px-2"
+          className="bg-transparent text-foreground **:data-[slot=command-input-wrapper]:h-14 **:data-[slot=command-input-wrapper]:pr-44 **:data-[slot=command-input-wrapper]:pl-5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-(--rf-ink-3) [&_[cmdk-group]]:px-2"
         >
           <div className="relative">
             <CommandInput
-              placeholder="Search or jump to…"
+              placeholder="Search tasks or type a command…"
+              aria-label="Search tasks or type a command"
               value={query}
               onValueChange={setQuery}
-              className="h-12 pr-14 text-base"
+              className="h-14 text-base md:text-base"
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && searching) {
                   event.preventDefault();
-                  goFullSearch();
+                  void askAgent(searchQuery);
                 }
               }}
             />
-            <Keycap className="pointer-events-none absolute top-1/2 right-4 hidden -translate-y-1/2 sm:inline-flex">esc</Keycap>
+            <div className="absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-2">
+              <HotkeyTooltip label="Ask an agent. The answer lands in your Inbox" keys={[modKeyLabel(), "↵"]} side="bottom">
+                <button
+                  type="button"
+                  disabled={!searching}
+                  onClick={() => void askAgent(searchQuery)}
+                  data-testid="command-ask-ai"
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-border pr-1.5 pl-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground"
+                >
+                  <Bot className="size-3.5" aria-hidden />
+                  Ask AI
+                  <Keycap>{modKeyLabel()}↵</Keycap>
+                </button>
+              </HotkeyTooltip>
+              <button type="button" aria-label="Close" onClick={close} className="hidden sm:inline-flex">
+                <Keycap>esc</Keycap>
+              </button>
+            </div>
           </div>
           <div className="flex min-h-0">
-            <CommandList className="max-h-(--sz-420px) min-w-0 flex-1 scroll-py-2 overscroll-contain py-1">
+            <CommandList className="max-h-(--sz-420px) min-w-0 flex-1 scroll-py-2 overscroll-contain p-1.5">
               {nothingMatched ? (
-                <div className="px-4 pt-6 pb-2 text-sm text-muted-foreground">
-                  Nothing here is called &ldquo;{searchQuery}&rdquo;. Search everything to look inside tasks, comments and documents.
+                <div className="px-3 pt-6 pb-2 text-center text-sm text-muted-foreground">
+                  Nothing matches. Press {modKeyLabel()}↵ to ask an agent instead
                 </div>
               ) : null}
               {groups.map((group, index) =>
@@ -944,7 +1100,7 @@ export function CommandPalette() {
                     <CommandItem
                       value={SEARCH_ALL_VALUE}
                       onSelect={goFullSearch}
-                      className="h-9 gap-3 rounded-lg px-2.5 data-[selected=true]:bg-(--rf-hover) data-[selected=true]:text-foreground"
+                      className="h-11 gap-3 rounded-lg px-3 text-sm data-[selected=true]:bg-(--rf-hover) data-[selected=true]:text-foreground"
                       data-testid="command-search-all"
                     >
                       <span className="flex size-6 items-center justify-center">
@@ -953,24 +1109,11 @@ export function CommandPalette() {
                       <span className="min-w-0 flex-1 truncate">
                         Search everything for <span className="font-medium text-foreground">&ldquo;{searchQuery}&rdquo;</span>
                       </span>
-                      <span className="hidden items-center gap-1 sm:inline-flex">
-                        <Keycap>⌘</Keycap>
-                        <Keycap>↵</Keycap>
-                      </span>
                     </CommandItem>
                   </CommandGroup>
                 </>
               ) : null}
             </CommandList>
-            <PalettePreview row={selectedRow} />
-          </div>
-          <div className="hidden h-10 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground sm:flex">
-            <span className="inline-flex items-center gap-1.5"><Keycap>↑</Keycap><Keycap>↓</Keycap> Move</span>
-            <span className="inline-flex items-center gap-1.5"><Keycap>↵</Keycap> Open</span>
-            <span className="inline-flex items-center gap-1.5"><Keycap>⌘</Keycap><Keycap>↵</Keycap> Search everything</span>
-            <span className="ml-auto inline-flex items-center gap-1.5">
-              {selectedCompany?.name ? <span className="truncate">{selectedCompany.name}</span> : null}
-            </span>
           </div>
         </Command>
       </DialogContent>
@@ -988,8 +1131,9 @@ function PaletteRow({ row, selected, onSelect }: { row: RankedEntry; selected: b
     <CommandItem
       value={entry.id}
       onSelect={onSelect}
-      className="h-9 gap-3 rounded-lg px-2.5 text-sm transition-colors duration-150 data-[selected=true]:bg-(--rf-hover) data-[selected=true]:text-foreground"
+      className="h-11 gap-3 rounded-lg px-3 text-sm transition-colors duration-150 data-[selected=true]:bg-(--rf-hover) data-[selected=true]:text-foreground"
       data-testid={`command-row-${entry.group}`}
+      title={entry.description}
     >
       <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground">
         {entry.leading ?? (Icon ? <Icon className="size-4" /> : null)}
@@ -1022,55 +1166,8 @@ function PaletteRow({ row, selected, onSelect }: { row: RankedEntry; selected: b
           {entry.badge}
         </span>
       ) : null}
-      {entry.keys && entry.keys.length > 0 && !selected ? <Kbd keys={entry.keys} className="ml-0" /> : null}
-      {selected ? <Keycap className="hidden shrink-0 sm:inline-flex">↵</Keycap> : null}
+      {entry.hint ? <span className="shrink-0 text-xs text-(--rf-ink-3)">{entry.hint}</span> : null}
+      {entry.keys && entry.keys.length > 0 ? <Kbd reveal keys={entry.keys} className="ml-0" /> : null}
     </CommandItem>
-  );
-}
-
-function PalettePreview({ row }: { row: RankedEntry | null }) {
-  if (!row) {
-    return <aside className="hidden w-64 shrink-0 border-l border-border sm:block" aria-hidden />;
-  }
-  const { entry } = row;
-  const Icon = entry.icon;
-  return (
-    <aside
-      className="hidden w-64 shrink-0 flex-col gap-3 border-l border-border p-4 sm:flex"
-      aria-live="polite"
-      data-testid="command-preview"
-    >
-      <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-(--rf-hover) text-muted-foreground">
-        {entry.leading ?? (Icon ? <Icon className="size-5" /> : <ArrowRight className="size-5" />)}
-      </div>
-      <div className="min-w-0 space-y-1">
-        <div className="text-xs text-muted-foreground">{entry.kind}</div>
-        <div className="text-sm font-medium leading-snug break-words text-foreground">
-          {entry.contextFirst && entry.context && entry.kind !== "Task" ? `${entry.context} › ` : null}
-          {entry.title}
-        </div>
-        {entry.description ? <p className="text-xs leading-relaxed text-muted-foreground">{entry.description}</p> : null}
-      </div>
-      {entry.facts && entry.facts.length > 0 ? (
-        <dl className="mt-auto space-y-1.5 border-t border-border pt-3 text-xs">
-          {entry.facts.map((fact) => (
-            <div key={fact.label} className="flex gap-2">
-              <dt className="w-16 shrink-0 text-muted-foreground">{fact.label}</dt>
-              <dd
-                className={cn("min-w-0 truncate text-foreground/80", fact.label === "Opens" && "font-mono text-(length:--text-micro)")}
-                title={fact.value}
-              >
-                {fact.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {entry.keys && entry.keys.length > 0 ? (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          Shortcut <Kbd keys={entry.keys} className="ml-0" />
-        </div>
-      ) : null}
-    </aside>
   );
 }

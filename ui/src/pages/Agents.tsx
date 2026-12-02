@@ -1,3 +1,6 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { useWorkStatus } from "@/context/WorkStatusContext";
+import { WorkStatusIndicator } from "@/components/WorkStatusIndicator";
 import { PrimaryAgentIndicator } from "@/components/primary-agent/PrimaryAgentPresentation";
 import { AgentBulkRoster } from "@/components/agents/AgentBulkRoster";
 import { AgentRosterFilters, useAgentRosterFilters } from "@/components/agents/AgentRosterFilters";
@@ -33,7 +36,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import { AlertTriangle, Bot, MessagesSquare } from "lucide-react";
-import { AGENT_ROLE_LABELS, type Agent, type Environment, type EnvironmentCapabilities } from "@paperclipai/shared";
+import { AGENT_ROLE_LABELS, type Agent, type Environment, type EnvironmentCapabilities, isBlockedAgentModel, isOutdatedAgentModel } from "@paperclipai/shared";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 
 import { agentDisplayAdapterType, getAdapterLabel } from "../adapters/adapter-display-registry";
@@ -209,16 +212,17 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
   const location = useLocation();
   const { isMobile } = useSidebar();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
+  const useRosterViews = useChannelsFirstLayout() || streamlinedUiEnabled;
   const pathSegment = location.pathname.split("/").pop() ?? "all";
   const requestedTab: FilterTab = isFilterTab(pathSegment) ? pathSegment : "all";
   const previewTasks = import.meta.env.DEV && new URLSearchParams(location.search).get("orgTasks") === "demo";
-  const [view, setView] = useState<AgentsView>(() => previewTasks ? "org" : streamlinedUiEnabled ? initialView : "org");
-  const forceListView = !streamlinedUiEnabled && isMobile;
+  const [view, setView] = useState<AgentsView>(() => previewTasks ? "org" : useRosterViews ? initialView : "org");
+  const forceListView = !useRosterViews && isMobile;
   const effectiveView: AgentsView = forceListView ? "list" : view;
 
   useEffect(() => {
-    setView(previewTasks ? "org" : streamlinedUiEnabled ? initialView : "org");
-  }, [initialView, streamlinedUiEnabled, previewTasks]);
+    setView(previewTasks ? "org" : useRosterViews ? initialView : "org");
+  }, [initialView, useRosterViews, previewTasks]);
 
   const { data: instanceSettings } = useQuery({
     queryKey: queryKeys.instance.settings,
@@ -431,18 +435,15 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
     );
   };
 
-  const renderAgentStatus = (agent: Agent) => (
-    <div className="flex items-center gap-3">
-      {liveRunByAgent.has(agent.id) && (
-        <LiveRunIndicator
-          agentRef={agentRouteRef(agent)}
-          runId={liveRunByAgent.get(agent.id)!.runId}
-          liveCount={liveRunByAgent.get(agent.id)!.liveCount}
-        />
-      )}
-      <AgentStatusBadge status={agent.status} />
-    </div>
-  );
+  const { forAgent } = useWorkStatus();
+  const renderAgentStatus = (agent: Agent) => {
+    const status = forAgent(agent);
+    const run = liveRunByAgent.get(agent.id);
+    const indicator = <WorkStatusIndicator status={status} />;
+    return status.working && !status.needsAttention && run
+      ? <Link to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`} aria-label="Open active run">{indicator}</Link>
+      : indicator;
+  };
 
   return (
     <div className={cn(
@@ -674,6 +675,9 @@ function AgentMetaColumns({
           title={model ?? undefined}
         >
           {model ?? "—"}
+          {model && (isOutdatedAgentModel(model) || isBlockedAgentModel(model)) ? (
+            <span className="ml-1 rounded-sm bg-(--rf-held-bg) px-1 font-sans text-(length:--text-nano) text-(--rf-held)" title="Older model. Move this agent to a current one.">outdated</span>
+          ) : null}
         </div>
         <div className="truncate font-mono text-(length:--text-micro) text-muted-foreground/70" title={adapterLabel}>
           {adapterLabel}

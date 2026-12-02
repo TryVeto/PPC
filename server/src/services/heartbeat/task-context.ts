@@ -472,7 +472,9 @@ export async function prepareHeartbeatTaskContext(db: Db, input: HeartbeatTaskCo
     : null;
   if (workflowCase) context.paperclipCase = workflowCase;
   else delete context.paperclipCase;
-  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase);
+  const routingNote = readNonEmptyString(parseObject(context.issueStateRouting).note);
+  const assignmentPrefix = liveVoiceTaskPrefix + caseExecutionMarkdown(workflowCase)
+    + (routingNote ? `${routingNote}\n\n` : "");
   // Experimental standing checks (enableResponsibilities): a timer wake with
   // no task carries the agent's active standing checks, rebuilt each wake.
   const standingChecks = !issueRef && experimentalInstanceSettings.enableResponsibilities === true

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { Button } from "@/components/ui/button";
-import { KeyCap, PAGE_SHORTCUT_SECTIONS, type ShortcutEntry } from "@/components/KeyboardShortcutsCheatsheet";
+import { KeyCap, PAGE_SHORTCUT_SECTIONS, fixedGlobalShortcuts, type ShortcutEntry } from "@/components/KeyboardShortcutsCheatsheet";
 import {
   SettingsGroup,
   SettingsPage,
@@ -181,7 +181,9 @@ export function ShortcutsSettings() {
       <SettingsGroup title="Global">
         <FixedRow entry={{ keys: [modKeyLabel(), "K"], label: "Command menu", combo: true }} />
         {GLOBAL_SHORTCUTS.map(row)}
-        <FixedRow entry={{ keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true }} />
+        {fixedGlobalShortcuts().map((entry) => (
+          <FixedRow key={entry.label + entry.keys.join()} entry={entry} />
+        ))}
         <FixedRow entry={{ keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true }} />
       </SettingsGroup>
 

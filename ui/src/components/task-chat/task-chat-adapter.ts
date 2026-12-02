@@ -77,6 +77,18 @@ export function commentsToTaskChatItems(
         detail: "Earlier messages and files are still available.", createdAtIso: new Date(comment.createdAt).toISOString() });
       continue;
     }
+    const stopped = comment.metadata?.agentChatStopped;
+    if (comment.authorType === "system" && stopped) {
+      const [label, ...errorLines] = comment.body.split("\n");
+      items.push({
+        id: comment.id, kind: "marker", variant: "agent_chat_stopped", label,
+        detail: errorLines.join("\n"),
+        createdAtIso: new Date(comment.createdAt).toISOString(),
+        runId: stopped.runId,
+        runHref: `/agents/${encodeURIComponent(ctx.agentMap?.get(stopped.agentId)?.urlKey ?? stopped.agentId)}/runs/${encodeURIComponent(stopped.runId)}`,
+      });
+      continue;
+    }
     const kind = authorKind(comment);
     let authorName: string | undefined;
     let agentIcon: string | null | undefined;
@@ -138,6 +150,9 @@ export function commentsToTaskChatItems(
       origin: comment.origin ?? "comment",
       chatMessage: comment.metadata?.chatMessage,
       sourceChannel: kind === "human" ? comment.metadata?.sourceChannel : undefined,
+      receiptAgentName: kind === "human" && comment.metadata?.agentChatReceipt
+        ? ctx.agentMap?.get(comment.metadata.agentChatReceipt.agentId)?.name ?? "Agent"
+        : undefined,
       ...(kind === "human" && comment.nativeCommand === "swarm" ? { nativeCommand: "swarm" as const } : {}),
       timestamp: formatTaskChatCommentTimestamp(comment, kind),
       optimistic,

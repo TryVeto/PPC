@@ -11,6 +11,7 @@ import {
   endRunStartup,
   finishRunStartupStages,
   getRunStartupStage,
+  getActiveRunStartupStep,
   MAX_TRACKED_RUN_STARTUPS,
   noteRunStartupSessionResumed,
   noteRunStartupStep,
@@ -38,6 +39,8 @@ describe("run startup stages", () => {
     expect(runStartupStageForStep("heartbeat.prepare.agent_read")).toBe("getting_ready");
     expect(runStartupStageForStep("heartbeat.prepare.workspace_environment_acquire")).toBe("starting_environment");
     expect(runStartupStageForStep("heartbeat.prepare.workspace_environment_realize")).toBe("preparing_workspace");
+    expect(runStartupStageForStep("heartbeat.prepare.configuration_skills")).toBe("loading_skills");
+    expect(runStartupStageForStep("runtime_context.skills")).toBe("loading_skills");
     expect(runStartupStageForStep("native.controller.state_migration")).toBe("restoring_session");
     expect(runStartupStageForStep("native.controller.backend_setup")).toBe("connecting_tools");
     expect(runStartupStageForStep("runner.session.startup")).toBe("starting_agent");
@@ -48,12 +51,24 @@ describe("run startup stages", () => {
     expect(runStartupStageForStep("workspace.checkout.git_clone")).toBeNull();
   });
 
+  it("exposes an unfinished host preparation phase until it settles", async () => {
+    beginRunStartupStages(run);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const work = createRunPreparationTiming(run.id)("workspace_source_materialize", () => pending);
+    expect(getActiveRunStartupStep(run.id)).toMatchObject({ name: "heartbeat.prepare.workspace_source_materialize" });
+    finish();
+    await work;
+    expect(getActiveRunStartupStep(run.id)).toBeUndefined();
+  });
+
   it("publishes each forward step and ignores steps that would move the run back", () => {
     const recorder = recordEvents();
     try {
       beginRunStartupStages(run);
       noteRunStartupStep(run.id, "heartbeat.prepare.workspace_environment_acquire");
       noteRunStartupStep(run.id, "heartbeat.prepare.workspace_environment_realize");
+      noteRunStartupStep(run.id, "heartbeat.prepare.configuration_skills");
       // Host preparation after the environment keeps the later stage.
       noteRunStartupStep(run.id, "heartbeat.prepare.instructions");
       noteRunStartupStep(run.id, "native.controller.state_migration");
@@ -61,7 +76,7 @@ describe("run startup stages", () => {
       noteRunStartupStep(run.id, "native.controller.github_access");
       noteRunStartupStep(run.id, "runner.session.startup");
       expect(recorder.stages()).toEqual([
-        "getting_ready", "starting_environment", "preparing_workspace",
+        "getting_ready", "starting_environment", "preparing_workspace", "loading_skills",
         "restoring_session", "connecting_tools", "starting_agent",
       ]);
       expect(recorder.events[0]?.payload).toMatchObject({ runId: run.id, agentId: run.agentId, issueId: run.issueId });

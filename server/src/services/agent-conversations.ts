@@ -4,7 +4,7 @@ import { notifyStatusCardIssueChange } from "./status-card-notifications.js";
 import { notifyIssueRecovery } from "./issue-recovery-notifications.js";
 import { DELIVERY_QUEUES, notifyDeliveryWork } from "./delivery-work-notifications.js";
 import { notifyUnsafeWorkspaceExportRecovery } from "./unsafe-workspace-export-notifications.js";
-import { FAST_RESPONSE_AGENT_GUIDANCE, fastResponseHistoryBody, ONBOARDING_CHAT_ORIGIN_KIND } from "@paperclipai/shared";
+import { FAST_RESPONSE_AGENT_GUIDANCE, fastResponseHistoryBody, isUuidLike, ONBOARDING_CHAT_ORIGIN_KIND } from "@paperclipai/shared";
 import {
   persistActivity,
   publishActivity,
@@ -17,6 +17,8 @@ import {
   agentTaskSessions,
   agentWakeupRequests,
   heartbeatRuns,
+  heartbeatRunEvents,
+  chatConversations,
   issueComments,
   issueTreeHolds,
   issueThreadInteractions,
@@ -330,16 +332,73 @@ export async function prepareConversationTurn(
   return result;
 }
 
-/** Finalizers only park a turn with a durable response, interaction, or processed /new. */
+function conversationReplyBoundary(context: Record<string, unknown>) {
+  return [context.conversationReplyBoundaryCommentId, context.wakeCommentId, context.commentId]
+    .find((id): id is string => typeof id === "string" && isUuidLike(id)) ?? null;
+}
+
+// Cover batched messages up to the reply boundary, leaving later queued messages alone.
+export async function clearAgentChatReceipts(
+  db: Pick<Db, "update">,
+  companyId: string,
+  issueId: string,
+  context: Record<string, unknown>,
+) {
+  const boundary = conversationReplyBoundary(context);
+  if (!boundary) return false;
+  const changed = await db.update(issueComments)
+    .set({ metadata: sql`${issueComments.metadata} - 'agentChatReceipt'` })
+    .where(and(
+      eq(issueComments.companyId, companyId),
+      eq(issueComments.issueId, issueId),
+      sql`${issueComments.metadata} ? 'agentChatReceipt'`,
+      sql`(${issueComments.createdAt}, ${issueComments.id}) <= (
+        select cursor.created_at, cursor.id from issue_comments cursor
+        where cursor.id = ${boundary}::uuid and cursor.issue_id = ${issueId}::uuid
+      )`,
+    )).returning({ id: issueComments.id });
+  return changed.length > 0;
+}
+
+/** A successful run can be retried when its own in-app turn saved a stopped notice. */
+export async function canRetrySilentAgentChatTurn(
+  db: Db,
+  run: Pick<typeof heartbeatRuns.$inferSelect, "id" | "companyId" | "agentId" | "status" | "contextSnapshot">,
+  userId: string | null | undefined,
+) {
+  const issueId = run.contextSnapshot?.issueId;
+  const generation = run.contextSnapshot?.conversationSessionGeneration ?? 0;
+  if (run.status !== "succeeded" || !userId || typeof issueId !== "string" ||
+      typeof generation !== "number" || !Number.isInteger(generation)) return false;
+  const [notice] = await db.select({ id: issueComments.id }).from(issueComments)
+    .innerJoin(issues, eq(issues.id, issueComments.issueId))
+    .where(and(
+      eq(issueComments.companyId, run.companyId), eq(issues.companyId, run.companyId),
+      eq(issues.id, issueId), eq(issues.conversationAgentId, run.agentId), eq(issues.conversationUserId, userId),
+      eq(issues.conversationSessionGeneration, generation),
+      eq(issueComments.createdByRunId, run.id), eq(issueComments.authorType, "system"),
+      isNull(issueComments.deletedAt),
+      sql`${issueComments.metadata} ? 'agentChatStopped'`,
+    )).limit(1);
+  return Boolean(notice);
+}
+
+function specificRunError(value: string | null | undefined) {
+  const error = value?.trim();
+  return error && !/^The .+ run failed before it completed[.!]?$/i.test(error)
+    && !error.includes("without a classified provider error") ? error : null;
+}
+
+/** Park a conversation after its reply, interaction, or explicit stopped notice. */
 export async function settleConversationTurn(
   db: Db,
   run: Pick<typeof heartbeatRuns.$inferSelect, "id" | "companyId" | "status" | "contextSnapshot">,
 ) {
-  if (run.status !== "succeeded") return false;
+  if (!["succeeded", "failed", "timed_out", "cancelled"].includes(run.status)) return false;
   const context = run.contextSnapshot ?? {};
   const issueId = typeof context.issueId === "string" ? context.issueId : null;
   if (!issueId) return false;
-  let publication: ActivityPublication | null = null;
+  const publications: ActivityPublication[] = [];
   let onboardingWelcomeCommentId: string | undefined;
   const settled = await db.transaction(async (tx) => {
     const [issue] = await tx
@@ -362,6 +421,7 @@ export async function settleConversationTurn(
       .from(issueComments)
       .where(
         and(
+          eq(issueComments.companyId, run.companyId),
           eq(issueComments.issueId, issueId),
           eq(issueComments.createdByRunId, run.id),
           eq(issueComments.origin, "comment"),
@@ -384,27 +444,75 @@ export async function settleConversationTurn(
           ))
           .limit(1)
       : [];
-    if (!response && !interaction && context.conversationReset !== true) return false;
     if (
-      context.conversationSessionGeneration !==
+      (context.conversationSessionGeneration ?? (context.source === "issue.comment" ? 0 : null)) !==
       issue.conversationSessionGeneration
     )
       return false;
     // Messages arriving during the reply remain actionable, including the
     // crash window between their comment commit and wake enqueue.
-    const wakeId =
-      typeof context.conversationReplyBoundaryCommentId === "string"
-        ? context.conversationReplyBoundaryCommentId
-        : typeof context.wakeCommentId === "string"
-          ? context.wakeCommentId
-          : context.commentId;
-    const [wake] =
-      typeof wakeId === "string"
-        ? await tx
-            .select({ id: issueComments.id })
-            .from(issueComments)
-            .where(eq(issueComments.id, wakeId))
-        : [];
+    const wakeId = conversationReplyBoundary(context);
+    const [wake] = wakeId ? await tx
+      .select({ id: issueComments.id, authorUserId: issueComments.authorUserId, metadata: issueComments.metadata })
+      .from(issueComments)
+      .where(and(eq(issueComments.companyId, run.companyId), eq(issueComments.issueId, issueId),
+        eq(issueComments.id, wakeId)))
+      : [];
+    const clearedReceipt = await clearAgentChatReceipts(tx, run.companyId, issueId, context);
+    const stopped = !response && !interaction && context.conversationReset !== true;
+    let hasStoppedNotice = false;
+    if (stopped && run.status !== "cancelled" && issue.originKind !== "chat_channel" &&
+        wake && wake.authorUserId === issue.conversationUserId && !wake.metadata?.sourceChannel) {
+      const [binding] = await tx.select({ id: chatConversations.id }).from(chatConversations).where(and(
+        eq(chatConversations.companyId, run.companyId), eq(chatConversations.issueId, issueId),
+      )).limit(1);
+      if (!binding) {
+        const [notice] = await tx.select({ id: issueComments.id }).from(issueComments).where(and(
+          eq(issueComments.companyId, run.companyId), eq(issueComments.issueId, issueId),
+          eq(issueComments.createdByRunId, run.id), sql`${issueComments.metadata} ? 'agentChatStopped'`,
+        )).limit(1);
+        hasStoppedNotice = true;
+        if (!notice) {
+          const agentId = issue.conversationAgentId!;
+          const [agent] = await tx.select({ name: agents.name }).from(agents)
+            .where(and(eq(agents.companyId, run.companyId), eq(agents.id, agentId)));
+          let error: string | null = null;
+          if (run.status === "failed" || run.status === "timed_out") {
+            const [record] = await tx.select({ error: heartbeatRuns.error, stderr: heartbeatRuns.stderrExcerpt })
+              .from(heartbeatRuns).where(and(eq(heartbeatRuns.companyId, run.companyId), eq(heartbeatRuns.id, run.id)));
+            error = specificRunError(record?.error);
+            if (!error) {
+              const events = await tx.select({ message: heartbeatRunEvents.message }).from(heartbeatRunEvents)
+                .where(and(eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id),
+                  eq(heartbeatRunEvents.level, "error")))
+                .orderBy(desc(heartbeatRunEvents.seq)).limit(10);
+              error = events.map(event => specificRunError(event.message)).find(Boolean) ?? specificRunError(record?.stderr);
+            }
+            error ??= record?.error ?? null;
+          }
+          const [saved] = await tx.insert(issueComments).values({
+            companyId: run.companyId, issueId, authorType: "system", createdByRunId: run.id,
+            body: `${agent?.name ?? "Agent"} stopped without replying.${error ? "\n" + error.slice(0, 2000) : ""}`,
+            metadata: { version: 1, sections: [], agentChatStopped: { agentId, runId: run.id } },
+          }).returning({ id: issueComments.id });
+          publications.push((await persistActivity(tx as unknown as Db, {
+            companyId: run.companyId, actorType: "system", actorId: "conversation", action: "issue.comment_added",
+            entityType: "issue", entityId: issueId, runId: run.id, details: { commentId: saved.id },
+          })).publication);
+        }
+      }
+    }
+    const publishReceiptChange = async () => {
+      if (!clearedReceipt) return;
+      publications.push((await persistActivity(tx as unknown as Db, {
+        companyId: run.companyId, actorType: "system", actorId: "conversation", action: "issue.updated",
+        entityType: "issue", entityId: issueId, runId: run.id, details: { conversationReceiptCleared: true },
+      })).publication);
+    };
+    if ((run.status !== "succeeded" || stopped) && !hasStoppedNotice) {
+      await publishReceiptChange();
+      return false;
+    }
     // The welcome has no synthetic human anchor. Every real user message
     // arriving during that first reply is still owed a response.
     const [pending] = wake || context.wakeReason === ONBOARDING_CHAT_GREETING_REASON
@@ -430,8 +538,10 @@ export async function settleConversationTurn(
     if (
       issue.status === status &&
       issue.conversationState === conversationState
-    )
+    ) {
+      await publishReceiptChange();
       return true;
+    }
     await notifyStatusCardIssueChange(tx, issue.companyId);
     await notifyDeliveryWork(tx, DELIVERY_QUEUES.issueMonitors);
     await notifyDeliveryWork(tx, DELIVERY_QUEUES.agentTimers);
@@ -452,7 +562,7 @@ export async function settleConversationTurn(
           sql`(${issues.executionRunId} is null or ${issues.executionRunId} = ${run.id})`,
         ),
       );
-    publication = (
+    publications.push((
       await persistActivity(tx as unknown as Db, {
         companyId: issue.companyId,
         actorType: "system",
@@ -467,10 +577,10 @@ export async function settleConversationTurn(
           conversationSessionGeneration: issue.conversationSessionGeneration,
         },
       })
-    ).publication;
+    ).publication);
     return true;
   });
-  if (publication) publishActivity(publication);
+  for (const publication of publications) publishActivity(publication);
   if (onboardingWelcomeCommentId) {
     try {
       await ensureOnboardingWelcomeChoice(db, { id: issueId, companyId: run.companyId }, onboardingWelcomeCommentId);
@@ -491,6 +601,7 @@ export async function settleConversationTurnForRun(
     contextSnapshot: sql<Record<string, unknown> | null>`case when jsonb_typeof(${heartbeatRuns.contextSnapshot}) = 'object'
       then jsonb_build_object(
         'issueId', ${heartbeatRuns.contextSnapshot}->'issueId',
+        'source', ${heartbeatRuns.contextSnapshot}->'source',
         'conversationReset', ${heartbeatRuns.contextSnapshot}->'conversationReset',
         'conversationSessionGeneration', ${heartbeatRuns.contextSnapshot}->'conversationSessionGeneration',
         'conversationReplyBoundaryCommentId', ${heartbeatRuns.contextSnapshot}->'conversationReplyBoundaryCommentId',

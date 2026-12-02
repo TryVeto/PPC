@@ -20,6 +20,7 @@ import {
   builtInManagedResources,
   companies,
   companyMemberships,
+  companySecrets,
   companySkillVersions,
   companySkills,
   createDb,
@@ -48,6 +49,8 @@ import {
 } from "../services/built-in-agents.ts";
 import { readBuiltInAgentMarker, withBuiltInAgentMarker } from "../lib/built-in-agent-metadata.ts";
 import { issueThreadInteractionService } from "../services/issue-thread-interactions.ts";
+import { aiConnectionService } from "../services/ai-connections.ts";
+import { companyDefaultModelService } from "../services/company-default-models.ts";
 
 const embeddedPostgresSupport = await getEmbeddedPostgresTestSupport();
 const describeEmbeddedPostgres = embeddedPostgresSupport.supported ? describe : describe.skip;
@@ -184,6 +187,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     await db.delete(approvals);
     await db.delete(agents);
     await db.delete(budgetPolicies);
+    await db.delete(companySecrets);
     await db.delete(companies);
     // Some tests drop the built-in marker unique index to simulate legacy
     // (pre-migration 0192) duplicates; restore it now that all rows are gone.
@@ -221,7 +225,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     const summarizer = definitions.find((definition) => definition.key === "summarizer");
     expect(summarizer).toMatchObject({
       defaultAdapterType: "claude_local",
-      defaultAdapterConfig: { model: "claude-haiku-4-5" },
+      defaultAdapterConfig: { model: "claude-haiku-5-5" },
     });
     expect(summarizer?.defaultRuntimeConfig).toBeUndefined();
     expect(() => validateBuiltInAgentDefinitions([
@@ -1412,7 +1416,7 @@ describeEmbeddedPostgres("built-in agents", () => {
       role: "general",
       reportsTo: root.id,
       adapterType: "paperclip_runner",
-      adapterConfig: { provider: "acpx", acpxAgent: "claude", model: "claude-haiku-4-5" },
+      adapterConfig: { provider: "acpx", acpxAgent: "claude", model: "claude-haiku-5-5" },
       budgetMonthlyCents: 0,
     });
     expect(state.status).toBe("paused");
@@ -1456,6 +1460,34 @@ describeEmbeddedPostgres("built-in agents", () => {
       cronExpression: "0 8 * * *",
       timezone: "UTC",
     });
+  });
+
+  it("puts a new Summarizer on the company light default and connection", async () => {
+    const companyId = await seedCompany();
+    await db.insert(companyMemberships).values({ companyId, principalId: "alice", principalType: "user", status: "active", membershipRole: "owner" });
+    const anthropic = await aiConnectionService(db).save(companyId, "alice", { provider: "anthropic", method: "api_key", name: "Anthropic shared",
+      ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true }, "fixture-anthropic");
+    await companyDefaultModelService(db).configure(companyId, "alice", { category: "light", connectionId: anthropic.connectionId,
+      grantId: anthropic.grantId, model: "claude-sonnet-5-5" });
+
+    const state = await builtInAgentService(db).ensure(companyId, "summarizer");
+
+    expect(state.agent?.adapterConfig).toMatchObject({ provider: "acpx", acpxAgent: "claude", model: "claude-sonnet-5-5" });
+    expect(state.agent?.runtimeConfig.aiConnection).toMatchObject({ provider: "anthropic", mode: "shared",
+      connectionId: anthropic.connectionId, grantId: anthropic.grantId });
+  });
+
+  it("keeps an explicitly requested built-in model over the light default", async () => {
+    const companyId = await seedCompany();
+    await db.insert(companyMemberships).values({ companyId, principalId: "alice", principalType: "user", status: "active", membershipRole: "owner" });
+    const anthropic = await aiConnectionService(db).save(companyId, "alice", { provider: "anthropic", method: "api_key", name: "Anthropic shared",
+      ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true }, "fixture-anthropic");
+    await companyDefaultModelService(db).configure(companyId, "alice", { category: "light", connectionId: anthropic.connectionId,
+      grantId: anthropic.grantId, model: "claude-sonnet-5-5" });
+
+    const state = await builtInAgentService(db).ensure(companyId, "summarizer", { adapterType: "claude_local", adapterConfig: { model: "claude-opus-5-5" } });
+
+    expect(state.agent?.adapterConfig).toMatchObject({ model: "claude-opus-5-5" });
   });
 
   it("keeps the Summarizer not-configured until an adapter model is set", async () => {

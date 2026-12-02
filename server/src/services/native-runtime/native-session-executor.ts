@@ -591,6 +591,15 @@ export async function detachNativeSessionsForRestart(
   }
   return { detachedRunIds, inactiveRunIds, unsupportedRunIds, pendingRunIds };
 }
+/**
+ * Attaching a new run to a retained (warm) local Codex or ACPX Claude session gets
+ * three warm-admission budgets (90 s for Codex), still capped by the execution
+ * lease. runnerd's attachment does two readiness probes and drains the prior
+ * run's settled tail; on a loaded Mac (load average ~40) that outlasted the single
+ * 30 s budget and the run failed with native_execution_startup_expired. Remote
+ * sandbox attachment keeps the single budget.
+ */
+export const LOCAL_WARM_ATTACH_BUDGET_MULTIPLIER = 3;
 const MAX_REMOTE_CHECKPOINT_ARCHIVE_BYTES = 64 * 1024 * 1024;
 const MAX_REMOTE_CHECKPOINT_EXPANDED_BYTES = 64 * 1024 * 1024;
 const MAX_REMOTE_CHECKPOINT_ENTRIES = 20_000;
@@ -1489,6 +1498,9 @@ export function buildNativeProviderEnvironment(
     }),
   );
   const environment = { ...inherited, ...configured };
+  // An adapter environment can set its PATH, but only the instance may opt in.
+  delete environment.PAPERCLIP_CODEX_RTK;
+  if (host.PAPERCLIP_CODEX_RTK === "1") environment.PAPERCLIP_CODEX_RTK = "1";
   if (assignedWorkspaceCwd?.trim()) {
     environment.PAPERCLIP_WORKSPACE_CWD = assignedWorkspaceCwd;
   }
@@ -10711,6 +10723,7 @@ export async function executePaperclipNativeSession(input: {
   onLog?: (stream: "stdout" | "stderr", chunk: string) => Promise<void>;
   onPersistedNativeLog?: (cursor: number, chunk: string) => Promise<void>;
   onEvent?: (event: AdapterRuntimeEvent) => Promise<void>;
+  onAgentWorking?: (at: number) => void;
   /** Only this run's registered private instruction entry.
    * Probe at terminal; persist only after owned shutdown. */
   instructionWorkingCopy?: NativeInstructionWorkingCopy;
@@ -10972,7 +10985,9 @@ export async function executePaperclipNativeSession(input: {
         });
         preparedInput = {
           ...preparedInput,
-          execution: preparedExecution,
+          execution: "runtimeContext" in input.execution && "runtimeContext" in preparedExecution
+            ? { ...preparedExecution, runtimeContext: input.execution.runtimeContext }
+            : preparedExecution,
           preparedExecutionAdmission: { admissionSha256, preparedSha256: nativeSha256(preparedExecution) },
         };
       }
@@ -11955,6 +11970,7 @@ async function executePaperclipNativeSessionAttempt(
     }
   };
   let completedConversationReply: PrpEvent | null = null;
+  let onAgentWorking = input.onAgentWorking;
   const assertControllerActive = () => {
     if (nativeRunsDetachingForRestart.has(input.execution.binding.runId)) {
       throw new NativeControllerDetachedForRestartError();
@@ -12009,6 +12025,11 @@ async function executePaperclipNativeSessionAttempt(
         }
       },
       onCommittedEvent: async (event, cursor) => {
+        if (onAgentWorking && (event.eventType === "turn.started" || firstMeaningfulAgentEventKind(event))) {
+          const report = onAgentWorking;
+          onAgentWorking = undefined;
+          report(Date.now());
+        }
         if (event.eventType === "run.result.proposed") {
           const at = Date.now();
           await trace.record({name:"completion.tool_accepted",parentName:"native.session.execute",startedAtMs:at,endedAtMs:at});
@@ -12381,7 +12402,8 @@ async function executePaperclipNativeSessionAttempt(
       if (input.execution.provider.kind === "codex" ||
           (input.execution.provider.kind === "acpx" && input.execution.provider.agent === "claude")) {
         executionContext = claimedStartupContext ?? new NativeExecutionContext(input.execution,
-          Math.floor(Math.min(coldAdmissionTimeoutMs(input.execution.provider.kind, input.execution.provider.kind === "acpx" ? input.execution.provider.agent : undefined, false),
+          Math.floor(Math.min((input.runnerExecutionTarget?.kind === "remote" ? 1 : LOCAL_WARM_ATTACH_BUDGET_MULTIPLIER) *
+            coldAdmissionTimeoutMs(input.execution.provider.kind, input.execution.provider.kind === "acpx" ? input.execution.provider.agent : undefined, false),
             startupForAdmission!.executionLeaseRenewal!.remainingMs())));
         startupForAdmission!.executionContext = executionContext;
         if (startupForAdmission!.stopRequested) executionContext.abort(new Error("native_session_cancelled"));
@@ -12874,7 +12896,7 @@ async function executePaperclipNativeSessionAttempt(
             onSessionAdmission: async () => {
               if (existingWarmSession) runnerdBackend?.bindDiagnosticSession?.(existingWarmSession);
               // Invalidate prior stop evidence before a backend can spawn.
-              await appendHeartbeatRunEvent(input.db, {
+              await trace.measure("native.controller.process_start_receipt", () => appendHeartbeatRunEvent(input.db, {
                 companyId: input.execution.binding.companyId,
                 runId: input.execution.binding.runId,
                 agentId: input.execution.binding.agentId,
@@ -12886,7 +12908,7 @@ async function executePaperclipNativeSessionAttempt(
                 // The provider attempt opens that attempt's outcome window for
                 // the work-based budget (provider-attempt-outcome.ts).
                 payload: { hostname: hostname(), providerAttempt: attempt, requestedAt: new Date().toISOString() },
-              });
+              }));
               // Fail mode (restart chaos only) is a runnerd start that failed before the process existed.
               crashPoint("native.process_start.after_requested_before_spawn", { fail: () => Object.assign(
                 new Error("spawn paperclip-runnerd EAGAIN"), { code: "EAGAIN", syscall: "spawn paperclip-runnerd" }) });
@@ -17542,8 +17564,12 @@ async function createRunnerdBackendWithinSessionClaim(
   // A reconnect to a live remote Runner stages nothing unless it relaunches, so
   // it does not wait on this server's skill cache before reaching the Runner.
   const runtimeContextSource = "runtimeContext" in input.execution
-    ? await prepareRuntimeContextSource(input.db, input.execution.binding, input.execution.runtimeContext,
-      { deferUntilStaged: input.restartRecovery?.kind === "reattach_remote_runner" && remoteRunnerFilesystemRoot !== null })
+    ? await measureNativeRunnerSpan(input.trace, "runtime_context.source", () => "runtimeContext" in input.execution
+      ? prepareRuntimeContextSource(input.db, input.execution.binding, input.execution.runtimeContext, {
+          deferUntilStaged: input.restartRecovery?.kind === "reattach_remote_runner" && remoteRunnerFilesystemRoot !== null,
+          reusePrepared: !input.restartRecovery && !remoteTarget,
+        })
+      : Promise.resolve(null))
     : null;
   const sourceRuntimeContext = runtimeContextSource?.described ?? null;
   const remoteRuntimeContext: NativeRuntimeContextSnapshot | null =
@@ -18510,6 +18536,9 @@ async function createRunnerdBackendWithinSessionClaim(
             caBundleMapping: remoteCaBundleMapping,
             stageFile: asset => stageRemoteRunnerFile({ target: remoteTarget, runner: remoteCommandRunner, ...asset }),
             stageDirectory: asset => stageRemoteRunnerDirectory({ target: remoteTarget, runner: remoteCommandRunner, ...asset }),
+            codexRtk: input.execution.provider.kind === "codex" && !preconfiguredHome
+              ? { path: effectiveRunnerEnvironment.PATH, onLog: input.onLog ?? ((_, message) => logger.warn(message.trim())) }
+              : undefined,
             isolatedCodexSkills: input.execution.provider.kind === "codex"
               && !("homeMode" in input.execution && input.execution.homeMode === "preconfigured")
               ? { workspaceRoot: remoteTarget.remoteCwd } : undefined,
@@ -18871,6 +18900,9 @@ async function createRunnerdBackendWithinSessionClaim(
   delete effectiveRunnerEnvironmentBase.PAPERCLIP_NATIVE_MCP_NAME;
   delete effectiveRunnerEnvironmentBase.PAPERCLIP_NATIVE_MCP_URL;
   delete effectiveRunnerEnvironmentBase.PAPERCLIP_NATIVE_MCP_TOKEN;
+
+  delete effectiveRunnerEnvironmentBase.PAPERCLIP_CODEX_RTK;
+  if (process.env.PAPERCLIP_CODEX_RTK === "1") effectiveRunnerEnvironmentBase.PAPERCLIP_CODEX_RTK = "1";
   // This authority bit is derived only from the selected execution target.
   // Never let an agent, environment binding, or host variable disable the
   // Codex sandbox for a local runner by supplying the same key.

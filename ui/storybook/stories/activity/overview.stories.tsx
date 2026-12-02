@@ -4,7 +4,7 @@ import { expect, userEvent, within } from "storybook/test";
 import type { CompactIssue, IssueCostSummary } from "@paperclipai/shared";
 import { Layout } from "@/components/Layout";
 import { Route, Routes } from "@/lib/router";
-import { Overview } from "@/pages/Overview";
+import CombinedDashboard from "@/pages/CombinedDashboard";
 import { PluginLauncherProvider } from "@/plugins/launchers";
 import type { LiveRunForIssue } from "@/api/heartbeats";
 import { storybookAgents, storybookProjects } from "../../fixtures/paperclipData";
@@ -150,6 +150,10 @@ function installOverviewApi(fixture: OverviewFixture) {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       return Response.json(offset > 0 ? [] : fixture.done);
     }
+    // The task index the top of the page reads to name the tasks being worked on.
+    if (path === `${base}/issues` && url.searchParams.get("view") === "index" && !url.searchParams.get("status")) {
+      return Response.json([...fixture.done, ...fixture.liveIssues.values()]);
+    }
     if (path === `${base}/costs/summary`) {
       const cents = url.searchParams.get("to") ? fixture.spend.previous : fixture.spend.current;
       return Response.json({ companyId: COMPANY_ID, eventCount: 40, pendingRunCount: 0, unpricedEventCount: 0, pricingComplete: true, spendCents: cents, budgetCents: 0, utilizationPercent: 0 });
@@ -190,7 +194,7 @@ function RoutedOverviewPage({ scenario }: { scenario: Scenario }) {
       <PluginLauncherProvider>
         <Routes>
           <Route path="/:companyPrefix" element={<Layout />}>
-            <Route path="overview" element={<Overview />} />
+            <Route path="overview" element={<CombinedDashboard />} />
           </Route>
         </Routes>
       </PluginLauncherProvider>
@@ -209,7 +213,7 @@ const meta = {
     docs: {
       description: {
         component:
-          "Production Overview page inside the app shell: tasks done in the chosen range, time and cost per task, the latest done tasks, and the runs going on now.",
+          "Production Overview inside the app shell with live work, attention items, run history, and time and cost metrics for the selected range.",
       },
       story: { inline: false, height: "900px" },
     },
@@ -231,8 +235,10 @@ export const Busy: Story = {
   play: async () => {
     const page = within(document.body);
     await expect(await page.findByText("Tasks done")).toBeVisible();
-    await expect(await page.findByText("Show token usage per provider")).toBeVisible();
-    await expect(await page.findByText("Ability to stop an individual run")).toBeVisible();
+    const finished = await page.findByRole("table", { name: "Finished tasks" });
+    await expect(await within(finished).findByText(/Show token usage per provider/)).toBeVisible();
+    const now = await page.findByRole("heading", { name: "Now" });
+    await expect(await within(now.closest("section")!).findByText("Ability to stop an individual run")).toBeVisible();
   },
 };
 
@@ -240,7 +246,10 @@ export const ThirtyDays: Story = {
   play: async () => {
     const page = within(document.body);
     await userEvent.click(await page.findByRole("radio", { name: "30 days" }));
-    await expect(await page.findByText("Run event payload viewer")).toBeVisible();
+    await userEvent.click(await page.findByRole("link", { name: "All 10" }));
+    await userEvent.click(await page.findByRole("button", { name: "Next" }));
+    const finished = await page.findByRole("table", { name: "Finished tasks" });
+    await expect(await within(finished).findByText(/Run event payload viewer/)).toBeVisible();
   },
 };
 
@@ -249,6 +258,6 @@ export const Quiet: Story = {
   play: async () => {
     const page = within(document.body);
     await expect(await page.findByText("Nothing finished in this range.")).toBeVisible();
-    await expect(await page.findByText("Nothing running right now.")).toBeVisible();
+    await expect(await page.findByText(/Nothing running/)).toBeVisible();
   },
 };

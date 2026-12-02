@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Agent, Issue } from "@paperclipai/shared";
+import type { Agent, AgentSkillSnapshot, Issue } from "@paperclipai/shared";
 import { BreadcrumbBar } from "../components/BreadcrumbBar";
 import { BreadcrumbProvider } from "../context/BreadcrumbContext";
 import { PanelProvider } from "../context/PanelContext";
@@ -213,6 +213,16 @@ function installMockFetch() {
     }
     if (pathname === `/api/companies/${COMPANY_ID}/agents`) {
       return json([AGENT]);
+    }
+    if (pathname === `/api/agents/${AGENT.id}/skills`) {
+      return json({
+        adapterType: AGENT.adapterType,
+        supported: false,
+        mode: "unsupported",
+        desiredSkills: [],
+        entries: [],
+        warnings: [],
+      } satisfies AgentSkillSnapshot);
     }
     if (pathname === `/api/companies/${COMPANY_ID}/access/user-directory`) {
       return json({ users: [{ principalId: "user-1", status: "active", user: { name: "Riley Board" } }] });

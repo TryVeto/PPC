@@ -1,3 +1,5 @@
+import { companyGuardrailsRoutes } from "./routes/company-guardrails.js";
+import { agentDeleteGuardrails } from "./middleware/agent-delete-guardrails.js";
 import { authorizationReadScope } from "./services/authorization-read-scope.js";
 import type { IdleDeadlineOwners } from "./services/idle-deadline-types.js";
 import { startMcpClientMirrorSync } from "./services/public-mcp/client-mirror-sync.js";
@@ -53,6 +55,7 @@ import { createPublicMcpEvents, type PublicMcpEvents } from "./services/public-m
 import { publicMcpIngressRoutes, publicMcpManagementRoutes } from "./routes/public-mcp.js";
 import { agentAvatarRoutes } from "./routes/agent-avatars.js";
 import { decisionModelRoutes } from "./routes/decision-models.js";
+import { defaultModelRoutes } from "./routes/default-models.js";
 import { agentObservabilityRoutes } from "./routes/agent-observability.js";
 import { aiConnectionRoutes } from "./routes/ai-connections.js";
 import { taskWorkspaceRoutes } from "./routes/task-workspaces.js";
@@ -151,6 +154,8 @@ import { agentSetupProgressAgentRoutes, agentSetupProgressBoardRoutes } from "./
 import { setWorkloadIdentityConfiguredPublicOrigin } from "./services/workload-identity.js";
 import { executionWorkspaceRoutes } from "./routes/execution-workspaces.js";
 import { goalRoutes } from "./routes/goals.js";
+import { retroRoutes } from "./routes/retros.js";
+import { wikiRoutes } from "./routes/wiki.js";
 import { responsibilityRoutes } from "./routes/responsibilities.js";
 import { responsibilityAreaRoutes } from "./routes/responsibility-areas.js";
 import { responsibilityBarRoutes } from "./routes/responsibility-bars.js";
@@ -196,6 +201,8 @@ import { inboxDismissalRoutes } from "./routes/inbox-dismissals.js";
 import { feedbackRoutes } from "./routes/feedback.js";
 import { ideaRoutes } from "./routes/ideas.js";
 import { externalInboxRoutes } from "./routes/external-inbox.js";
+import { financeRoutes } from "./routes/finance.js";
+import { linearBridgeRoutes } from "./routes/linear-bridge.js";
 import { externalInboxSmsRoutes, SMS_WEBHOOK_MOUNT, smsWebhookBodyParser } from "./routes/external-inbox-sms.js";
 import { instanceSettingsRoutes } from "./routes/instance-settings.js";
 import { ephemeralEnrollmentRoutes } from "./routes/ephemeral-enrollment.js";
@@ -286,6 +293,7 @@ import {
 import { COMPANY_IMPORT_API_PATH } from "./routes/company-import-paths.js";
 import { apiCompression } from "./middleware/api-compression.js";
 import { apiServerTiming } from "./middleware/api-server-timing.js";
+import { slowApiRequest } from "./middleware/slow-api-request.js";
 import { instanceServerMetricsRoutes } from "./routes/instance-server-metrics.js";
 import {
   serverMetricsAgentPreHandler,
@@ -541,6 +549,7 @@ export async function createApp(
   if (serverMetrics) app.use("/api", serverMetricsArrival());
   // First, so the reported server time includes admission and database waits.
   app.use("/api", apiServerTiming());
+  app.use("/api", slowApiRequest);
   app.use(databaseOperationMiddleware);
   app.use(idleAdmissionMiddleware);
   const staticUi = express.Router();
@@ -784,6 +793,8 @@ export async function createApp(
   const agentAvatars = agentAvatarRoutes();
   api.use(agentAvatars.router);
   api.use(boardMutationGuard());
+  api.use(agentDeleteGuardrails(db));
+  api.use(companyGuardrailsRoutes(db));
   api.use("/health", health);
   api.use(openApiRoutes());
   api.use("/cloud", cloudRoutes());
@@ -922,6 +933,8 @@ export async function createApp(
   api.use(executionWorkspaceRoutes(db, { pluginWorkerManager: workerManager }));
   api.use(emailRoutes(db, emailChannels));
   api.use(goalRoutes(db));
+  api.use(retroRoutes(db, connectionIntentHeartbeat));
+  api.use(wikiRoutes(db));
   api.use(responsibilityRoutes(db));
   api.use(responsibilityAreaRoutes(db));
   api.use(responsibilityBarRoutes(db));
@@ -975,7 +988,9 @@ export async function createApp(
   api.use(feedbackRoutes(db));
   api.use(ideaRoutes(db));
   api.use(externalInboxRoutes(db));
+  api.use(linearBridgeRoutes(db));
   api.use(externalInboxSmsRoutes(db));
+  api.use(financeRoutes(db));
   api.use(instanceSettingsRoutes(db, workerManager, opts.prepareIdleDatabaseBackup, opts.idleDeadlineOwners,
     input => resourceLifecycleDelivery.prepareForIdleSleep(input)));
   api.use(ephemeralEnrollmentRoutes(db));
@@ -1035,6 +1050,7 @@ export async function createApp(
   app.locals.toolActionDeliveries = toolActionDeliveries;
   app.use(mcpGatewayProtocolRoutes(toolGateway));
   api.use(decisionModelRoutes(db));
+  api.use(defaultModelRoutes(db));
   api.use(agentObservabilityRoutes(db, { deploymentMode: opts.deploymentMode, deploymentExposure: opts.deploymentExposure }));
   api.use(fastResponseRoutes(db));
   api.use(linkPreviewRoutes(db));

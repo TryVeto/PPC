@@ -1,3 +1,4 @@
+import { companyGuardrailsSchema } from "@paperclipai/shared";
 import { createAgentSetupProgressSchema, setAgentSetupChecklistSchema, updateAgentSetupItemSchema, finishAgentSetupSchema } from "@paperclipai/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@paperclipai/shared";
 import { MUSE_ASSET_VERSION, museStopBoundarySchema, museDetectorCleanupAttestationSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@paperclipai/shared";
@@ -30,6 +31,8 @@ import {
   toggleAllGitHubRepositoriesSchema,
   createAiConnectionSchema,
   updateDecisionModelSchema,
+  updateJobTypeModelsSchema,
+  updateCompanyDefaultModelSchema,
   updatePromptInjectionPreventionSchema,
   updateAgentObservabilitySchema,
   agentObservabilityRevisionSchema,
@@ -168,6 +171,7 @@ import {
   updateUserSecretValueSchema,
   // Approval
   createApprovalSchema,
+  proposeConfigChangeSchema,
   resolveApprovalSchema,
   requestApprovalRevisionSchema,
   cancelApprovalSchema,
@@ -1544,6 +1548,10 @@ const BOARD_ONLY_OPERATIONS = new Set([
   "GET /api/companies/{companyId}/fast-response/availability",
   "POST /api/companies/{companyId}/fast-response/test",
   "GET /api/companies/{companyId}/decision-model",
+  "GET /api/companies/{companyId}/job-type-models",
+  "PUT /api/companies/{companyId}/job-type-models",
+  "GET /api/companies/{companyId}/default-models",
+  "PUT /api/companies/{companyId}/default-models",
   "PUT /api/companies/{companyId}/decision-model",
   "POST /api/companies/{companyId}/decision-model/test",
   "GET /api/companies/{companyId}/observability",
@@ -2371,6 +2379,24 @@ registry.registerPath({
     401: r.unauthorized,
     404: r.notFound,
   },
+});
+
+const companyGuardrailsPath = "/api/companies/{companyId}/guardrails";
+registry.registerPath({
+  method: "get",
+  path: companyGuardrailsPath,
+  tags: ["companies"],
+  summary: "Get company guardrails",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+registry.registerPath({
+  method: "put",
+  path: companyGuardrailsPath,
+  tags: ["companies"],
+  summary: "Save company guardrails as a board user",
+  request: { params: z.object({ companyId: z.string() }), body: jsonBody(companyGuardrailsSchema) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
 });
 
 registry.registerPath({
@@ -6248,6 +6274,19 @@ registry.registerPath({
 });
 
 registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/config-change-requests",
+  tags: ["approvals"],
+  summary: "Propose a config change for the owner to approve",
+  description: "Proposes one exact change: an agent's instructions file, its skills (add/remove/replace), connecting a tool by link and turning it on for agents, the company instructions, or safe runtime settings (model, effort, max turns, timeout). An agent may target itself or agents that report to it. The server snapshots the current state and creates a pending `config_change` approval that the owner sees as one Inbox card with a before/after diff. On approval the server applies exactly the stored change, or marks the request `stale` if the target changed meanwhile (re-read and propose again). Secrets, spending, outside messages and deletes are refused. Wakes the requester with PAPERCLIP_APPROVAL_ID/PAPERCLIP_APPROVAL_STATUS when decided.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    body: jsonBody(proposeConfigChangeSchema),
+  },
+  responses: { 201: r.ok(), 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
+});
+
+registry.registerPath({
   method: "get",
   path: "/api/approvals/{id}",
   tags: ["approvals"],
@@ -8061,6 +8100,79 @@ registry.registerPath({
   responses: { 201: r.ok(), 202: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
 });
 
+// ─── Linear project bridge ───────────────────────────────────────────────────
+
+const linearProjectParams = z.object({ companyId: z.string(), projectId: z.string().uuid() });
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/linear/projects",
+  tags: ["projects"],
+  summary: "List Linear projects the server's Linear key can see, for the link picker",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/projects/{projectId}/linear",
+  tags: ["projects"],
+  summary: "Read the project's Linear link, last sync time and errors",
+  request: { params: linearProjectParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "put",
+  path: "/api/companies/{companyId}/projects/{projectId}/linear",
+  tags: ["projects"],
+  summary: "Link the project to one Linear project by hand (URL or id)",
+  request: {
+    params: linearProjectParams,
+    body: jsonBody(z.object({
+      linearProject: z.string().min(1).max(500),
+      linearTeamId: z.string().min(1).max(100).optional(),
+    }).strict()),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict, 422: r.unprocessable },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/companies/{companyId}/projects/{projectId}/linear",
+  tags: ["projects"],
+  summary: "Stop syncing the project with Linear (tasks and Linear issues stay)",
+  request: { params: linearProjectParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/projects/{projectId}/linear/sync",
+  tags: ["projects"],
+  summary: "Sync the linked project now, or dry-run it to report what would change without writing",
+  request: { params: linearProjectParams, body: jsonBody(z.object({ dryRun: z.boolean().optional() }).strict()) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 422: r.unprocessable },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/projects/{projectId}/linear/issues",
+  tags: ["projects"],
+  summary: "List which tasks in the project mirror which Linear issues",
+  request: { params: linearProjectParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/issues/{issueId}/linear",
+  tags: ["issues"],
+  summary: "Read the Linear issue a task mirrors, if any",
+  request: { params: z.object({ companyId: z.string(), issueId: z.string().uuid() }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
 // ─── External inbox ──────────────────────────────────────────────────────────
 
 const externalInboxParams = z.object({ companyId: z.string() });
@@ -8143,19 +8255,145 @@ registry.registerPath({
   method: "post",
   path: "/api/external-inbox/webhooks/sms/{token}",
   tags: ["inbox"],
-  summary: "Public webhook for the phone (MacroDroid). The path token is the credential. JSON: type (sms_in, sms_out, call_in, call_out, call_missed) or event (a trigger name such as \"SMS Received\" or \"Call Missed\"); from/sender/number for incoming, to/recipient/number for outgoing; text/message/body/content; duration (seconds or mm:ss); optional sentStamp/receivedStamp/timestamp. Only sms_in and call_missed reach the inbox; the rest is stored as context. No type or event means sms_in.",
+  summary: "Public webhook for the phone's forwarder app (MacroDroid or Message487). The path token is the credential. "
+    + "MacroDroid JSON: type (sms_in, sms_out, call_in, call_out, call_missed) or event (a trigger name such as \"SMS Received\" or \"Call Missed\"); from/sender/number for incoming, to/recipient/number for outgoing; text/message/body/content; duration (seconds or mm:ss); optional sentStamp/receivedStamp/timestamp. "
+    + "Message487 JSON: title (the conversation, used as the sender when there is no sender), text, source_name (the app), occurred_at, event_id (dedups retries); message_type \"test\" is acknowledged and not stored; images are ignored. "
+    + "No type or event means sms_in. Only sms_in (including chat-app messages) and call_missed reach the inbox; the rest is stored as context. Replies carry status \"accepted\" and the event_id when sent.",
   request: { params: z.object({ token: z.string() }) },
-  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized },
+  responses: { 200: r.ok(), 201: r.ok(), 400: r.badRequest, 401: r.unauthorized },
+});
+
+const phoneActivityQuery = z.object({
+  q: z.string().optional(),
+  from: z.string().optional(),
+  since: z.string().datetime({ offset: true }).optional(),
+  before: z.string().datetime({ offset: true }).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  type: z.string().optional(),
 });
 
 registry.registerPath({
   method: "get",
   path: "/api/companies/{companyId}/phone-activity",
   tags: ["inbox"],
-  summary: "Recent phone activity, newest first: texts in and out and calls in, out and missed, with number, direction, time, text or duration, and whether it went to the inbox. Agents acting for a user see only that user's phone.",
+  summary: "Recent phone activity, newest first: texts in and out, chat-app messages (RCS, WhatsApp and others) and calls in, out and missed. "
+    + "Read only: there is no API to send, reply, call or forward from the phone. Never contact anyone because of it; tell the board instead. "
+    + "Filters: q (words in the message or the other party), from (part of a name or number), since/before (ISO dates), limit (1-200, default 50), type (comma-separated: sms_in, sms_out, call_in, call_out, call_missed). "
+    + "Returns { items: [{ id, type, direction, number, app, text, durationSeconds, at, inInbox, account }], readOnly: true }. Agents acting for a user see only that user's phone.",
+  request: { params: externalInboxParams, query: phoneActivityQuery },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/texts",
+  tags: ["inbox"],
+  summary: "Alias of phone-activity for messages only (sms_in and sms_out), kept for existing callers. Same filters and scoping. "
+    + "Returns { texts: [{ id, phone, from, app, text, receivedAt, type, direction }], readOnly: true }; for sms_out, from is the recipient. Prefer phone-activity.",
+  request: { params: externalInboxParams, query: phoneActivityQuery },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+// ─── Finance (read-only) ─────────────────────────────────────────────────────
+
+const financeParams = z.object({ companyId: z.string() });
+const FINANCE_READ_ONLY = "Finance is strictly read-only: there is no API to pay, transfer, move money or change anything at a bank. "
+  + "Never act on it outside Paperclip; tell the board instead.";
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/finance/connections",
+  tags: ["finance"],
+  summary: "Board only. Status of the Finance sources (simplefin, mercury): connected, lastSyncedAt, lastAttemptAt, lastError, institutionErrors "
+    + "(e.g. a bank that needs re-linking at SimpleFIN) and accountCount. The SimpleFIN access URL and the Mercury token are never returned.",
+  request: { params: financeParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "put",
+  path: "/api/companies/{companyId}/finance/simplefin",
+  tags: ["finance"],
+  summary: "Instance admin only. Claims a one-time SimpleFIN Bridge Setup Token (POST once to its claim URL), stores the returned Access URL as a "
+    + "server-only secret, then syncs. The token and the Access URL are never logged or returned.",
+  request: { params: financeParams, body: jsonBody(z.object({ setupToken: z.string().min(10).max(4000) }).strict()) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "put",
+  path: "/api/companies/{companyId}/finance/mercury",
+  tags: ["finance"],
+  summary: "Instance admin only. Checks a Mercury read-only API token with GET /accounts, stores it as a server-only secret, then syncs. Never returned.",
+  request: { params: financeParams, body: jsonBody(z.object({ apiKey: z.string().min(10).max(500), which: z.enum(["work", "personal"]).optional() }).strict()) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/companies/{companyId}/finance/{provider}",
+  tags: ["finance"],
+  summary: "Instance admin only. Forgets a Finance source in Paperclip: its stored credential, accounts and transactions. Changes nothing at the bank.",
+  request: { params: z.object({ companyId: z.string(), provider: z.enum(["simplefin", "mercury", "mercury_personal"]) }) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/finance/sync",
+  tags: ["finance"],
+  summary: "Board only. Sync now: reads balances and transactions again (one provider, or all plus credit score emails). "
+    + "Refused with 409 within 10 minutes of the last try, to stay inside SimpleFIN's daily limit. Sources also sync every 6 hours.",
+  request: { params: financeParams, body: jsonBody(z.object({ provider: z.enum(["simplefin", "mercury", "mercury_personal"]).optional() }).strict()) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/finance/accounts",
+  tags: ["finance"],
+  summary: "Bank, brokerage and card accounts with balances. Readable by the board and by agents the board granted Finance (403 otherwise). "
+    + "Returns { accounts: [{ id, provider, name, institution, type, mask (last 4 at most), currency, balance, availableBalance, balanceDate, syncedAt }], readOnly: true }. "
+    + "Amounts are decimal strings. " + FINANCE_READ_ONLY,
+  request: { params: financeParams },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/finance/transactions",
+  tags: ["finance"],
+  summary: "Transactions, newest first. Same access as accounts. Filters: account (an account id), since/before (ISO dates, on the posted date), "
+    + "q (words in the description, payee or memo), limit (1-500, default 100). Returns { transactions: [{ id, accountId, accountName, institution, postedAt, "
+    + "amount (negative is money out), currency, description, payee, memo, pending }], readOnly: true }. " + FINANCE_READ_ONLY,
   request: {
-    params: externalInboxParams,
-    query: z.object({ limit: z.coerce.number().int().min(1).max(200).optional(), since: z.string().datetime({ offset: true }).optional() }),
+    params: financeParams,
+    query: z.object({
+      account: z.string().uuid().optional(),
+      since: z.string().datetime({ offset: true }).optional(),
+      before: z.string().datetime({ offset: true }).optional(),
+      q: z.string().optional(),
+      limit: z.coerce.number().int().min(1).max(500).optional(),
+    }),
+  },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/finance/credit-scores",
+  tags: ["finance"],
+  summary: "Credit scores read from alert emails (Capital One CreditWise: TransUnion and Experian) in the inbox's Gmail. Same access as accounts. "
+    + "Filters: bureau (TransUnion, Experian, Equifax), since (ISO date), limit (1-200, default 50). Returns { latest (newest scored entry per bureau), "
+    + "entries: [{ id, source, bureau, score, change, reportedAt }], gmailAccounts, lastSyncedAt, lastError, readOnly: true }. "
+    + "score is null when the email only said the score changed.",
+  request: {
+    params: financeParams,
+    query: z.object({
+      bureau: z.enum(["TransUnion", "Experian", "Equifax"]).optional(),
+      since: z.string().datetime({ offset: true }).optional(),
+      limit: z.coerce.number().int().min(1).max(200).optional(),
+    }),
   },
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
 });
@@ -13075,6 +13313,28 @@ registerCurrentRoute({
   responses: { 200: r.ok(observabilityReceiptSchema), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict },
 });
 
+registerCurrentRoute({
+  method: "get", path: "/api/companies/{companyId}/job-type-models", tags: ["default-models"],
+  summary: "Get company Auto model selection settings and availability",
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+registerCurrentRoute({
+  method: "put", path: "/api/companies/{companyId}/job-type-models", tags: ["default-models"],
+  summary: "Save Auto model selection, ordered job types, confidence bar, and fallbacks", body: updateJobTypeModelsSchema,
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
+});
+registerCurrentRoute({
+  method: "get", path: "/api/companies/{companyId}/default-models", tags: ["default-models"],
+  description: "Settings → Agents → Default models.",
+  summary: "Get the everyday and light default models, usable shared connections, and which agents use each",
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+registerCurrentRoute({
+  method: "put", path: "/api/companies/{companyId}/default-models", tags: ["default-models"],
+  description: "Settings → Agents → Default models.",
+  summary: "Set one default model row (connection and current model) as a connection manager", body: updateCompanyDefaultModelSchema,
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
+});
 registerCurrentRoute({
   method: "get", path: "/api/companies/{companyId}/decision-model", tags: ["decision-models"],
   description: companyModelServiceSettingsPage("Decision model"),

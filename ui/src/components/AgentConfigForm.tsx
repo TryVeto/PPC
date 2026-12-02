@@ -5,7 +5,7 @@ import { useConnectionModels } from "./ai-connections/useConnectionModels";
 import { agentHarnessName, agentHarnessType, agentRunner, paperclipRunnerProfileForHarness, normalizeClaudeRunnerOptions, type AgentRunnerChoice } from "@paperclipai/shared";
 import { adaptersApi } from "../api/adapters";
 import { canQualifyRunnerEnvironment, qualifyRunnerEnvironment } from "../lib/qualify-claude-setup";
-import { aiRoutingHarness } from "@paperclipai/shared";
+import { aiRoutingHarness, pickerAgentModels } from "@paperclipai/shared";
 import { AiConnectionField } from "./ai-connections/AiConnectionField";
 import { isAiConnectionCompatibleForSelection, personalAiDefault } from "./ai-connections/model";
 import { aiConnectionsApi } from "@/api/ai-connections";
@@ -397,7 +397,7 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
   const showCreateRunPolicySection = props.showCreateRunPolicySection ?? true;
   const hideInstructionsFile = props.hideInstructionsFile ?? false;
   const canConfigureProviderTrace = props.canConfigureProviderTrace === true;
-  const { selectedCompanyId } = useCompany();
+  const { selectedCompany, selectedCompanyId } = useCompany();
   const queryClient = useQueryClient();
   const environmentVariablesEditorRef = useRef<EnvironmentVariablesEditorHandle | null>(null);
 
@@ -1654,6 +1654,12 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
                     label: id === "xhigh" ? "X-High" : id[0].toUpperCase() + id.slice(1),
                   }))]
                 : claudeThinkingEffortOptions;
+  const companyEffort = selectedCompany?.defaultReasoningEffort;
+  const inheritsCompanyEffort = companyEffort && ["codex_local", "claude_local", "grok_local", "kimi_local", "opencode_local", "pi_local"].includes(harnessType)
+    && thinkingEffortOptions.some((option) => option.id !== "");
+  const displayedEffortOptions = inheritsCompanyEffort
+    ? thinkingEffortOptions.map((option) => option.id ? option : { ...option, label: `Company default (${companyEffort})` })
+    : thinkingEffortOptions;
   const currentThinkingEffort = isCreate
     ? val!.thinkingEffort
     : isCodexHarness || (adapterType === "paperclip_runner" && ["claude_local", "grok_local"].includes(harnessType))
@@ -2308,7 +2314,7 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
                 <>
                   <ThinkingEffortDropdown
                     value={currentThinkingEffort}
-                    options={thinkingEffortOptions}
+                    options={displayedEffortOptions}
                     onChange={(v) =>
                       isCreate
                         ? set!({ thinkingEffort: v })
@@ -4411,7 +4417,7 @@ function ExperimentalBadge() {
 export type ModelGroupEntry = { group: string; label: string; note?: string };
 
 export function ModelDropdown({
-  models,
+  models: offeredModels,
   value,
   onChange,
   open,
@@ -4458,6 +4464,8 @@ export function ModelDropdown({
    * the variant (for example a thinking level) and an optional note. */
   groupModel?: (model: AdapterModel) => ModelGroupEntry | null;
 }) {
+  // Older GPT and Claude models are not offered; the agent's current one stays, marked.
+  const models = useMemo(() => pickerAgentModels(offeredModels, value), [offeredModels, value]);
   const [modelSearch, setModelSearch] = useState("");
   const [enteringCustomModel, setEnteringCustomModel] = useState(false);
   const [detectingModel, setDetectingModel] = useState(false);

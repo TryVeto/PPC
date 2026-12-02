@@ -303,6 +303,7 @@ export function ConnectedSources({ companyId }: { companyId: string }) {
     : null;
 
   return (
+    <div className="space-y-6">
     <ConnectedSourcesPanel
       sources={sources.data ?? []}
       loading={sources.isLoading}
@@ -314,5 +315,6 @@ export function ConnectedSources({ companyId }: { companyId: string }) {
     >
       <ConnectedTextsSource companyId={companyId} />
     </ConnectedSourcesPanel>
+    </div>
   );
 }

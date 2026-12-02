@@ -424,11 +424,17 @@ export const RESPONSIBILITY_DASHBOARD_ORIGIN_KIND = "responsibility_dashboard";
 export const ONBOARDING_CHAT_ORIGIN_KIND = "onboarding_chat";
 export const ONBOARDING_WELCOME_CHOICE_KEY_PREFIX = "onboarding-welcome-choice:";
 
+/** Tasks the Linear project bridge created from a Linear issue (originId = Linear issue id). */
+export const LINEAR_BRIDGE_ORIGIN_KIND = "linear_bridge";
+
+export const RUN_FAILURE_ORIGIN_KIND = "run_failure";
+
 export const ISSUE_ORIGIN_KINDS = [
   "manual",
   "routine_execution",
   "stale_active_run_evaluation",
   "harness_liveness_escalation",
+  RUN_FAILURE_ORIGIN_KIND,
   // Historical origin only; automatic productivity reviews have been retired.
   "issue_productivity_review",
   "stranded_issue_recovery",
@@ -441,6 +447,7 @@ export const ISSUE_ORIGIN_KINDS = [
   AUTOMATION_CONVERSATION_ORIGIN_KIND,
   RESPONSIBILITY_STATUS_UPDATE_ORIGIN_KIND,
   RESPONSIBILITY_DASHBOARD_ORIGIN_KIND,
+  LINEAR_BRIDGE_ORIGIN_KIND,
 ] as const;
 export type BuiltInIssueOriginKind = (typeof ISSUE_ORIGIN_KINDS)[number];
 export type PluginIssueOriginKind = `plugin:${string}`;
@@ -872,6 +879,7 @@ export const APPROVAL_TYPES = [
   "approve_ceo_strategy",
   "budget_override_required",
   "request_board_approval",
+  "config_change",
 ] as const;
 export type ApprovalType = (typeof APPROVAL_TYPES)[number];
 
@@ -881,6 +889,8 @@ export const APPROVAL_STATUSES = [
   "approved",
   "rejected",
   "cancelled",
+  /** A config change whose target changed after it was proposed; never applied. */
+  "stale",
 ] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
@@ -889,6 +899,7 @@ export const SECRET_PROVIDERS = [
   "aws_secrets_manager",
   "gcp_secret_manager",
   "vault",
+  "infisical",
 ] as const;
 export type SecretProvider = (typeof SECRET_PROVIDERS)[number];
 
@@ -1130,6 +1141,7 @@ export const RUN_STARTUP_STAGES = [
   "getting_ready",
   "starting_environment",
   "preparing_workspace",
+  "loading_skills",
   "restoring_session",
   "connecting_tools",
   "starting_agent",

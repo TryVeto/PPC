@@ -9,6 +9,7 @@ import { bindingKeycaps, isApplePlatform, readShortcutOverrides } from "./shortc
 export type NavShortcutId =
   | "home"
   | "inbox"
+  | "approvals"
   | "tasks"
   | "projects"
   | "loops"
@@ -30,8 +31,9 @@ export interface NavShortcut {
 }
 
 export const NAV_SHORTCUTS: readonly NavShortcut[] = [
-  { id: "home", key: "h", label: "Dashboard", path: "/dashboard" },
+  { id: "home", key: "h", label: "Home", path: "/home" },
   { id: "inbox", key: "i", label: "Inbox", path: "/inbox" },
+  { id: "approvals", key: "p", label: "Approvals", path: "/approvals" },
   { id: "tasks", key: "t", label: "Tasks", path: "/issues" },
   { id: "projects", key: "b", label: "Projects", path: "/projects" },
   { id: "loops", key: "l", label: "Loops", path: "/routines" },
@@ -64,15 +66,8 @@ export function navShortcutKeys(id: NavShortcutId): string[] {
   return ["G", navShortcutKey(id).toUpperCase()];
 }
 
-/**
- * Where a go-to shortcut lands. Home follows the sidebar: with the
- * Responsibilities experiment on, that page is the dashboard.
- */
-export function resolveNavShortcutPath(
-  id: NavShortcutId,
-  options: { responsibilitiesHome?: boolean } = {},
-): string {
-  if (id === "home" && options.responsibilitiesHome) return "/responsibilities";
+/** Where a go-to shortcut lands. G H is always Home, the task composer. */
+export function resolveNavShortcutPath(id: NavShortcutId): string {
   return getNavShortcut(id).path;
 }
 
@@ -81,8 +76,28 @@ export function modKeyLabel(): string {
   return isApplePlatform() ? "⌘" : "Ctrl";
 }
 
-/** Bare-key shortcuts shown on buttons (the defaults). */
+export const HISTORY_SHORTCUTS = [
+  { key: "[", delta: -1, label: "Go back" },
+  { key: "]", delta: 1, label: "Go forward" },
+] as const;
+
+/** Bare-key shortcuts shown on buttons. N, C and Q all open the quick add. */
 export const NEW_TASK_KEYS = ["N"] as const;
+
+/** The quick add, from the Titan prototype: Q types a task, ⇧Q rambles one. */
+export const QUICK_ADD_KEYS = ["Q"] as const;
+
+export const NEW_SESSION_KEY = "j";
+export const NEW_SESSION_ARIA_SHORTCUT = "Meta+J Control+J";
+
+export function newSessionKeys(): string[] {
+  return [modKeyLabel(), NEW_SESSION_KEY.toUpperCase()];
+}
+
+export const QUICK_RAMBLE_KEYS = ["⇧", "Q"] as const;
+/** The same composer from anywhere in Paperclip, even while typing in a field. */
+export const QUICK_ADD_ANYWHERE_KEYS = ["⌥", "Space"] as const;
+export const QUICK_RAMBLE_ANYWHERE_KEYS = ["⌥", "⇧", "R"] as const;
 
 /** Folds the sidebar to its icon rail and back. Bare [ still works too. */
 export function sidebarToggleKeys(): string[] {
@@ -98,3 +113,6 @@ export function newTaskKeys(): string[] {
 export function commandMenuKeys(): string[] {
   return [modKeyLabel(), "K"];
 }
+
+/** Asks the shortcuts cheatsheet to open (from the command menu); the layout that owns it listens. */
+export const OPEN_SHORTCUTS_EVENT = "paperclip:open-shortcuts";

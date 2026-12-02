@@ -5,15 +5,25 @@ import {
   isKeyboardShortcutTextInputTarget,
   isModifierOnlyKey,
 } from "../lib/keyboardShortcuts";
-import { findNavShortcutByKey, navShortcutKey, type NavShortcutId } from "../lib/nav-shortcuts";
+import { findNavShortcutByKey, HISTORY_SHORTCUTS, NEW_SESSION_KEY, navShortcutKey, type NavShortcutId } from "../lib/nav-shortcuts";
 import { GO_TO_PREFIX, globalShortcutForEvent } from "../lib/shortcut-bindings";
+
+export interface QuickAddShortcut {
+  mode: "type" | "ramble";
+  /** ⌥Space / ⌥⇧R: fires even while typing in a field. */
+  anywhere: boolean;
+}
 
 interface ShortcutHandlers {
   onNewIssue?: () => void;
+  onNewSession?: () => void;
+  /** Q, ⇧Q, ⌥Space and ⌥⇧R. N and C go to onNewIssue. */
+  onQuickAdd?: (shortcut: QuickAddShortcut) => void;
   onSearch?: () => void;
   onToggleSidebar?: () => void;
   onTogglePanel?: () => void;
   onShowShortcuts?: () => void;
+  onNavigateHistory?: (delta: -1 | 1) => void;
   onGoToInbox?: () => void;
   /**
    * G then a letter from NAV_SHORTCUTS (g h, g b, g l...). G I goes to
@@ -28,12 +38,22 @@ interface ShortcutHandlers {
  *  fall through to bare shortcuts such as C for a new task. */
 const ISSUE_DETAIL_ONLY_CHORD_KEYS = new Set(["c", "f"]);
 
+/** The quick add dialog may be open: its own shortcut toggles it, so it isn't a blocking dialog here. */
+function hasBlockingDialogOtherThanQuickAdd(): boolean {
+  return Array.from(document.querySelectorAll("[role='dialog'][aria-modal='true']")).some(
+    (dialog) => dialog.getAttribute("data-testid") !== "quick-add-dialog",
+  );
+}
+
 export function useKeyboardShortcuts({
   onNewIssue,
+  onNewSession,
+  onQuickAdd,
   onSearch,
   onToggleSidebar,
   onTogglePanel,
   onShowShortcuts,
+  onNavigateHistory,
   onGoToInbox,
   onGoTo,
 }: ShortcutHandlers) {
@@ -105,10 +125,35 @@ export function useKeyboardShortcuts({
 
       if (chordEnabled && handleGoChord(e)) return;
 
+      // ⌥Space → Quick add, ⌥⇧R → Quick Ramble: from anywhere, even mid-typing.
+      if (
+        onQuickAdd &&
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        ((e.code === "Space" && !e.shiftKey) || (e.code === "KeyR" && e.shiftKey)) &&
+        !hasBlockingDialogOtherThanQuickAdd()
+      ) {
+        e.preventDefault();
+        onQuickAdd({ mode: e.code === "Space" ? "type" : "ramble", anywhere: true });
+        return;
+      }
+
       // ⌘\ (Ctrl+\ elsewhere) → Collapse or expand the sidebar, even while typing
       if (e.key === "\\" && (e.metaKey || e.ctrlKey) && !e.altKey && !hasBlockingShortcutDialog()) {
         e.preventDefault();
         onToggleSidebar?.();
+        return;
+      }
+
+      if (
+        onNewSession && e.key.toLowerCase() === NEW_SESSION_KEY &&
+        e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing &&
+        !hasBlockingShortcutDialog()
+      ) {
+        e.preventDefault();
+        disarmGoChord();
+        if (!e.repeat) onNewSession();
         return;
       }
 
@@ -123,6 +168,24 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      if (onNavigateHistory && e.metaKey !== e.ctrlKey && !e.altKey && !e.shiftKey) {
+        const shortcut = HISTORY_SHORTCUTS.find(({ key }) => key === e.key);
+        if (shortcut) {
+          e.preventDefault();
+          disarmGoChord();
+          onNavigateHistory(shortcut.delta);
+          return;
+        }
+      }
+
+      // Q → Quick add, ⇧Q → Quick Ramble. Fixed keys, not rebindable.
+      if ((e.key === "q" || e.key === "Q") && !e.metaKey && !e.ctrlKey && !e.altKey && onQuickAdd) {
+        e.preventDefault();
+        onQuickAdd({ mode: e.shiftKey ? "ramble" : "type", anywhere: false });
+        return;
+      }
+
+      // The rest follow Settings › Shortcuts (defaults: / ? N C [ ]).
       const action = globalShortcutForEvent(e);
       if (!action) return;
       e.preventDefault();
@@ -160,5 +223,5 @@ export function useKeyboardShortcuts({
       document.removeEventListener("focusin", handleFocusIn, true);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onNewIssue, onSearch, onToggleSidebar, onTogglePanel, onShowShortcuts, onGoToInbox, onGoTo]);
+  }, [onNewIssue, onNewSession, onQuickAdd, onSearch, onToggleSidebar, onTogglePanel, onShowShortcuts, onNavigateHistory, onGoToInbox, onGoTo]);
 }
