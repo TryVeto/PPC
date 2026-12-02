@@ -6,6 +6,7 @@ import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceE
 import {
   Inbox,
   BookOpen,
+  PanelsTopLeft,
   CircleCheck,
   House,
   DollarSign,
@@ -220,6 +221,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
             </>
           ) : null}
           <SidebarNavItem to="/routines" label="Routines" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          <SidebarNavItem to="/canvases" label="Canvas" icon={PanelsTopLeft} />
           <SidebarNavItem to="/wiki" label="Wiki" icon={BookOpen} />
           <SidebarNavItem to="/artifacts" label="Artifacts" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />

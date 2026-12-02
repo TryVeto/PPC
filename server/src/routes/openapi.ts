@@ -1,5 +1,6 @@
 import { repoInstructionFilesSchema, updateCompanyInstructionsSchema } from "@paperclipai/shared";
 import { companyGuardrailsSchema } from "@paperclipai/shared";
+import { canvasAddSchema, canvasCreateSchema, canvasSaveSchema } from "@paperclipai/shared";
 import { createAgentSetupProgressSchema, setAgentSetupChecklistSchema, updateAgentSetupItemSchema, finishAgentSetupSchema } from "@paperclipai/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@paperclipai/shared";
 import { MUSE_ASSET_VERSION, museStopBoundarySchema, museDetectorCleanupAttestationSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@paperclipai/shared";
@@ -1807,6 +1808,7 @@ function resolveOperationAuthLevel(
   if (path === "/api/companies/{companyId}/grok-invitations"
       || /^\/api\/companies\/\{companyId\}\/agents\/\{agentId\}\/grok-binding(?:\/(?:routine|verify|retry|stop|recover))?$/.test(path)) return "board";
   if (PUBLIC_OPERATIONS.has(key)) return "public";
+  if (key === "PATCH /api/companies/{companyId}/canvases/{canvasId}") return "board";
   if (AGENT_SETUP_TOKEN_OPERATIONS.has(key)) return "agent_setup_token";
   if (key === "POST /api/companies/{companyId}/agent-commentary") return "agent_heartbeat";
   if (key === "POST /api/agents/me/chat/messages") return "agent_heartbeat";
@@ -12957,6 +12959,28 @@ registerCurrentRoute({
   tags: ["routines"],
   summary: "Update a routine description annotation thread",
   body: updateDocumentAnnotationThreadSchema,
+});
+
+const canvasCollectionPath = "/api/companies/{companyId}/canvases";
+const canvasItemPath = `${canvasCollectionPath}/{canvasId}`;
+
+registerCurrentRoute({ method: "get", path: canvasCollectionPath, tags: ["canvases"], summary: "List company canvases" });
+registerCurrentRoute({
+  method: "post", path: canvasCollectionPath, tags: ["canvases"], summary: "Create a canvas",
+  body: canvasCreateSchema, responses: { 201: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+});
+registerCurrentRoute({
+  method: "get", path: canvasItemPath, tags: ["canvases"], summary: "Read a canvas or summarize its elements as text",
+  query: z.object({ format: z.enum(["text"]).optional() }),
+});
+registerCurrentRoute({
+  method: "patch", path: canvasItemPath, tags: ["canvases"], summary: "Save a canvas against a revision",
+  body: canvasSaveSchema,
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict },
+});
+registerCurrentRoute({
+  method: "post", path: `${canvasItemPath}/add`, tags: ["canvases"], summary: "Add a note, frame, or PPC card in available canvas space",
+  body: canvasAddSchema, responses: { 201: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
 });
 
 const pluginLocalFolderRequestSchema = z.object({

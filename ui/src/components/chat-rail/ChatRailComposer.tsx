@@ -11,6 +11,7 @@ import { useAccountBoundMutation } from "@/hooks/useAccountBoundMutation";
 import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentChatUnavailableReason } from "@/lib/agent-chat-availability";
 import { queryKeys } from "@/lib/queryKeys";
+import type { ChatRailSelection } from "./selectionContext";
 import { contextualChatMessage, useChatRailPageContext } from "./pageContext";
 
 interface Draft {
@@ -21,11 +22,12 @@ interface Draft {
   sentChat?: Issue;
 }
 
-export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
+export function ChatRailComposer({ companyId, userId, onPin, onStarted, selection }: {
   companyId: string;
   userId: string | null;
   onPin: (issueId: string) => Promise<unknown>;
   onStarted: (chat: Issue) => void;
+  selection?: ChatRailSelection;
 }) {
   const [text, setText] = useState("");
   const draft = useRef<Draft | null>(null);
@@ -65,7 +67,7 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
     const message = text.trim();
     if (!draft.current || (!draft.current.sentChat && draft.current.text !== message)) {
       if (!agent) return;
-      draft.current = { text: message, body: contextualChatMessage(message, context.page), agentId: agent.id, requestId: crypto.randomUUID() };
+      draft.current = { text: message, body: selection ? `Canvas selection from ${selection.title} (ID: ${selection.canvasId}):\n${selection.text}\n\n${message}` : contextualChatMessage(message, context.page), agentId: agent.id, requestId: crypto.randomUUID() };
     }
     send.mutate(draft.current);
   }
@@ -93,8 +95,8 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
           }}
         />
         <div className="flex min-w-0 items-center gap-2">
-          {context.page && <span className="min-w-0 truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground" title={context.page.kind}>
-            {context.page.title}
+          {(selection || context.page) && <span className="min-w-0 truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground" title={selection ? "Canvas selection" : context.page?.kind}>
+            {selection ? `Selection · ${selection.title}` : context.page?.title}
           </span>}
           <Button type="submit" size="icon-sm" className="ml-auto shrink-0" disabled={!canSend} aria-label={draft.current?.sentChat ? "Retry pin" : "Send message"}>
             <ArrowUp aria-hidden />

@@ -7,6 +7,12 @@ import {
 } from "./company-routes";
 
 describe("company routes", () => {
+  it("remembers a canvas as a company-relative path", () => {
+    const remembered = toCompanyRelativePath("/PAP/canvases/canvas-id");
+    expect(remembered).toBe("/canvases/canvas-id");
+    expect(applyCompanyPrefix(remembered, "PAP")).toBe("/PAP/canvases/canvas-id");
+  });
+
   it("prefixes Channels inbox and thread links with the active company", () => {
     expect(applyCompanyPrefix("/channels/threads", "PAP")).toBe("/PAP/channels/threads");
     expect(applyCompanyPrefix("/channels/t/thread?c=reply", "PAP")).toBe("/PAP/channels/t/thread?c=reply");

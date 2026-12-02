@@ -15,6 +15,7 @@ export const companyArtifactsQuerySchema = z.object({
   projectId: z.string().guid().optional(),
   /** Only artifacts attributed to this agent (the `createdByAgent` on each result). */
   agentId: z.string().guid().optional(),
+  artifactId: z.string().regex(/^(document|attachment|work_product):[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/).optional(),
   q: z.string().trim().max(COMPANY_ARTIFACTS_MAX_QUERY_LENGTH).optional(),
   groupBy: companyArtifactGroupBySchema.optional().default("none"),
   groupIssueId: z.string().guid().optional(),

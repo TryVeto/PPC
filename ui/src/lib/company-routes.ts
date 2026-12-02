@@ -21,6 +21,7 @@ const BOARD_ROUTE_ROOTS = new Set([
   "execution-workspaces",
   "issues",
   "tasks",
+  "canvases",
   "wiki",
   "routines",
   "goals",

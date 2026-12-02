@@ -37,6 +37,7 @@ export interface ListArtifactsParams {
   /** Only artifacts attributed to this agent. */
   agentId?: string;
   q?: string;
+  artifactId?: string;
   /** Grouping mode. `none` (default) returns the flat artifact grid. */
   groupBy?: CompanyArtifactGroupBy;
   /** When grouping, selects a single stack to expand into its artifacts. */
@@ -50,6 +51,7 @@ function buildArtifactsQuery(params?: ListArtifactsParams): string {
   if (params?.kind && params.kind !== "all") search.set("kind", params.kind);
   if (params?.projectId) search.set("projectId", params.projectId);
   if (params?.agentId) search.set("agentId", params.agentId);
+  if (params?.artifactId) search.set("artifactId", params.artifactId);
   if (params?.q) search.set("q", params.q);
   if (params?.groupBy && params.groupBy !== "none") search.set("groupBy", params.groupBy);
   if (params?.groupIssueId) search.set("groupIssueId", params.groupIssueId);
