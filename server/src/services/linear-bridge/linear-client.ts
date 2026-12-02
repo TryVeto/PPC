@@ -34,6 +34,7 @@ export interface LinearBridgeIssue {
   updatedAt: string;
   createdAt: string;
   archivedAt: string | null;
+  integrationSourceType: string | null;
   state: { id: string; name: string; type: string } | null;
   labels: string[];
   comments: LinearBridgeComment[];
@@ -75,6 +76,7 @@ export interface LinearBridgeClient {
 }
 
 const ISSUE_FIELDS = `id identifier title description url priority updatedAt createdAt archivedAt
+  integrationSourceType
   state { id name type }
   labels { nodes { name } }
   comments(first: 50) { nodes { id body createdAt user { name } botActor { name } } }`;
@@ -118,6 +120,7 @@ type RawProject = { id: string; name: string; url?: string | null; teams?: RawTe
 type RawIssue = {
   id: string; identifier: string; title: string; description?: string | null; url: string;
   priority?: number | null; updatedAt: string; createdAt: string; archivedAt?: string | null;
+  integrationSourceType?: string | null;
   state?: { id: string; name: string; type: string } | null;
   labels?: { nodes?: Array<{ name?: string | null }> } | null;
   comments?: { nodes?: Array<{ id: string; body: string; createdAt: string; user?: { name?: string | null } | null; botActor?: { name?: string | null } | null }> } | null;
@@ -138,6 +141,7 @@ export function mapLinearBridgeIssue(raw: RawIssue): LinearBridgeIssue {
     updatedAt: raw.updatedAt,
     createdAt: raw.createdAt,
     archivedAt: raw.archivedAt ?? null,
+    integrationSourceType: raw.integrationSourceType ?? null,
     state: raw.state ?? null,
     labels: (raw.labels?.nodes ?? []).flatMap((l) => (l.name ? [l.name] : [])),
     comments: (raw.comments?.nodes ?? []).map((c) => ({
