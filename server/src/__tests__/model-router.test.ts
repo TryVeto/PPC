@@ -4,8 +4,9 @@ import { modelRouterBucket, parseModelRouterPolicy, type ModelRouterDecisionReco
 import { codexModelRouterCatalog, modelRouterHarness, modelRouterService, type ModelRouterDecideInput, type ModelRouterTaskHistory } from "../services/model-router.js";
 
 const noHistory = async (): Promise<ModelRouterTaskHistory> => ({ latestFailed: false, failures: 0 });
+type RouterOptions = NonNullable<Parameters<typeof modelRouterService>[1]>;
 
-function service(history: () => Promise<ModelRouterTaskHistory> = noHistory, decisionModel?: Parameters<typeof modelRouterService>[1]["decisionModel"]) {
+function service(history: () => Promise<ModelRouterTaskHistory> = noHistory, decisionModel?: RouterOptions["decisionModel"]) {
   return modelRouterService({} as Db, { history, decisionModel, now: () => new Date("2026-12-01T00:00:00Z") });
 }
 
@@ -165,8 +166,8 @@ describe("written guidance", () => {
   const guidancePolicy = (extra: Record<string, unknown> = {}) =>
     parseModelRouterPolicy({ mode: "shadow", baseline: { model: "gpt-6-sol", effort: "high" }, guidanceDocumentId: guidanceId, ...extra })!;
   const withGuidance = (
-    guidance: Parameters<typeof modelRouterService>[1]["guidance"],
-    decisionModel: Parameters<typeof modelRouterService>[1]["decisionModel"],
+    guidance: RouterOptions["guidance"],
+    decisionModel: RouterOptions["decisionModel"],
   ) => modelRouterService({} as Db, { history: noHistory, guidance, decisionModel, now: () => new Date("2026-12-01T00:00:00Z") });
 
   it("hands the guidance to the decision model even when the policy's decider is the local rules", async () => {
