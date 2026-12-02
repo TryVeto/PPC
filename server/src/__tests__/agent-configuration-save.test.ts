@@ -136,12 +136,13 @@ describePostgres("agent configuration save latency", () => {
     )))).toHaveLength(2);
   });
 
-  it("refuses a new human chat with a subagent and still supports assigning a task to it", async () => {
+  it.each(["", "/threads"])("refuses a new human chat with a subagent (%s) and still supports assigning a task to it", async suffix => {
     await db.update(agents).set({ agentType: "subagent" }).where(eq(agents.id, agent.id));
     const chats = routeApp(db, {
       type: "board", source: "local_implicit", userId, companyIds: [agent.companyId], memberships: [], isInstanceAdmin: true,
     }, () => issueRoutes(db, createStorageService(createLocalDiskStorageProvider(path.join(home, "storage")))));
-    const opened = await request(chats).post(`/api/companies/${agent.companyId}/chats/${agent.id}`);
+    const opened = await request(chats).post(`/api/companies/${agent.companyId}/chats/${agent.id}${suffix}`)
+      .send(suffix ? { requestId: randomUUID(), title: "New thread" } : {});
     expect(opened.status, JSON.stringify(opened.body)).toBe(422);
     expect(opened.body.error).toMatch(/choose a primary agent/i);
     const task = await issueServices.issueService(db).create(agent.companyId, {
