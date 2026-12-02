@@ -28,6 +28,7 @@ All environment variables that Paperclip uses for server configuration.
 | `PAPERCLIP_RUNNER_REMOTE_PROVIDER_PACK_PATH` | `/opt/paperclip-runner/provider-pack` in Docker; otherwise unset | Host-local path to the immutable provider pack built by `pnpm --filter @paperclipai/paperclip-runner build:provider-pack`. Stamped standard Docker images include the pack; downstream compositions and the `cloud` target inherit it. Unstamped local Docker builds skip pack generation. The pack includes its target-built Node 24.11+ runtime, locked production dependencies, OpenCode proxy/executable, and ACPX sidecar. Remote OpenCode and ACPX fail closed without it. A preinstalled pack is accepted only when its complete digested manifest matches this build-owned pack; otherwise Paperclip stages this pack into the sandbox. |
 | `PAPERCLIP_HIDDEN_SETTINGS` | (unset) | Comma-separated settings surfaces to hide from the UI and floor at the API, for operators hosting Paperclip for others (managed cloud, internal shared server). See [Hiding settings surfaces](#hiding-settings-surfaces). |
 | `PAPERCLIP_SETTING_DEFAULTS` | (unset) | JSON object replacing the schema default of selected instance settings, for hosting operators. See [Operator setting defaults](#operator-setting-defaults). |
+| `PAPERCLIP_LINEAR_BRIDGE_SENTRY_ROUTING` | (unset) | Optional assignment route for new Sentry issues imported by one Linear project bridge. See [Sentry issue routing](#sentry-issue-routing). |
 | `PAPERCLIP_DEBUG_WORK_SIGNALS` | (unset) | Diagnostic only. Comma-separated allowlist of work-signal topics, each optionally followed by `:N` (for example `stranded-assignments:10,run-dispatch`). For each listed topic the server writes JSON lines to stderr: every work signal (topic and hint), with the caller stack on one signal in N (default 20); remote and reconnect notifications; direct settled publishes; and the recovery queues' loads, checks and direct wakes (direct wakes always carry the caller stack). Logged values are internal ids only (company, issue, run), never secrets or user identifiers. Stack frames keep their raw file and line positions, so bundled builds map them offline with that build's source map. Each topic and event pair is capped at 10 lines per second; a `suppressed` line names the dropped event and its count. The value is read once at startup, so enabling or changing it requires a restart. Unset or empty disables it completely. |
 | `PAPERCLIP_MANAGED_CONFIG` | (unset) | Trusted deployment configuration for managed features, plugins and environments. See [Managed sandbox reconciliation](#managed-sandbox-reconciliation). |
 
@@ -39,6 +40,21 @@ runs retain their recovery path. The deprecated `enableRunnerPreviewIngress`
 key remains accepted in stored and managed configuration for version-skew
 compatibility, but it has no runtime effect. The setting has no effect on
 legacy adapters or callback bridges.
+
+### Sentry issue routing
+
+Set `PAPERCLIP_LINEAR_BRIDGE_SENTRY_ROUTING` to a JSON object with UUIDs for
+`projectId` (Paperclip), `linearProjectId`, and `assigneeAgentId` (Paperclip),
+plus a UTC ISO timestamp in `createdAfter`. The assignee must be assignable in
+the Paperclip project's company. Use an agent with the access needed for the
+project and the scope intended for these reports.
+
+The bridge assigns and requests an ordinary assignment wake only for new
+imports created after the cutoff, in an unstarted Linear status, with Linear's
+recorded integration source set to `sentry`. Human-added labels and links do
+not affect source matching. Dry runs, matched tasks, and previously synced tasks
+do not receive new assignments. If a wake request fails after a task is created,
+the bridge retries delivery on its next sync while the route still applies.
 
 ### Webhook-only chat ingress
 

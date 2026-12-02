@@ -984,7 +984,7 @@ export async function createApp(
   api.use(feedbackRoutes(db));
   api.use(ideaRoutes(db));
   api.use(externalInboxRoutes(db));
-  api.use(linearBridgeRoutes(db));
+  api.use(linearBridgeRoutes(db, { heartbeat: connectionIntentHeartbeat }));
   api.use(externalInboxSmsRoutes(db));
   api.use(financeRoutes(db));
   api.use(instanceSettingsRoutes(db, workerManager, opts.prepareIdleDatabaseBackup, opts.idleDeadlineOwners,
