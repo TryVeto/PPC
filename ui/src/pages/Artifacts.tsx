@@ -227,7 +227,7 @@ export function Artifacts() {
   const filtered = searching || kind !== "all" || Boolean(projectId);
 
   useEffect(() => {
-    const crumbs: { label: string; href?: string }[] = [{ label: "Files", href: "/artifacts" }];
+    const crumbs: { label: string; href?: string }[] = [{ label: "Artifacts", href: "/artifacts" }];
     if (selectedProject) crumbs.push({ label: selectedProject.name, href: `/artifacts?project=${selectedProject.id}` });
     if (viewingSelectedStack && selectedGroup) crumbs.push({ label: `${selectedGroup.issue.identifier} · ${selectedGroup.title}` });
     const last = crumbs[crumbs.length - 1]!;
@@ -261,7 +261,7 @@ export function Artifacts() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 pb-16 pt-2">
       <FilesHeader
-        title={selectedProject ? selectedProject.name : "Files"}
+        title={selectedProject ? selectedProject.name : "Artifacts"}
         query={draftQuery}
         onQueryChange={setDraftQuery}
         searchRef={searchRef}

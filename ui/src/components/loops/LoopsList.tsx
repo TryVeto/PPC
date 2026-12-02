@@ -20,6 +20,7 @@ import { Link } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { timeAgo } from "@/lib/timeAgo";
 import { Button } from "@/components/ui/button";
+import { RunningStatus } from "../StatusBadge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -35,7 +36,6 @@ import {
 import { deriveInitials } from "@/components/Identity";
 import { Kbd } from "@/components/Kbd";
 
-/** "Loops" is the name the app shows for routines. Routes, API calls and types keep "routine". */
 
 export type LoopsScope = "mine" | "all";
 export type LoopTriggerKind = "schedule" | "webhook" | "heartbeat" | "api" | "manual";
@@ -183,7 +183,7 @@ export function LoopsHeader({
   const filtersActive = triggerFilter.length > 0 || projectFilter.length > 0 || agentFilter.length > 0 || hiddenFiltersActive;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border pb-3">
-      <h1 className="text-base font-medium text-foreground">Loops</h1>
+      <h1 className="text-base font-medium text-foreground">Routines</h1>
       <div role="group" aria-label="Whose loops" className="flex items-center gap-1">
         {(["mine", "all"] as const).map((value) => (
           <button
@@ -193,7 +193,7 @@ export function LoopsHeader({
             onClick={() => onScopeChange(value)}
             className="h-7 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-(--rf-hover) aria-pressed:text-foreground"
           >
-            {value === "mine" ? "My loops" : "All"}
+            {value === "mine" ? "My routines" : "All"}
           </button>
         ))}
       </div>
@@ -215,7 +215,7 @@ export function LoopsHeader({
           placeholder="Find loops…"
           className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-(--rf-ink-3)"
         />
-        {query ? null : <span aria-hidden="true" className="font-mono text-xs">/</span>}
+        <Kbd reveal keys="/" />
       </label>
       <div className="ml-auto flex items-center gap-1">
         <DropdownMenu>
@@ -317,7 +317,7 @@ export function LoopsHeader({
         <Button variant="outline" size="sm" className="ml-1" onClick={onNewLoop}>
           <Plus />
           New loop
-          <Kbd keys="N" className="ml-1" />
+          <Kbd reveal keys="N" className="ml-1" />
         </Button>
       </div>
     </div>
@@ -423,7 +423,7 @@ export function LoopRow({ routine, href, owner, recentRuns, recentRunsCapped = f
             <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
               <span className="truncate">{routine.title}</span>
               {stateLabel ? <span className="shrink-0 text-xs font-normal text-(--rf-ink-3)">{stateLabel}</span> : null}
-              {running ? <span role="img" aria-label="Running" className="size-1.5 shrink-0 rounded-full bg-(--rf-live)" /> : null}
+              {running && <RunningStatus />}
             </span>
             {summary ? <span className="truncate text-xs text-muted-foreground">{summary}</span> : null}
           </span>

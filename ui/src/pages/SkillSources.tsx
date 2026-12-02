@@ -327,7 +327,12 @@ function SourceDialog({ companyId, source, onClose, onSaved }: {
           {availableRepositories.length > 0 && <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">{availableRepositories.length} {availableRepositories.length === 1 ? 'repository' : 'repositories'}</span>
-              <Button type="button" variant="ghost" size="icon-xs" aria-label="Refresh repositories" title="Refresh repositories" disabled={busy || repositories.isFetching} onClick={() => void repositories.refetch()}><RefreshCw className={repositories.isFetching ? 'size-3 animate-spin' : 'size-3'} /></Button>
+              <Button type="button" variant="ghost" size="icon-xs"
+                aria-label={repositories.isFetching ? "Refreshing repositories…" : "Refresh repositories"}
+                aria-busy={repositories.isFetching} title="Refresh repositories"
+                disabled={busy || repositories.isFetching} onClick={() => void repositories.refetch()}>
+                <RefreshCw className="size-3" aria-hidden />
+              </Button>
             </div>
             <Button asChild variant="outline" size="sm"><Link onClick={rememberReturn} to={connectHref}><Plus className="size-4" />Add repos</Link></Button>
           </div>}

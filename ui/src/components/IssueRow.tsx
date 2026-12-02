@@ -1,3 +1,5 @@
+import { Kbd } from "@/components/Kbd";
+import { HotkeyTooltip } from "@/components/HotkeyTooltip";
 import { requiresExecutionReconciliation } from "@paperclipai/shared";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { ExternalObjectSummary, Issue, IssueRecoveryAction } from "@paperclipai/shared";
@@ -117,7 +119,7 @@ export function InboxArchiveButton({
 }) {
   const label = archived ? "Restore from archive" : "Archive";
   const Icon = archived ? ArchiveRestore : Archive;
-  return (
+  const button = (
     <button
       type="button"
       data-slot="icon-button"
@@ -135,16 +137,18 @@ export function InboxArchiveButton({
       }}
       disabled={disabled}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-30",
+        "button-press inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-(--tp-opacity-scale) hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-30",
         iconOnly ? "size-7 sm:pointer-fine:opacity-0" : compact ? "h-5 px-2 py-0 opacity-0" : "px-2 py-1 opacity-0",
       )}
       aria-label={label}
-      title={iconOnly ? label : undefined}
+      aria-keyshortcuts={archived ? undefined : "A Y"}
     >
       <Icon className="size-3.5" aria-hidden />
       {iconOnly ? null : label}
+      {!iconOnly && !archived && <Kbd reveal keys="A/Y" className="ml-0" />}
     </button>
   );
+  return iconOnly ? <HotkeyTooltip label={label} keys={archived ? undefined : ["A/Y"]}>{button}</HotkeyTooltip> : button;
 }
 
 export function IssueRow({

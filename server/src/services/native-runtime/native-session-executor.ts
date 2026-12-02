@@ -158,7 +158,7 @@ import { ANTIGRAVITY_PATCHED_CLOSURE_SHA256, isMissingProviderPackBinaryError, p
 import { uploadVerifiedProviderPack } from "./provider-pack-upload.js";
 import { selectRemotePiCompanion } from "./remote-pi-companion.js";
 import { scheduledResumeContinuationAllowed } from "./scheduled-resume-continuation.js";
-import { readNativeLocalProcessStop, recordedLocalExecutionStopped, PRIOR_OWNER_FENCE_REFUSED, PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED, withReleasedNativeRunProcess } from "../native-local-process-stop.js";
+import { canRecordQuarantinedOwnerFenceRefusal, readNativeLocalProcessStop, recordedLocalExecutionStopped, PRIOR_OWNER_FENCE_REFUSED, PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED, QUARANTINE_OWNER_UNVERIFIED, withReleasedNativeRunProcess } from "../native-local-process-stop.js";
 import { hasRemoteTerminationReceipt, remoteLeaseCleanupScope, resolveRemoteTerminationLease } from "../remote-execution-termination.js";
 import { connectorToolDefinitionsForSkills } from "../connector-runtime.js";
 import { NATIVE_PREPARATION_FENCING_VERSION, setNativeExecutionActive } from "./native-active-runs.js";
@@ -3682,6 +3682,7 @@ export async function verifyStoppedNativeSessionForContinuation(
   run: Pick<typeof heartbeatRuns.$inferSelect, "id" | "companyId" | "agentId" | "runtimeMode" |
     "status" | "finishedAt" | "nativeIssueId" | "nativeSessionId" | "runnerInstanceId" | "runnerProfileJson" |
     "errorCode" | "createdAt" | "processPid" | "processGroupId" | "processStartedAt">,
+  expectedPriorOwnerRunId?: string,
 ): Promise<{ evidence: Record<string, unknown>; retire: () => boolean } | null> {
   try {
     if (run.runtimeMode !== "native" || !["failed", "cancelled", "interrupted", "timed_out"].includes(run.status) ||
@@ -3705,6 +3706,7 @@ export async function verifyStoppedNativeSessionForContinuation(
     const providerFile = runnerProviderStateFilename(execution);
     const snapshot = cleanupStateSnapshot(root, providerFile);
     const identity = record(snapshot.control.identity);
+    if (expectedPriorOwnerRunId !== undefined && identity.runId !== expectedPriorOwnerRunId) return null;
     let owner = run;
     let ownerExecution = execution;
     if (identity.runId !== run.id) {
@@ -6534,13 +6536,13 @@ async function rollBackUndeliveredAttachRotation(root: string, execution: Native
  * state could not be proven finished. Retry and new input read this event as
  * proof that the run never had a runner (native-local-process-stop.ts). A
  * failed write leaves the run held, which is the safe side. */
-async function recordPriorOwnerFenceRefusal(input: { db: Db; execution: NativeExecutionInput }, reason: string): Promise<void> {
+async function recordPriorOwnerFenceRefusal(input: { db: Db; execution: NativeExecutionInput }, reason: string, ownerRunId?: string): Promise<void> {
   const { binding } = input.execution;
   await appendHeartbeatRunEvent(input.db, {
     companyId: binding.companyId, runId: binding.runId, agentId: binding.agentId,
     eventType: PRIOR_OWNER_FENCE_REFUSED, stream: "system", level: "warn",
     message: "The saved runner state of a previous run could not be proven finished; this run started no runner.",
-    payload: { reason },
+    payload: { reason, ...(ownerRunId === undefined ? {} : { ownerRunId }) },
   }).catch(() => undefined);
 }
 
@@ -6892,11 +6894,13 @@ async function recoverQuiescentRunnerdState(input: {
     processPid: number;
     processGroupId: number;
   }> = [];
+  let priorOwnerRunId: string | undefined;
   for (const root of candidates) {
     if (!isSafeNativeStateDirectory(root)) continue;
     const identity = readRunnerdDurableIdentity(root);
     if (!durableIdentityMatchesSession(identity, input.execution)) continue;
     if (identity.runId === input.execution.binding.runId) continue;
+    priorOwnerRunId = identity.runId;
     try {
       const readState = (directory: string, name: string) => {
         if (!isSafeNativeStateDirectory(resolve(root, directory)))
@@ -7072,7 +7076,11 @@ async function recoverQuiescentRunnerdState(input: {
     ) {
       // Known provider history is not permission to start a replacement when
       // recovery cannot prove a unique, settled owner.
-      throw new Error("runner_state_identity_mismatch: quarantine_owner_unverified");
+      if (priorOwnerRunId && await canRecordQuarantinedOwnerFenceRefusal(input.db, input.execution.binding,
+        nativeSessionKey(input.execution), priorOwnerRunId).catch(() => false)) {
+        await recordPriorOwnerFenceRefusal(input, QUARANTINE_OWNER_UNVERIFIED, priorOwnerRunId);
+      }
+      throw new Error(`runner_state_identity_mismatch: ${QUARANTINE_OWNER_UNVERIFIED}`);
     }
     return;
   }
@@ -10985,7 +10993,9 @@ export async function executePaperclipNativeSession(input: {
         });
         preparedInput = {
           ...preparedInput,
-          execution: preparedExecution,
+          execution: "runtimeContext" in input.execution && "runtimeContext" in preparedExecution
+            ? { ...preparedExecution, runtimeContext: input.execution.runtimeContext }
+            : preparedExecution,
           preparedExecutionAdmission: { admissionSha256, preparedSha256: nativeSha256(preparedExecution) },
         };
       }
@@ -12894,7 +12904,7 @@ async function executePaperclipNativeSessionAttempt(
             onSessionAdmission: async () => {
               if (existingWarmSession) runnerdBackend?.bindDiagnosticSession?.(existingWarmSession);
               // Invalidate prior stop evidence before a backend can spawn.
-              await appendHeartbeatRunEvent(input.db, {
+              await trace.measure("native.controller.process_start_receipt", () => appendHeartbeatRunEvent(input.db, {
                 companyId: input.execution.binding.companyId,
                 runId: input.execution.binding.runId,
                 agentId: input.execution.binding.agentId,
@@ -12906,7 +12916,7 @@ async function executePaperclipNativeSessionAttempt(
                 // The provider attempt opens that attempt's outcome window for
                 // the work-based budget (provider-attempt-outcome.ts).
                 payload: { hostname: hostname(), providerAttempt: attempt, requestedAt: new Date().toISOString() },
-              });
+              }));
               // Fail mode (restart chaos only) is a runnerd start that failed before the process existed.
               crashPoint("native.process_start.after_requested_before_spawn", { fail: () => Object.assign(
                 new Error("spawn paperclip-runnerd EAGAIN"), { code: "EAGAIN", syscall: "spawn paperclip-runnerd" }) });
@@ -17563,8 +17573,12 @@ async function createRunnerdBackendWithinSessionClaim(
   // A reconnect to a live remote Runner stages nothing unless it relaunches, so
   // it does not wait on this server's skill cache before reaching the Runner.
   const runtimeContextSource = "runtimeContext" in input.execution
-    ? await prepareRuntimeContextSource(input.db, input.execution.binding, input.execution.runtimeContext,
-      { deferUntilStaged: input.restartRecovery?.kind === "reattach_remote_runner" && remoteRunnerFilesystemRoot !== null })
+    ? await measureNativeRunnerSpan(input.trace, "runtime_context.source", () => "runtimeContext" in input.execution
+      ? prepareRuntimeContextSource(input.db, input.execution.binding, input.execution.runtimeContext, {
+          deferUntilStaged: input.restartRecovery?.kind === "reattach_remote_runner" && remoteRunnerFilesystemRoot !== null,
+          reusePrepared: !input.restartRecovery && !remoteTarget,
+        })
+      : Promise.resolve(null))
     : null;
   const sourceRuntimeContext = runtimeContextSource?.described ?? null;
   const remoteRuntimeContext: NativeRuntimeContextSnapshot | null =

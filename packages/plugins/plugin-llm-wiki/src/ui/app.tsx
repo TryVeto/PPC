@@ -438,7 +438,7 @@ function StatusIcon({ status }: { status: string }) {
       borderRadius: "50%",
       border: `2px solid ${tone.color}`,
       background: tone.filled ? tone.color : "transparent",
-      animation: tone.pulse ? "pcWikiPulse 1.6s infinite" : undefined,
+      animation: tone.pulse ? "pcWikiPulse 300ms ease-in-out infinite alternate" : undefined,
     }} aria-hidden />
   );
 }
@@ -1686,7 +1686,7 @@ export function WikiPage({ context }: PluginPageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <style>{`@keyframes pcWikiPulse { 0%,100% { opacity:1 } 50% { opacity:0.45 } }`}</style>
+      <style>{`@keyframes pcWikiPulse { to { opacity:0.65 } }`}</style>
       <section style={{ flex: 1, minHeight: isMobile ? "auto" : 0, overflow: isMobile ? "visible" : "hidden", display: "flex" }}>
         {overview.error ? (
           <div style={{ padding: 24, flex: 1 }}>

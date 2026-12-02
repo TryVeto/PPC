@@ -1,3 +1,5 @@
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import {
   useEffect,
   useLayoutEffect,
@@ -168,6 +170,7 @@ export function SidePanelTabs({
   appearance = "default",
   className,
 }: SidePanelTabsProps) {
+  const reducedMotion = usePrefersReducedMotion();
   const [announcement, setAnnouncement] = useState("");
   const [showEndFade, setShowEndFade] = useState(false);
   const [useWideTabs, setUseWideTabs] = useState(false);
@@ -216,9 +219,7 @@ export function SidePanelTabs({
   useEffect(() => {
     if (!activeTabId) return;
     const element = findTabElement(activeTabId, "wrapper");
-    const reducedMotion = typeof window.matchMedia === "function"
-      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    element?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "nearest", inline: "nearest" });
+    element?.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "nearest", inline: "nearest" });
     // `findTabElement` only reads the committed tab DOM for this active id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTabId]);
@@ -384,7 +385,7 @@ export function SidePanelTabs({
             </div>
           </SortableContext>
           {appearance === "streamlined-task" && typeof document !== "undefined" ? createPortal(
-            <DragOverlay adjustScale={false} className="pointer-events-none z-20">
+            <DragOverlay adjustScale={false} dropAnimation={reducedMotion ? null : undefined} className="pointer-events-none z-20">
               {draggedTab && draggedTabItem ? (
                 <StreamlinedTabDragPreview
                   tab={draggedTabItem}

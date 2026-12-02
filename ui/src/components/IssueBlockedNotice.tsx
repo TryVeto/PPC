@@ -168,8 +168,8 @@ function WaitingChipLink({
         {blocker.title}
       </span>
       {running ? (
-  <span className="ml-0.5 rounded-full bg-(--rf-live-bg) px-1.5 py-0.5 text-(length:--text-nano) font-medium text-(--rf-live) dark:bg-(--rf-live-bg)">
-          running
+  <span className="ml-0.5 rounded-full bg-(--status-running-background) px-1.5 py-0.5 text-(length:--text-nano) font-medium text-(--status-agent-running)">
+          Running
         </span>
       ) : null}
     </IssueLinkQuicklook>
@@ -183,7 +183,7 @@ function WaitingStepGlyph({ status }: { status: WaitingBlockerStatus }) {
   if (status === "running") {
     return (
       <span className="flex h-3.5 w-3.5 items-center justify-center" aria-hidden>
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-(--rf-live)" />
+        <span className="h-2.5 w-2.5 rounded-full bg-(--status-agent-running)" />
       </span>
     );
   }
@@ -214,7 +214,7 @@ function SuccessfulRunHandoffInFlightNotice({
     >
       <div className="flex items-start gap-2">
         <span className="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden>
-          <span className="h-2 w-2 animate-pulse rounded-full bg-(--rf-live)" />
+          <span className="h-2 w-2 rounded-full bg-(--status-agent-running)" />
         </span>
         <p className="min-w-0 leading-5">
           A correction run is in progress — the agent is working. This alert returns if the run
@@ -288,7 +288,7 @@ function WaitingOnLiveWorkNotice({
     >
       <div className="flex items-start gap-2">
         <span className="mt-1.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-(--rf-live)" />
+          <span className="h-2.5 w-2.5 rounded-full bg-(--status-agent-running)" />
         </span>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="space-y-1">
@@ -321,7 +321,7 @@ function WaitingOnLiveWorkNotice({
                     status === "done"
                       ? "bg-(--rf-live)"
                       : status === "running"
-                        ? "animate-pulse bg-(--rf-live)"
+                        ? "bg-(--status-agent-running)"
                         : "bg-(--rf-live-bg) dark:bg-(--rf-live-bg)",
                   )}
                   style={{ width: `${100 / total}%` }}

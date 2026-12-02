@@ -19,11 +19,11 @@ import { taskStatusIconVar, taskStatusIconVarDefault } from "../lib/status-color
  * `viewBox="0 0 24 24"` so they scale proportionally at any size), so the whole
  * set reads as one consistent icon family:
  *
- *   backlog → circle-dashed · todo → circle · in_progress → animated open circle ·
+ *   backlog → circle-dashed · todo → circle · in_progress → steady open circle ·
  *   in_review → circle-dot · done → circle-check · blocked → circle-minus ·
  *   cancelled → ban · monitoring → clock · in_queue → circle-minus (blocked recoloured blue).
  *
- * The in-progress animation represents task workflow status, independently of
+ * The in-progress glyph represents task workflow status, independently of
  * run execution. It remains between runs until the task status changes; live
  * indicators and run details report whether an agent is currently executing.
  *
@@ -52,7 +52,7 @@ export type StatusGlyphStatus =
 
 // LoaderCircle uses a 9-unit radius. Keep its open arc, but use the same
 // 10-unit circle and unscaled stroke as the other task glyphs.
-const TaskProgressSpinner = createLucideIcon("TaskProgressSpinner", [
+const TaskProgressGlyph = createLucideIcon("TaskProgressGlyph", [
   ["circle", { cx: "12", cy: "12", r: "10", pathLength: "100", strokeDasharray: "80 20", key: "progress" }],
 ]);
 
@@ -61,7 +61,7 @@ const STATUS_ICON: Record<string, LucideIcon> = {
   idle: Circle,
   backlog: CircleDashed,
   todo: Circle,
-  in_progress: TaskProgressSpinner,
+  in_progress: TaskProgressGlyph,
   monitoring: Clock,
   in_review: CircleDot,
   done: CircleCheck,
@@ -92,7 +92,7 @@ export function StatusGlyph({ status, size = "md", className, title }: StatusGly
   return (
     <Icon
       size={px}
-      className={cn("inline-block shrink-0 align-middle", status === "in_progress" && "motion-safe:animate-spin", className)}
+      className={cn("inline-block shrink-0 align-middle", className)}
       style={{ color: `var(${cssVar})` } as CSSProperties}
       {...a11y}
     >

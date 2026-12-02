@@ -1,10 +1,12 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { TriggersPausedBanner } from "@/components/settings/TriggersPausedBanner";
 import { useRoutineListView } from "../hooks/useRoutineListView";
 import { routineFilterKeys } from "../lib/routine-list-view";
 import { buildRoutineFilterOptions, selectRoutineRows } from "../lib/routine-list-data";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate, useSearchParams } from "@/lib/router";
+import { Link, Navigate, useNavigate, useSearchParams } from "@/lib/router";
 import { Bot, Box, Folder, Plus, Repeat, Sparkles } from "lucide-react";
 import {
   LOOP_TRIGGER_ORDER,
@@ -32,6 +34,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useToastActions } from "../context/ToastContext";
 import { buildCompanyUserProfileMap } from "../lib/company-members";
 import { cn } from "../lib/utils";
+import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "@/lib/keyboardShortcuts";
 import { queryKeys } from "../lib/queryKeys";
 import { retryTransientOnly } from "../lib/query-client";
 import { groupBy } from "../lib/groupBy";
@@ -199,6 +202,9 @@ export function Routines() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const channelsFirst = useChannelsFirstLayout();
+  const requestedStatus = channelsFirst ? searchParams.get("status") : null;
+  const listStatus = requestedStatus === "active" || requestedStatus === "paused" ? requestedStatus : null;
   const { pushToast } = useToastActions();
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [folderDialogTarget, setFolderDialogTarget] = useState<FolderListItem | null>(null);
@@ -223,22 +229,8 @@ export function Routines() {
   const { userId: viewerId } = useResolvedViewerId({ enabled: !!selectedCompanyId });
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Loops" }]);
+    setBreadcrumbs([{ label: "Routines" }]);
   }, [setBreadcrumbs]);
-
-  // "/" jumps to Find loops, as in the prototype. N (New loop) is bound app-wide elsewhere.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if (!searchRef.current) return;
-      event.preventDefault();
-      searchRef.current.focus();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   const routinesQuery = useQuery({
     queryKey: queryKeys.routines.list(selectedCompanyId!),
@@ -476,8 +468,8 @@ export function Routines() {
   const userById = useMemo(() => buildCompanyUserProfileMap(companyMembers?.users), [companyMembers]);
   const filterOptions = useMemo(() => buildRoutineFilterOptions({ projects: projects ?? [], agents: agents ?? [], userById, routines: routines ?? [] }), [projects, agents, userById, routines]);
   const { visibleRoutines, sortedRoutines, railFolderResult } = useMemo(
-    () => selectRoutineRows(routines ?? [], routineViewState, routineFolders, folderSelection),
-    [routines, routineViewState, routineFolders, folderSelection],
+    () => selectRoutineRows(routines ?? [], listStatus ? { ...routineViewState, statuses: [listStatus] } : routineViewState, routineFolders, folderSelection),
+    [routines, listStatus, routineViewState, routineFolders, folderSelection],
   );
   const liveIssueIds = useMemo(
     () => collectLiveIssueIds(liveRuns, routineExecutionIssues),
@@ -506,9 +498,9 @@ export function Routines() {
   const loopRows = useMemo(
     () => sortedRoutines.filter((routine) =>
       (scope === "all" || isMyLoop(routine, viewerId))
-      && (showDisabled || routine.status === "active")
+      && (listStatus !== null || showDisabled || routine.status === "active")
       && (triggerFilter.length === 0 || triggerFilter.includes(loopTriggerKind(routine)))),
-    [scope, showDisabled, sortedRoutines, triggerFilter, viewerId],
+    [scope, listStatus, showDisabled, sortedRoutines, triggerFilter, viewerId],
   );
   const routineSections = useMemo(
     () => buildRoutineSections(loopRows, effectiveGroupBy, projectById, agentById, folderById),
@@ -555,10 +547,26 @@ export function Routines() {
     setFolderDialogOpen(true);
   }
 
-  function openCreateRoutine() {
+  const openCreateRoutine = useCallback(() => {
     setCreateFolderId(folderSelection === "all" || folderSelection === "unfiled" ? null : folderSelection);
     setComposerOpen(true);
-  }
+  }, [folderSelection]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (isKeyboardShortcutTextInputTarget(event.target) || hasBlockingShortcutDialog()) return;
+      if (event.key === "n" && selectedCompanyId) {
+        event.preventDefault();
+        openCreateRoutine();
+      } else if (event.key === "/" && searchRef.current) {
+        event.preventDefault();
+        searchRef.current.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [openCreateRoutine, selectedCompanyId]);
 
   function handleRunNow(routine: RoutineListItem) {
     setRunDialogRoutine(routine);
@@ -607,7 +615,7 @@ export function Routines() {
       <div className="min-w-0 max-w-full space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Loops</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Routines</h1>
             <p className="text-sm text-muted-foreground">
               Recurring work definitions that materialize into auditable execution tasks.
             </p>
@@ -623,7 +631,7 @@ export function Routines() {
             value={activeTab}
             onValueChange={handleLegacyTabChange}
             items={[
-              { value: "routines", label: "Loops" },
+              { value: "routines", label: "Routines" },
               { value: "runs", label: "Recent runs" },
             ]}
           />
@@ -649,6 +657,10 @@ export function Routines() {
   const GroupIcon = GROUP_ICONS[effectiveGroupBy];
   return (
     <div className={cn("min-w-0 max-w-full space-y-4", emptyList && "empty-state-page")}>
+      <TriggersPausedBanner />
+      <Link className="inline-flex text-sm text-muted-foreground underline-offset-4 hover:underline" to="/company/settings/triggers">
+        View triggers
+      </Link>
       <LoopsHeader
         scope={scope}
         onScopeChange={setScope}
@@ -683,7 +695,7 @@ export function Routines() {
             value={activeTab}
             onValueChange={handleLegacyTabChange}
             items={[
-              { value: "routines", label: "Loops" },
+              { value: "routines", label: "Routines" },
               { value: "runs", label: "Recent runs" },
             ]}
           />
@@ -756,14 +768,14 @@ export function Routines() {
             />
           ) : null}
           {visibleRoutines.length === 0 && !routineViewState.statuses.length ? (
-            <LoopsEmpty message="No active loops." actionLabel="New loop" onAction={openCreateRoutine} />
+            <LoopsEmpty message={listStatus === "paused" ? "No paused routines." : "No active routines."} actionLabel="New routine" onAction={openCreateRoutine} />
           ) : loopRows.length === 0 ? (
             <LoopsEmpty
               message={query.trim()
                 ? `No loops match “${query.trim()}”.`
                 : loopFiltersActive || folderSelection === "all" ? "No loops match these filters." : "This folder is empty."}
               onClear={loopFiltersActive ? () => { clearLoopFilters(); setScope("all"); } : undefined}
-              actionLabel={folderSelection !== "all" ? "New loop in this folder" : undefined}
+              actionLabel={folderSelection !== "all" ? "New routine in this folder" : undefined}
               onAction={openCreateRoutine}
             />
           ) : (
@@ -774,7 +786,7 @@ export function Routines() {
                 const isBuiltIn = group.key === builtInRoutineGroupKey;
                 const folderGroup = effectiveGroupBy === "folder" && !isBuiltIn;
                 return (
-                  <section key={group.key} aria-label={group.label ?? "Loops"} className="flex min-w-0 max-w-full flex-col">
+                  <section key={group.key} aria-label={group.label ?? "Routines"} className="flex min-w-0 max-w-full flex-col">
                     {group.label ? (
                       <LoopsGroupHeader
                         label={group.label}
@@ -788,7 +800,7 @@ export function Routines() {
                               : [...routineViewState.collapsedGroups, group.key],
                           });
                         }}
-                        createLabel={folderGroup ? (group.key === "__unfiled" ? "New loop" : `New loop in ${group.label}`) : undefined}
+                        createLabel={folderGroup ? (group.key === "__unfiled" ? "New routine" : `New routine in ${group.label}`) : undefined}
                         onCreate={folderGroup ? () => {
                           setCreateFolderId(group.key === "__unfiled" ? null : group.key);
                           setComposerOpen(true);
@@ -796,7 +808,7 @@ export function Routines() {
                       />
                     ) : null}
                     {isOpen ? (
-                      <div role="list" aria-label={group.label ?? "Loops"} className="flex min-w-0 max-w-full flex-col">
+                      <div role="list" aria-label={group.label ?? "Routines"} className="flex min-w-0 max-w-full flex-col">
                       {group.items.map((routine) => {
                         const profile = routine.responsibleUserId ? userById.get(routine.responsibleUserId) : null;
                         const recentRuns = recentRunsById.get(routine.id);
@@ -885,7 +897,7 @@ export function Routines() {
         result={railFolderResult}
         selection={folderSelection}
         allLabel="All loops"
-        itemLabelPlural="Loops"
+        itemLabelPlural="Routines"
         onSelect={setFolderSelection}
         onCreate={() => openCreateFolder()}
       />

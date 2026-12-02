@@ -11,7 +11,6 @@ import {
   GitMerge,
   GitPullRequest,
   KeyRound,
-  Loader2,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
@@ -32,7 +31,7 @@ export const externalObjectCategoryIcon: Record<string, LucideIcon> = {
   unknown: CircleDashed,
   open: CircleDot,
   waiting: Clock,
-  running: Loader2,
+  running: Circle,
   succeeded: CheckCircle2,
   failed: XCircle,
   blocked: AlertOctagon,
@@ -60,7 +59,7 @@ const EXTERNAL_OBJECT_ICON_KEYS: Record<string, LucideIcon> = {
   "git-merge": GitMerge,
   "git-pull-request": GitPullRequest,
   key: KeyRound,
-  loader: Loader2,
+  loader: Circle,
   "x-circle": XCircle,
 };
 
@@ -261,9 +260,7 @@ export function externalObjectDominantCount(
 }
 
 /**
- * Reduced motion support — match `prefers-reduced-motion: reduce` so the
- * spinning Loader2 stays static when requested. Hooks consume this via React
- * to react to runtime changes; non-hook callers can use the helper directly.
+ * Match `prefers-reduced-motion: reduce` for callers that adapt motion.
  */
 export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return false;

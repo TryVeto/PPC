@@ -1,3 +1,6 @@
+import { selectTurnSkills } from "../skill-selector.js";
+import { logger } from "../../middleware/logger.js";
+import type { AdapterRuntimeEvent } from "../../adapters/index.js";
 import { skillExecutionContent } from "../skill-execution-content.js";
 import { composeCompanyInstructionsLayer, composeLegacyCompanyInstructionsLayer, readCompanyInstructionHistory, readCompanyInstructions, withCompanyInstructions } from "../company-instructions.js";
 import { withRuntimeAssetUse, removeRuntimeAssetTree } from "./runtime-asset-retention.js";
@@ -314,6 +317,18 @@ export async function rehydratePinnedSkillAssets(
   return { ...context, skills };
 }
 
+type RuntimeBinding = { companyId: string; runId: string; agentId: string };
+const freshlyPreparedContexts = new WeakMap<NativeRuntimeContextSnapshot, { binding: RuntimeBinding; skills: string }>();
+
+/** Only the in-memory context from fresh runtime selection can skip recovery.
+ * The receipt includes bundle paths, which the portable context digest omits. */
+export function notePreparedRuntimeContext(binding: RuntimeBinding, context: NativeRuntimeContextSnapshot) {
+  freshlyPreparedContexts.set(context, {
+    binding: { companyId: binding.companyId, runId: binding.runId, agentId: binding.agentId },
+    skills: JSON.stringify(context.skills),
+  });
+}
+
 /**
  * The admitted context names every skill by digest, so the Runner's copy is
  * described without local files. Pinned skill files are rehydrated on this
@@ -324,8 +339,13 @@ export async function prepareRuntimeContextSource(
   db: Db,
   binding: { companyId: string; runId: string; agentId: string },
   context: NativeRuntimeContextSnapshot,
-  options: { deferUntilStaged: boolean },
+  options: { deferUntilStaged: boolean; reusePrepared?: boolean },
 ) {
+  const prepared = options.reusePrepared && freshlyPreparedContexts.get(context);
+  if (prepared && prepared.binding.runId === binding.runId && prepared.binding.companyId === binding.companyId
+    && prepared.binding.agentId === binding.agentId && prepared.skills === JSON.stringify(context.skills)) {
+    return { described: context, forStaging: async () => context };
+  }
   // Defer only when preparation already checked access to every admitted skill:
   // each one is pinned to its exact version in the run's saved selection.
   const pinned = options.deferUntilStaged && context.skills.length > 0
@@ -344,14 +364,15 @@ export async function prepareRuntimeContextSource(
   };
 }
 
-export async function materializeSelectedSkills(runtimeConfig: Record<string, unknown>, entries: PaperclipSkillEntry[], omitLegacy: boolean) {
+export async function materializeSelectedSkills(runtimeConfig: Record<string, unknown>, entries: PaperclipSkillEntry[], omitLegacy: boolean, selectedKeys?: ReadonlySet<string>) {
   const desiredKeys = resolvePaperclipDesiredSkillNames(runtimeConfig, entries).filter(
-    (key) => !omitLegacy || key !== PAPERCLIP_OPERATIONAL_SKILL_KEY,
+    (key) => (!omitLegacy || key !== PAPERCLIP_OPERATIONAL_SKILL_KEY) && (!selectedKeys || selectedKeys.has(key)),
   );
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   return Promise.all(desiredKeys.sort().map(async (key) => {
     const entry = byKey.get(key);
     if (!entry) throw new Error(`assigned runtime skill is missing from the company library: ${key}`);
+    if (entry.sourceDeferred) throw new Error(`assigned runtime skill source has not been prepared: ${key}`);
     if (entry.sourceStatus === "missing") throw new Error(entry.missingDetail ?? `assigned runtime skill source is missing: ${key}`);
     const bundle = await materializeSkillAsset(entry.source);
     return { key: entry.key, runtimeName: safeRelativePath(entry.runtimeName, `runtime name for ${key}`), versionId: entry.versionId ?? entry.currentVersionId ?? null, bundle };
@@ -419,12 +440,73 @@ export async function resolveNativeRuntimeMcpSnapshot(input: { db: Db; agent: Pi
   return { assignmentSetId: `sha256:${assignmentDigest}`, digest: assignmentDigest, bindingId: assignment.connections.length ? `native-mcp:${input.runId}` : null };
 }
 
-export async function buildNativeRuntimeContext(input: { db: Db; agent: RuntimeAgent; runId: string; runtimeConfig: Record<string, unknown>; runtimeSkillEntries: PaperclipSkillEntry[]; instructionWorkingCopy?: { rootPath: string; entryPath: string; kind?: "agent_files" } }): Promise<NativeRuntimeContextSnapshot> {
+type RuntimeContextInput = {
+  db: Db;
+  agent: RuntimeAgent;
+  runId: string;
+  runtimeConfig: Record<string, unknown>;
+  runtimeSkillEntries: PaperclipSkillEntry[];
+  instructionWorkingCopy?: { rootPath: string; entryPath: string; kind?: "agent_files" };
+  prepareDeferredSkillSources?: (versions: Map<string, string | null>) => Promise<PaperclipSkillEntry[]>;
+  skillSelection?: Omit<Parameters<typeof selectTurnSkills>[1], "companyId" | "candidates"> & {
+    onEvent: (event: AdapterRuntimeEvent) => Promise<void>;
+  };
+};
+
+async function selectRuntimeSkillKeys(input: RuntimeContextInput): Promise<ReadonlySet<string> | undefined> {
+  if (!input.skillSelection) return undefined;
+  const { onEvent, ...turn } = input.skillSelection;
+  const entries = new Map(input.runtimeSkillEntries.map(entry => [entry.key, entry]));
+  const candidates = resolvePaperclipDesiredSkillNames(input.runtimeConfig, input.runtimeSkillEntries)
+    .filter(key => input.agent.adapterType !== "paperclip_runner" || key !== PAPERCLIP_OPERATIONAL_SKILL_KEY)
+    .map(key => entries.get(key) ?? { key, runtimeName: key });
+  const selection = await selectTurnSkills(input.db, { ...turn, companyId: input.agent.companyId, candidates });
+  if (selection.fallbackReason) {
+    logger.warn({ runId: input.runId, reason: selection.fallbackReason }, "Skill selection fell back to the assigned set");
+  }
+  // Keep each nested array below the run log's per-array truncation limit.
+  const skills = [];
+  for (let index = 0; index < selection.skills.length; index += 40) {
+    skills.push(selection.skills.slice(index, index + 40));
+  }
+  try {
+    await onEvent({
+      eventType: "runtime_context.skill_selection",
+      stream: "system",
+      level: selection.fallbackReason ? "warn" : "info",
+      message: `Selected ${selection.skills.length} of ${candidates.length} runtime skills`,
+      payload: { assignedCount: candidates.length, selectedCount: selection.skills.length,
+        skills, ...(selection.fallbackReason ? { fallbackReason: selection.fallbackReason } : {}) },
+    });
+  } catch {
+    logger.warn({ runId: input.runId }, "Could not record runtime skill selection");
+  }
+  return selection.fallbackReason ? undefined : new Set(selection.skills.map(skill => skill.key));
+}
+
+async function resolveSelectedSkillSources(input: RuntimeContextInput, keys: ReadonlySet<string> | undefined) {
+  const deferred = input.runtimeSkillEntries.filter(entry => entry.sourceDeferred && (!keys || keys.has(entry.key)));
+  if (!deferred.length || !input.prepareDeferredSkillSources) return input.runtimeSkillEntries;
+  const prepared = await input.prepareDeferredSkillSources(new Map(deferred.map(entry => [entry.key, entry.versionId ?? null])));
+  const byKey = new Map(prepared.map(entry => [entry.key, entry]));
+  // Missing or newly inaccessible entries remain deferred and fail closed.
+  return input.runtimeSkillEntries.map(entry => byKey.get(entry.key) ?? entry);
+}
+
+export async function buildNativeRuntimeContext(input: RuntimeContextInput): Promise<NativeRuntimeContextSnapshot> {
   const preconfigured = input.runtimeConfig.homeMode === "preconfigured";
   const emptyMcpDigest = sha256("preconfigured");
+  const selectedKeys = preconfigured ? undefined : measureRunPhase("runtime_context.skill_selection", () => selectRuntimeSkillKeys(input));
   const [instructions, skills, mcp] = await Promise.all([
     measureRunPhase("runtime_context.instructions", () => materializeInstructionBundle(input.db, input.agent, input.instructionWorkingCopy?.kind === "agent_files")),
-    measureRunPhase("runtime_context.skills", () => preconfigured ? [] : materializeSelectedSkills(input.runtimeConfig, input.runtimeSkillEntries, input.agent.adapterType === "paperclip_runner")),
+    (async () => {
+      const keys = await selectedKeys;
+      return measureRunPhase("runtime_context.skills", async () => {
+        if (preconfigured) return [];
+        const entries = await resolveSelectedSkillSources(input, keys);
+        return materializeSelectedSkills(input.runtimeConfig, entries, input.agent.adapterType === "paperclip_runner", keys);
+      });
+    })(),
     measureRunPhase("runtime_context.mcp", () => preconfigured ? { assignmentSetId: `sha256:${emptyMcpDigest}`, digest: emptyMcpDigest, bindingId: null } : resolveNativeRuntimeMcpSnapshot({ db: input.db, agent: input.agent, runId: input.runId })),
   ]);
   const snapshot = {

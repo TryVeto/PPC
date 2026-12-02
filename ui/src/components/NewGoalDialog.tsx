@@ -135,6 +135,7 @@ export function NewGoalDialog() {
               variant="ghost"
               size="icon-xs"
               className="text-muted-foreground"
+              aria-label={expanded ? "Shrink goal draft" : "Expand goal draft"}
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -143,6 +144,7 @@ export function NewGoalDialog() {
               variant="ghost"
               size="icon-xs"
               className="text-muted-foreground"
+              aria-label="Close goal draft"
               onClick={() => { reset(); closeNewGoal(); }}
             >
               <span className="text-lg leading-none">&times;</span>

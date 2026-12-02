@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { AlertCircle, Check, Loader2 } from "lucide-react";
+import { AlertCircle, Check } from "lucide-react";
 import {
   Command,
   CommandEmpty,
@@ -45,8 +45,7 @@ function LauncherContent({
             {sectionIndex > 0 ? <CommandSeparator /> : null}
             <CommandGroup heading={section.label}>
               {section.loading ? (
-                <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground" role="status">
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                <div className="px-2 py-3 text-sm text-muted-foreground" role="status">
                   Loading…
                 </div>
               ) : null}

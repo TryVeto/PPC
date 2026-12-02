@@ -1093,6 +1093,8 @@ export type CompactIssue = Pick<
   | "createdAt"
   | "updatedAt"
 > & {
+  /** Present on finished-task index reads that request cost pricing. */
+  costUnpriced?: boolean;
   interruption?: TaskInterruptionPresentation | null;
   labelIds?: string[];
   labels?: IssueLabel[];
@@ -1279,6 +1281,10 @@ export interface IssueCommentMetadataSection {
 export interface IssueCommentMetadata {
   version: 1;
   onboardingWelcomeAgentId?: string;
+  agentChatReceipt?: { agentId: string };
+  agentChatStopped?: { agentId: string; runId: string };
+  /** Channel in which this thread reply was also posted. */
+  channelReplySharedTo?: string;
   chatMessage?: {
     sourceTaskId: string;
     sourceTaskIdentifier: string;

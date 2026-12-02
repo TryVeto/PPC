@@ -13,6 +13,9 @@ import { publishLiveEvent } from "./live-events.js";
 const STAGE_BY_STEP: ReadonlyMap<string, RunStartupStage> = new Map([
   ["heartbeat.prepare.workspace_environment_acquire", "starting_environment"],
   ["heartbeat.prepare.workspace_environment_realize", "preparing_workspace"],
+  ["heartbeat.prepare.configuration_skills", "loading_skills"],
+  ["heartbeat.prepare.configuration_skills_adopted", "loading_skills"],
+  ["runtime_context.skills", "loading_skills"],
   ["native.controller.state_migration", "restoring_session"],
   ["native.controller.backend_setup", "connecting_tools"],
   ["runner.session.startup", "starting_agent"],
@@ -50,6 +53,7 @@ interface RunStartupEntry {
   pluginStage: RunStartupStage | null;
   sessionResumed: boolean;
   updatedAt: Date;
+  activeSteps: Set<{ name: string; startedAtMs: number }>;
 }
 
 const entriesByRunId = new Map<string, RunStartupEntry>();
@@ -98,7 +102,7 @@ export function beginRunStartupStages(run: { id: string; companyId: string; agen
   entriesByRunId.delete(run.id);
   const entry: RunStartupEntry = {
     companyId: run.companyId, agentId: run.agentId, issueId: run.issueId,
-    stage: "getting_ready", pluginStage: null, sessionResumed: false, updatedAt: new Date(),
+    stage: "getting_ready", pluginStage: null, sessionResumed: false, updatedAt: new Date(), activeSteps: new Set(),
   };
   entriesByRunId.set(run.id, entry);
   publish(run.id, entry);
@@ -121,6 +125,20 @@ export function noteRunStartupStep(runId: string, stepName: string) {
   if (shownStage(entry) !== shown) publish(runId, entry);
 }
 
+/** Tracks an in-flight step so a stall can be diagnosed before the step returns. */
+export function beginTimedRunStartupStep(runId: string, name: string, startedAtMs: number) {
+  noteRunStartupStep(runId, name);
+  const entry = entriesByRunId.get(runId);
+  if (!entry?.stage || !runStartupStageForStep(name)) return undefined;
+  const step = { name, startedAtMs };
+  entry.activeSteps.add(step);
+  return () => { entry.activeSteps.delete(step); };
+}
+
+export function getActiveRunStartupStep(runId: string) {
+  return [...(entriesByRunId.get(runId)?.activeSteps ?? [])].at(-1);
+}
+
 /** The provider confirmed it resumed a saved session for this run. */
 export function noteRunStartupSessionResumed(runId: string) {
   const entry = entriesByRunId.get(runId);
@@ -140,6 +158,7 @@ export function endRunStartup(runId: string) {
   if (!entry || entry.stage === null) return;
   entry.stage = null;
   entry.pluginStage = null;
+  entry.activeSteps.clear();
   entry.updatedAt = new Date();
   publish(runId, entry);
 }

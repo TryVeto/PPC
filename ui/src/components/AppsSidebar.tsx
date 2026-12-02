@@ -45,7 +45,7 @@ export function AppsSidebar() {
   return (
     <aside className="w-full h-full min-h-0 border-r border-border bg-background flex flex-col">
       <nav
-        aria-label="Plugins"
+        aria-label="Apps"
         data-slot="contextual-sidebar-nav"
         className={contextualSidebarStyles.nav}
       >
@@ -96,7 +96,7 @@ export function AppsMobileNav() {
   return (
     <MobileContextualNav
       surface="apps"
-      ariaLabel="Plugins"
+      ariaLabel="Apps"
       groups={[
         {
           key: "plugins",

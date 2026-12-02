@@ -1,3 +1,10 @@
+import type { DeploymentMode } from "@paperclipai/shared";
+import { useAttentionBadge } from "@/hooks/useAttentionViews";
+import type { ChannelsFirstSection } from "@/lib/channels-first-navigation";
+import { PaperclipMark } from "./PaperclipLockup";
+import { SidebarAccountMenu } from "./SidebarAccountMenu";
+import { useWorkStatus } from "@/context/WorkStatusContext";
+import { WorkStatusIndicator } from "./WorkStatusIndicator";
 import {
   MessagesSquare,
   ChartNoAxesColumn,
@@ -5,7 +12,6 @@ import {
   Compass,
   FolderOpen,
   Inbox,
-  ShieldCheck,
   House,
   MessageCircle,
   Package,
@@ -13,12 +19,11 @@ import {
   PanelLeftOpen,
   Repeat,
   Search,
+  Settings,
   Users,
 } from "lucide-react";
-import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabled";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
-import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
 import {
   sidebarToggleKeys,
@@ -27,12 +32,11 @@ import {
 } from "@/lib/nav-shortcuts";
 import { useCompany } from "../context/CompanyContext";
 import { useSidebar } from "../context/SidebarContext";
-import { useApprovalQueue } from "../hooks/useApprovalQueue";
-import { useInboxBadge } from "../hooks/useInboxBadge";
+import { useCoordinatorAttentionCount } from "../hooks/useCoordinatorAttentionCount";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { cn } from "../lib/utils";
 import { HotkeyTooltip } from "./HotkeyTooltip";
-import { NewTaskPlusButton } from "./NewTaskPlusButton";
+import { NewSessionPlusButton } from "./NewTaskPlusButton";
 import { NotificationsBell } from "./NotificationsBell";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu";
 import { SidebarNavItem } from "./SidebarNavItem";
@@ -76,17 +80,76 @@ export function SidebarCollapseToggle({ className }: { className?: string }) {
  * The collapsed sidebar: a 56px icon rail after the prototype. Every
  * destination keeps its hotkey, shown in the tooltip beside the label.
  */
-export function SidebarRail() {
+const channelsFirstLinks = [
+  { section: "channels", to: "/channels", label: "Channels", shortcut: "home" },
+  { section: "inbox", to: "/inbox/mine", label: "Inbox", icon: Inbox, shortcut: "inbox" },
+  { section: "tasks", to: "/issues", label: "Tasks", icon: CircleCheck, shortcut: "tasks" },
+  { section: "agents", to: "/agents/all", label: "Agents", icon: Users, shortcut: "agents" },
+  { section: "loops", to: "/routines", label: "Loops", icon: Repeat, shortcut: "loops" },
+  { section: "files", to: "/artifacts", label: "Files", icon: Package, shortcut: "files" },
+] as const;
+
+function ChannelsFirstRail({ section, companyId, deploymentMode, toggleSidebar, collapsed }: {
+  section: ChannelsFirstSection | null;
+  companyId: string | null;
+  deploymentMode?: DeploymentMode;
+  toggleSidebar?: () => void;
+  collapsed?: boolean;
+}) {
+  const { count } = useAttentionBadge(companyId);
+
+  return (
+    <aside aria-label="Workspace rail" data-sidebar-rail="" className="channels-first-rail flex h-full min-h-0 flex-col items-center">
+      <nav aria-label="Workspace sections" className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto scrollbar-auto-hide py-2">
+        {channelsFirstLinks.map((link) => (
+          <SidebarNavItem
+            key={link.section}
+            compact
+            to={link.to}
+            label={link.label}
+            icon={"icon" in link ? link.icon : undefined}
+            iconNode={link.section === "channels" ? <PaperclipMark decorative className="size-5" /> : undefined}
+            active={section === link.section}
+            shortcut={navShortcutKeys(link.shortcut)}
+            badge={link.section === "inbox" ? count : undefined}
+            badgeLabel={count === 1 ? "needs you" : "need you"}
+            badgeStyle="count"
+            className="rounded-(--channels-first-radius-control)"
+          />
+        ))}
+        <HotkeyTooltip label="Command palette" keys={commandMenuKeys()}>
+          <button type="button" aria-label="Command palette" onClick={openCommandMenu} className={cn(railButtonClass, "rounded-(--channels-first-radius-control)")}>
+            <Search className="size-4" />
+          </button>
+        </HotkeyTooltip>
+        {toggleSidebar && (
+          <HotkeyTooltip label={collapsed ? "Show section sidebar" : "Hide section sidebar"} keys={sidebarToggleKeys()}>
+            <button type="button" aria-label={collapsed ? "Show section sidebar" : "Hide section sidebar"}
+              aria-expanded={!collapsed} onClick={toggleSidebar} className={cn(railButtonClass, "rounded-(--channels-first-radius-control)")}>
+              {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+            </button>
+          </HotkeyTooltip>
+        )}
+      </nav>
+      <SidebarNavItem compact to="/company/settings" label="Settings" icon={Settings}
+        active={section === "settings"} shortcut={navShortcutKeys("settings")} className="rounded-(--channels-first-radius-control)" />
+      <SidebarCompanyMenu compact />
+      <SidebarAccountMenu deploymentMode={deploymentMode} compact />
+    </aside>
+  );
+}
+
+export function SidebarRail({ channelsFirst }: { channelsFirst?: Parameters<typeof ChannelsFirstRail>[0] } = {}) {
+  return channelsFirst ? <ChannelsFirstRail {...channelsFirst} /> : <LegacySidebarRail />;
+}
+
+function LegacySidebarRail() {
   const { selectedCompanyId } = useCompany();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const { enabled: agentChatEnabled } = useAgentChatEnabled();
-  const chatNavigation = useAgentChatNavigation();
-  const unreadChatCount = chatNavigation.chats.data?.filter((chat) => chat.isUnreadForMe).length ?? 0;
-  const { enabled: combinedInboxTasks } = useCombinedInboxTasksEnabled();
+  const { agentTotal, sessionTotal } = useWorkStatus();
   const { enabled: showResponsibilities } = useResponsibilitiesEnabled();
-  const inboxBadge = useInboxBadge(selectedCompanyId);
-  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
-  const inboxTone = inboxBadge.failedRuns > 0 ? "danger" : "default";
+  const attentionCount = useCoordinatorAttentionCount(selectedCompanyId);
 
   return (
     <aside
@@ -105,7 +168,7 @@ export function SidebarRail() {
         aria-label="Sections"
         className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto scrollbar-auto-hide pb-2"
       >
-        <NewTaskPlusButton variant="disc" side="right" className="size-10" />
+        <NewSessionPlusButton />
         <HotkeyTooltip label="Search" keys={commandMenuKeys()}>
           <button type="button" aria-label="Search" onClick={openCommandMenu} className={railButtonClass}>
             <Search className="size-4" />
@@ -121,43 +184,25 @@ export function SidebarRail() {
           icon={House}
           shortcut={navShortcutKeys("home")}
         />
-        {combinedInboxTasks ? null : (
-          <SidebarNavItem
-            compact
-            to="/inbox"
-            label="Inbox"
-            icon={Inbox}
-            badge={inboxBadge.inbox}
-            badgeLabel="unread"
-            badgeTone={inboxTone}
-            alert={inboxBadge.failedRuns > 0}
-            shortcut={navShortcutKeys("inbox")}
-          />
-        )}
-        <SidebarNavItem compact to="/approvals" label="Approvals" icon={ShieldCheck} badge={pendingApprovals} badgeLabel="pending approvals" shortcut={navShortcutKeys("approvals")} />
+        <SidebarNavItem compact to="/home#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
         <SidebarNavItem
           compact
           to="/issues"
           label="Tasks"
           icon={CircleCheck}
-          badge={combinedInboxTasks ? inboxBadge.inbox : undefined}
-          badgeLabel="unread"
-          badgeTone={inboxTone}
-          alert={combinedInboxTasks && inboxBadge.failedRuns > 0}
           shortcut={navShortcutKeys("tasks")}
         />
         {agentChatEnabled ? (
           <SidebarNavItem
             compact
             to="/chats"
-            label="Agents"
+            label="Chat"
             icon={MessageCircle}
-            badge={unreadChatCount}
-            badgeLabel="unread chats"
+            statusIndicator={<WorkStatusIndicator status={agentTotal} dot />}
             shortcut={navShortcutKeys("chats")}
           />
         ) : null}
-        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />
+        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} statusIndicator={<WorkStatusIndicator status={sessionTotal} dot />} shortcut={navShortcutKeys("sessions")} />
 
         <span className="my-1.5 h-px w-6 shrink-0 bg-border" aria-hidden="true" />
 
@@ -169,8 +214,8 @@ export function SidebarRail() {
         <span className="my-1.5 h-px w-6 shrink-0 bg-border" aria-hidden="true" />
 
         <SidebarNavItem compact to="/projects" label="Projects" icon={FolderOpen} shortcut={navShortcutKeys("projects")} />
-        <SidebarNavItem compact to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
-        <SidebarNavItem compact to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
+        <SidebarNavItem compact to="/routines" label="Routines" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+        <SidebarNavItem compact to="/artifacts" label="Artifacts" icon={Package} shortcut={navShortcutKeys("files")} />
         <SidebarNavItem compact to="/agents" label="All agents" icon={Users} shortcut={navShortcutKeys("agents")} />
       </nav>
 

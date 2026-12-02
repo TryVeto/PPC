@@ -1,4 +1,5 @@
 import { createUuid } from "@/lib/uuid";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { useCurrentAccountGuard } from "../hooks/useAccountBoundMutation";
 import { resolveIssueChatHumanAuthor } from "@/lib/issue-chat-human-author";
@@ -232,7 +233,7 @@ import { buildAgentMentionHref } from "@paperclipai/shared";
 import { useComposerStop } from "@/hooks/useComposerStop";
 import { useComposerSubmitKey } from "@/hooks/useComposerSubmitKey";
 import { agentUrl, cn, formatDateTime, formatShortDate } from "../lib/utils";
-import { liveBlueBadge } from "../lib/status-colors";
+import { RunningStatus } from "./StatusBadge";
 import {
   nextWorkMode,
   workModeMetaFor,
@@ -1217,13 +1218,7 @@ function humanizeValue(value: string | null) {
   return value.replace(/_/g, " ");
 }
 
-function initialsForName(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as initialsForName } from "@/lib/initials";
 
 function formatInteractionActorLabel(args: {
   agentId?: string | null;
@@ -2745,17 +2740,11 @@ function IssueChatAssistantMessage({
                 </Badge>
               ) : null}
               {isRunning ? (
-                // Running chip shares the liveness-blue badge recipe with the
-                // issue header's "Live" badge (one live/running blue).
                 <Badge
                   variant="outline"
-                  className={cn(
-  "text-(length:--text-nano)",
-                    liveBlueBadge,
-                  )}
+                  className="border-(--status-agent-running)/30 bg-(--status-running-background)"
                 >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Running
+                  <RunningStatus />
                 </Badge>
               ) : null}
             </div>
@@ -4276,9 +4265,9 @@ function useIssueThreadVirtualizer({
     }
     top = Math.max(0, Math.min(top, targetMax));
     if (mode.kind === "window") {
-      window.scrollTo({ top, behavior: options?.behavior });
+      window.scrollTo({ top, behavior: accessibleScrollBehavior(options?.behavior ?? "auto") });
     } else {
-      mode.element.scrollTo({ top, behavior: options?.behavior });
+      mode.element.scrollTo({ top, behavior: accessibleScrollBehavior(options?.behavior ?? "auto") });
     }
     rerender((value) => value + 1);
   };
@@ -4897,14 +4886,14 @@ const IssueChatComposer = forwardRef<
   function focusComposer() {
     if (typeof composerContainerRef.current?.scrollIntoView === "function") {
       composerContainerRef.current.scrollIntoView({
-        behavior: "smooth",
+        behavior: accessibleScrollBehavior(),
         block: "end",
       });
     }
     requestAnimationFrame(() => {
       window.scrollBy({
         top: COMPOSER_FOCUS_SCROLL_PADDING_PX,
-        behavior: "smooth",
+        behavior: accessibleScrollBehavior(),
       });
       editorRef.current?.focus();
     });
@@ -6204,7 +6193,7 @@ export function IssueChatThread({
     const element = document.getElementById(anchorId);
     if (!element) return false;
     element.scrollIntoView({
-      behavior: options?.behavior ?? "smooth",
+      behavior: accessibleScrollBehavior(options?.behavior),
       block:
         options?.align === "start"
           ? "start"
@@ -6374,7 +6363,7 @@ export function IssueChatThread({
       if (cancelled || lastScrolledHashRef.current === hash) return;
       const didScroll = scrollToThreadAnchor(targetId, {
         align: "center",
-        behavior: "smooth",
+        behavior: accessibleScrollBehavior(),
       });
       if (!didScroll) return;
       if (
@@ -6437,7 +6426,7 @@ export function IssueChatThread({
       return;
     }
     bottomAnchorRef.current?.scrollIntoView({
-      behavior: "smooth",
+      behavior: accessibleScrollBehavior(),
       block: "end",
     });
   }
@@ -6568,7 +6557,7 @@ export function IssueChatThread({
       const offBottom = elBottom - containerBottom;
 
       if (Math.abs(offBottom) > TOLERANCE_PX) {
-        el.scrollIntoView({ behavior: "smooth", block: "end" });
+        el.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "end" });
       }
 
       const currentScrollTop = container?.scrollTop ?? window.scrollY;

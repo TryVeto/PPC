@@ -3,6 +3,7 @@ import { CalendarDays, ChevronRight, Inbox as InboxIcon, Lock, Mail, MessageSqua
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Kbd } from "@/components/Kbd";
 import { cn } from "@/lib/utils";
+import { Link } from "@/lib/router";
 import {
   DEFAULT_INBOX_FILTER,
   INBOX_FROM_LABELS,
@@ -85,12 +86,14 @@ export function InboxThreadTabs({
   tab,
   counts,
   onChange,
+  channelsFirst = false,
 }: {
   tab: Exclude<InboxThreadTab, "later">;
   counts: Record<InboxThreadTab, number>;
   onChange: (tab: Exclude<InboxThreadTab, "later">) => void;
+  channelsFirst?: boolean;
 }) {
-  const tabs: [Exclude<InboxThreadTab, "later">, string][] = [["needs", "Needs you"], ["progress", "In progress"], ["closed", "Closed"], ["hidden", "Hidden"]];
+  const tabs: [Exclude<InboxThreadTab, "later">, string][] = [["needs", channelsFirst ? "Mine" : "Needs you"], ["progress", "In progress"], ["closed", "Closed"], ["hidden", "Hidden"]];
   return (
     <div role="tablist" aria-label="Inbox views" className="flex items-stretch gap-7 overflow-x-auto border-b border-border">
       {tabs.map(([value, label]) => (
@@ -103,7 +106,7 @@ export function InboxThreadTabs({
           className="relative flex shrink-0 items-center gap-1.5 pb-3 text-sm text-muted-foreground transition-colors hover:text-foreground aria-selected:font-medium aria-selected:text-foreground"
         >
           {label}
-          <span className="font-mono text-xs tabular-nums text-(--rf-ink-3)">{counts[value]}</span>
+          <span className={cn("text-xs tabular-nums", channelsFirst ? "text-muted-foreground" : "font-mono text-(--rf-ink-3)")}>{counts[value]}</span>
           {tab === value ? <span aria-hidden="true" className="absolute inset-x-0 -bottom-px h-0.5 bg-foreground" /> : null}
         </button>
       ))}
@@ -115,6 +118,7 @@ export function InboxThreadRow({
   thread,
   selected,
   now,
+  href,
   onSelect,
   onOpen,
   rowRef,
@@ -127,19 +131,19 @@ export function InboxThreadRow({
   /** A one-time pointer under the row ("This needs you most. Press Enter…"). */
   hint?: ReactNode;
   now?: number;
+  href: string;
   onSelect: () => void;
   onOpen: () => void;
-  rowRef?: (element: HTMLButtonElement | null) => void;
+  rowRef?: (element: HTMLAnchorElement | null) => void;
 }) {
   const muted = thread.tab === "closed" || thread.tab === "hidden";
   return (
-    <button
+    <Link
       ref={rowRef}
-      type="button"
+      to={href}
       data-inbox-thread={thread.id}
       data-selected={selected || undefined}
       data-ticked={ticked || undefined}
-      tabIndex={selected ? 0 : -1}
       onFocus={onSelect}
       onMouseEnter={onSelect}
       onClick={onOpen}
@@ -176,7 +180,7 @@ export function InboxThreadRow({
           {hint}
         </span>
       ) : null}
-    </button>
+    </Link>
   );
 }
 
@@ -200,7 +204,12 @@ export function InboxThreadList({
   onTab,
   onSelect,
   onOpen,
+  threadHref,
   headRight,
+  summary,
+  beforeThreads,
+  hideEmpty = false,
+  channelsFirst = false,
   zero,
   footer,
 }: {
@@ -216,33 +225,44 @@ export function InboxThreadList({
   onToggleLater: () => void;
   onTab: (tab: Exclude<InboxThreadTab, "later">) => void;
   onSelect: (index: number) => void;
-  onOpen: (thread: InboxThread) => void;
+  onOpen: () => void;
+  threadHref: (thread: InboxThread) => string;
   headRight?: ReactNode;
+  summary?: ReactNode;
+  beforeThreads?: ReactNode;
+  hideEmpty?: boolean;
+  channelsFirst?: boolean;
   /** The "Nothing needs you" body (the prototype embeds its composer here). */
   zero?: ReactNode;
   footer?: ReactNode;
 }) {
-  const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const rows = useRef<(HTMLAnchorElement | null)[]>([]);
   useEffect(() => {
     // Keyboard selection keeps focus on the selected row once a row has focus.
     const active = document.activeElement;
     const row = rows.current[selected];
-    if (row && active !== row && rows.current.includes(active as HTMLButtonElement)) row.focus();
+    if (row && active !== row && rows.current.includes(active as HTMLAnchorElement)) row.focus();
     row?.scrollIntoView?.({ block: "nearest" });
   }, [selected]);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5" data-testid="inbox-thread-list">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-[28px] font-semibold tracking-[-0.7px] text-foreground">Inbox</h1>
+        <div className="min-w-0">
+          <h1 className={cn("font-semibold text-foreground", channelsFirst ? "text-(length:--channels-first-type-page)" : "text-[28px] tracking-[-0.7px]")}>Inbox</h1>
+          {summary}
+        </div>
         {headRight ? <div className="flex items-center gap-2">{headRight}</div> : null}
       </div>
-      <InboxThreadTabs tab={tab} counts={counts} onChange={onTab} />
+      <InboxThreadTabs tab={tab} counts={counts} onChange={onTab} channelsFirst={channelsFirst} />
+      {beforeThreads}
       <div className="flex flex-col" role="list" aria-label="Threads">
         {ticked && ticked.size > 0 ? (
           <span className="px-3 pb-2 text-[13px] text-muted-foreground">{ticked.size} ticked · E closes them, L puts them off, X hides them, Esc clears</span>
         ) : null}
-        {threads.length === 0 ? (
-          tab === "needs" ? (
+        {threads.length === 0 && !hideEmpty ? (
+          channelsFirst && tab === "needs" ? (
+            <span className="px-3 py-4 text-sm text-muted-foreground">{zero ?? "Nothing needs you."}</span>
+          ) : tab === "needs" ? (
             <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 pb-[12vh] pt-[10vh]">
               <span className="text-[28px] font-semibold leading-[1.15] tracking-[-0.7px] text-foreground">Nothing needs you</span>
               {zero}
@@ -259,9 +279,10 @@ export function InboxThreadList({
               ticked={ticked?.has(thread.id)}
               hint={showHint && index === 0 && tab === "needs" ? <>This needs you most. Press <Kbd keys="Enter" className="ml-0" /> to open it</> : undefined}
               now={now}
+              href={threadHref(thread)}
               rowRef={(element) => { rows.current[index] = element; }}
               onSelect={() => onSelect(index)}
-              onOpen={() => onOpen(thread)}
+              onOpen={onOpen}
             />
           </div>
         ))}
@@ -279,11 +300,11 @@ export function InboxThreadList({
             </button>
             {laterOpen
               ? later.map((thread) => (
-                <button
+                <Link
                   key={thread.id}
-                  type="button"
+                  to={threadHref(thread)}
                   data-inbox-thread={thread.id}
-                  onClick={() => onOpen(thread)}
+                  onClick={onOpen}
                   className="flex items-center gap-3 rounded-lg py-3 pl-[38px] pr-3 text-left text-sm hover:bg-(--rf-raised)"
                 >
                   <InboxThreadSourceTile source={thread.source} />
@@ -293,7 +314,7 @@ export function InboxThreadList({
                     {thread.item?.snoozedUntil ? ` · Back ${new Date(thread.item.snoozedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}
                   </span>
                   <span className="ml-auto text-[13px] text-muted-foreground">{shortAge(thread.at, now)}</span>
-                </button>
+                </Link>
               ))
               : null}
           </>
@@ -323,7 +344,7 @@ function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 function FilterLabel({ children }: { children: ReactNode }) {
-  return <span className="w-[120px] shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-(--rf-ink-3)">{children}</span>;
+  return <span className="w-[120px] shrink-0 text-micro font-medium text-muted-foreground">{children}</span>;
 }
 
 function toggle<T>(list: readonly T[], value: T): T[] {

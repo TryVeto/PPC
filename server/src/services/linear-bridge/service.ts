@@ -8,7 +8,10 @@ import type {
   LinkLinearProjectInput,
 } from "@paperclipai/shared";
 import { and, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
 import { badRequest, conflict, notFound, unprocessable } from "../../errors.js";
+import { logger } from "../../middleware/logger.js";
+import type { IssueAssignmentWakeupDeps } from "../issue-assignment-wakeup.js";
 import { runLinearBridgeSync, type BridgeLink, type BridgeStore } from "./engine.js";
 import { createLinearBridgeClient, resolveLinearBridgeKey, type LinearBridgeClient } from "./linear-client.js";
 import { parseLinearProjectRef } from "./mapping.js";
@@ -21,6 +24,25 @@ export interface LinearBridgeDeps {
   client?: (companyId: string) => Promise<LinearBridgeClient | null>;
   store?: (link: BridgeLink & { linkedByUserId: string | null }) => BridgeStore;
   now?: () => Date;
+  heartbeat?: IssueAssignmentWakeupDeps;
+}
+
+const sentryRoutingSchema = z.object({
+  projectId: z.string().uuid(),
+  linearProjectId: z.string().uuid(),
+  assigneeAgentId: z.string().uuid(),
+  createdAfter: z.string().datetime(),
+}).strict();
+
+function readSentryRouting(raw: string | undefined) {
+  if (!raw?.trim()) return undefined;
+  try {
+    const parsed = sentryRoutingSchema.parse(JSON.parse(raw));
+    return { ...parsed, createdAfter: new Date(parsed.createdAfter) };
+  } catch {
+    logger.warn("Ignoring invalid PAPERCLIP_LINEAR_BRIDGE_SENTRY_ROUTING");
+    return undefined;
+  }
 }
 
 function toLink(row: LinkRow): LinearProjectLink {
@@ -47,7 +69,8 @@ export function linearBridgeService(db: Db, deps: LinearBridgeDeps = {}) {
     const key = await resolveLinearBridgeKey(db, companyId);
     return key ? createLinearBridgeClient(key) : null;
   });
-  const storeFor = deps.store ?? ((link: BridgeLink & { linkedByUserId: string | null }) => linearBridgeStore(db, link));
+  const storeFor = deps.store ?? ((link: BridgeLink & { linkedByUserId: string | null }) => linearBridgeStore(db, link, deps.heartbeat));
+  const sentryRouting = deps.heartbeat ? readSentryRouting(process.env.PAPERCLIP_LINEAR_BRIDGE_SENTRY_ROUTING) : undefined;
 
   async function requireClient(companyId: string) {
     const client = await clientFor(companyId);
@@ -99,7 +122,10 @@ export function linearBridgeService(db: Db, deps: LinearBridgeDeps = {}) {
       };
     } else {
       try {
-        summary = await runLinearBridgeSync({ link, store: storeFor(link), client, dryRun, now });
+        const route = sentryRouting?.projectId === link.projectId && sentryRouting.linearProjectId === link.linearProjectId
+          ? sentryRouting
+          : undefined;
+        summary = await runLinearBridgeSync({ link, store: storeFor(link), client, dryRun, now, sentryRouting: route });
       } catch (err) {
         if (dryRun) throw err;
         summary = {
@@ -209,11 +235,14 @@ export function linearBridgeService(db: Db, deps: LinearBridgeDeps = {}) {
         .where(and(eq(linearProjectLinks.companyId, companyId), eq(linearProjectLinks.projectId, projectId)));
     },
 
-    async syncProject(companyId: string, projectId: string, options: { dryRun?: boolean } = {}) {
+    async syncProject(companyId: string, projectId: string, options: { dryRun?: boolean; afterCurrent?: boolean } = {}) {
       await requireProject(companyId, projectId);
       const row = await activeLinkRow(companyId, projectId);
       if (!row) throw unprocessable("This project isn't linked to Linear");
-      const summary = await sync(row, options.dryRun ?? false);
+      const dryRun = options.dryRun ?? false;
+      // A caller that just committed a task needs a pass that reads after that commit.
+      if (options.afterCurrent) await running.get(`${projectId}:${dryRun ? "dry" : "live"}`)?.catch(() => {});
+      const summary = await sync(row, dryRun);
       const fresh = await activeLinkRow(companyId, projectId);
       return { summary, link: fresh ? toLink(fresh) : null };
     },

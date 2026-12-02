@@ -60,6 +60,7 @@ interface SidebarSectionProps {
   };
   menu?: SidebarSectionMenu;
   headerAction?: SidebarSectionHeaderAction;
+  status?: ReactNode;
 }
 
 function SidebarSectionHeader({
@@ -67,7 +68,8 @@ function SidebarSectionHeader({
   headerAction,
   label,
   menu,
-}: Pick<SidebarSectionProps, "collapsible" | "headerAction" | "label" | "menu">) {
+  status,
+}: Pick<SidebarSectionProps, "collapsible" | "headerAction" | "label" | "menu" | "status">) {
   const { isMobile } = useSidebar();
   const [menuOpen, setMenuOpen] = useState(false);
   const hasMenu = Boolean(
@@ -78,7 +80,7 @@ function SidebarSectionHeader({
     ? "opacity-100"
     : "opacity-0 group-hover/sidebar-section:opacity-100 group-focus-within/sidebar-section:opacity-100";
   const caretClassName = cn(
-    "h-3 w-3 shrink-0 text-muted-foreground/60 transition-all",
+    "h-3 w-3 shrink-0 text-muted-foreground/60 transition-(--tp-sidebar-chevron) motion-reduce:transition-none",
     headerControlVisibilityClassName,
     collapsible?.open && "rotate-90",
     menuOpen && "opacity-100",
@@ -97,7 +99,7 @@ function SidebarSectionHeader({
           type="button"
           data-slot="icon-button"
           className={cn(
-            "inline-flex min-w-0 max-w-full items-center rounded-md px-1 py-0.5 text-left outline-none transition-colors",
+            "button-press inline-flex min-w-0 max-w-full items-center rounded-md px-1 py-0.5 text-left outline-none transition-(--tp-background-color-scale)",
             "hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
             menuOpen && "bg-accent/50",
           )}
@@ -158,7 +160,7 @@ function SidebarSectionHeader({
             <button
               type="button"
               data-slot="icon-button"
-              className="absolute -left-4 flex h-5 w-5 items-center justify-center rounded-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+              className="button-press absolute -left-4 flex h-5 w-5 items-center justify-center rounded-sm outline-none transition-(--tp-background-color-scale) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
               aria-label={collapsible.open ? `Collapse ${label}` : `Expand ${label}`}
             >
               <ChevronRight className={caretClassName} aria-hidden="true" />
@@ -177,6 +179,7 @@ function SidebarSectionHeader({
             <HeaderActionIcon className="h-3.5 w-3.5" />
           </Button>
         ) : null}
+        {status && <span className="ml-auto">{status}</span>}
       </div>
     </div>
   );
@@ -188,6 +191,7 @@ export function SidebarSection({
   collapsible,
   menu,
   headerAction,
+  status,
 }: SidebarSectionProps) {
   const content = <div className="flex flex-col gap-0.5 mt-0.5">{children}</div>;
 
@@ -199,6 +203,7 @@ export function SidebarSection({
           collapsible={collapsible}
           menu={menu}
           headerAction={headerAction}
+          status={status}
         />
         <CollapsibleContent>{content}</CollapsibleContent>
       </Collapsible>
@@ -207,7 +212,7 @@ export function SidebarSection({
 
   return (
     <div>
-      <SidebarSectionHeader label={label} menu={menu} headerAction={headerAction} />
+      <SidebarSectionHeader label={label} menu={menu} headerAction={headerAction} status={status} />
       {content}
     </div>
   );

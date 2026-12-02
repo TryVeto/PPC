@@ -231,6 +231,7 @@ describe("IssueThreadInteractionCard", () => {
     await vi.waitFor(() =>
       expect(connectionIntentsApiMocks.setupOptions).toHaveBeenCalledWith(
         "interaction-connection-intent-default",
+        expect.any(AbortSignal),
       ),
     );
     // setupOptions being called precedes React Query publishing its result.
@@ -1466,13 +1467,13 @@ describe("IssueThreadInteractionCard tool-action card", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
-  it("renders the approved-running state with a spinner and no action buttons", () => {
+  it("renders the approved-running state as static feedback without approval buttons", () => {
     const host = renderCard({ interaction: runningToolActionInteraction });
 
     expect(host.textContent).toContain("Running…");
     expect(host.textContent).toContain("Approved · Running");
     expect(host.textContent).not.toContain("Approve & run");
-    expect(host.querySelector(".animate-spin")).toBeTruthy();
+    expect(host.querySelector(".animate-spin")).toBeNull();
   });
 
   it("keeps the executed result collapsed and never reads Accepted", () => {

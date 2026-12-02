@@ -1,3 +1,5 @@
+import { companyGuardrailsRoutes } from "./routes/company-guardrails.js";
+import { agentDeleteGuardrails } from "./middleware/agent-delete-guardrails.js";
 import { authorizationReadScope } from "./services/authorization-read-scope.js";
 import type { IdleDeadlineOwners } from "./services/idle-deadline-types.js";
 import { startMcpClientMirrorSync } from "./services/public-mcp/client-mirror-sync.js";
@@ -152,6 +154,8 @@ import { agentSetupProgressAgentRoutes, agentSetupProgressBoardRoutes } from "./
 import { setWorkloadIdentityConfiguredPublicOrigin } from "./services/workload-identity.js";
 import { executionWorkspaceRoutes } from "./routes/execution-workspaces.js";
 import { goalRoutes } from "./routes/goals.js";
+import { retroRoutes } from "./routes/retros.js";
+import { wikiRoutes } from "./routes/wiki.js";
 import { responsibilityRoutes } from "./routes/responsibilities.js";
 import { responsibilityAreaRoutes } from "./routes/responsibility-areas.js";
 import { responsibilityBarRoutes } from "./routes/responsibility-bars.js";
@@ -789,6 +793,8 @@ export async function createApp(
   const agentAvatars = agentAvatarRoutes();
   api.use(agentAvatars.router);
   api.use(boardMutationGuard());
+  api.use(agentDeleteGuardrails(db));
+  api.use(companyGuardrailsRoutes(db));
   api.use("/health", health);
   api.use(openApiRoutes());
   api.use("/cloud", cloudRoutes());
@@ -927,6 +933,8 @@ export async function createApp(
   api.use(executionWorkspaceRoutes(db, { pluginWorkerManager: workerManager }));
   api.use(emailRoutes(db, emailChannels));
   api.use(goalRoutes(db));
+  api.use(retroRoutes(db, connectionIntentHeartbeat));
+  api.use(wikiRoutes(db));
   api.use(responsibilityRoutes(db));
   api.use(responsibilityAreaRoutes(db));
   api.use(responsibilityBarRoutes(db));
@@ -980,7 +988,7 @@ export async function createApp(
   api.use(feedbackRoutes(db));
   api.use(ideaRoutes(db));
   api.use(externalInboxRoutes(db));
-  api.use(linearBridgeRoutes(db));
+  api.use(linearBridgeRoutes(db, { heartbeat: connectionIntentHeartbeat }));
   api.use(externalInboxSmsRoutes(db));
   api.use(financeRoutes(db));
   api.use(instanceSettingsRoutes(db, workerManager, opts.prepareIdleDatabaseBackup, opts.idleDeadlineOwners,

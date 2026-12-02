@@ -1,8 +1,11 @@
+import "./lib/configure-motion";
 import { VoiceCallProvider } from "./components/voice/VoiceCallProvider";
 import { useAccountIdentity } from "./api/companies-query";
 import * as React from "react";
 import { StrictMode, useEffect } from "react";
+import { MotionConfig } from "motion/react";
 import * as ReactDOM from "react-dom";
+import { AppNavigationHistoryProvider } from "@/components/AppNavigationHistory";
 import { BrowserRouter } from "@/lib/router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
@@ -17,6 +20,7 @@ import { PanelProvider } from "./context/PanelContext";
 import { SidebarProvider } from "./context/SidebarContext";
 import { DialogProvider } from "./context/DialogContext";
 import { TaskCancellationProvider } from "./context/TaskCancellationContext";
+import { ConfirmActionProvider } from "./context/ConfirmActionContext";
 import { EditorAutocompleteProvider } from "./context/EditorAutocompleteContext";
 import { applyLiveEventFreeQueryDefaults } from "./lib/live-reconcile";
 import { PrimaryAgentProvider } from "./context/PrimaryAgentProvider";
@@ -130,12 +134,14 @@ if (!rootElement) throw new Error("Paperclip root element is missing");
 
 getOrCreatePaperclipReactRoot(window, rootElement).render(
   <StrictMode>
+    <MotionConfig reducedMotion="user">
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <SentryGate />
         <ProductAnalyticsGate />
         <ThemeProvider>
           <BrowserRouter>
+            <AppNavigationHistoryProvider>
             <CompanyProvider>
               <EditorAutocompleteProvider>
                 <ToastProvider>
@@ -150,7 +156,9 @@ getOrCreatePaperclipReactRoot(window, rootElement).render(
                             <PluginLauncherProvider>
                               <DialogProvider>
                                 <TaskCancellationProvider>
+                                <ConfirmActionProvider>
                                 <DesignSandboxProvider><CompanyVoiceCalls><CompanyLinkPreviews><App /></CompanyLinkPreviews></CompanyVoiceCalls></DesignSandboxProvider>
+                                </ConfirmActionProvider>
                                 </TaskCancellationProvider>
                               </DialogProvider>
                             </PluginLauncherProvider>
@@ -163,9 +171,11 @@ getOrCreatePaperclipReactRoot(window, rootElement).render(
                 </ToastProvider>
               </EditorAutocompleteProvider>
             </CompanyProvider>
+            </AppNavigationHistoryProvider>
           </BrowserRouter>
         </ThemeProvider>
       </QueryClientProvider>
     </AppErrorBoundary>
+    </MotionConfig>
   </StrictMode>
 );

@@ -1,3 +1,4 @@
+import "./lib/configure-motion";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig, motion } from "motion/react";

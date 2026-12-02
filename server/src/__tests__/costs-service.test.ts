@@ -3,7 +3,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import {
   createDb,
   companies,
@@ -14,40 +14,16 @@ import {
   heartbeatRuns,
   issues,
   projects,
+  type Db,
 } from "@paperclipai/db";
-import { costService } from "../services/costs.ts";
+import { costService, readUnpricedIssueTrees } from "../services/costs.ts";
 import { financeService } from "../services/finance.ts";
 import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
+import { seedCostEventList } from "./helpers/cost-event-list-fixture.js";
 import { hoistModuleGraph } from "./helpers/hoist-module-graph.js";
-
-function makeDb(overrides: Record<string, unknown> = {}) {
-  const selectChain = {
-    from: vi.fn().mockReturnThis(),
-    where: vi.fn().mockReturnThis(),
-    leftJoin: vi.fn().mockReturnThis(),
-    innerJoin: vi.fn().mockReturnThis(),
-    groupBy: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
-    then: vi.fn().mockResolvedValue([]),
-  };
-
-  const thenableChain = Object.assign(Promise.resolve([]), selectChain);
-
-  return {
-    select: vi.fn().mockReturnValue(thenableChain),
-    insert: vi.fn().mockReturnValue({
-      values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
-    }),
-    update: vi.fn().mockReturnValue({
-      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
-    }),
-    ...overrides,
-  };
-}
 
 const mockCompanyService = vi.hoisted(() => ({
   getById: vi.fn(),
@@ -68,6 +44,7 @@ const mockLogActivity = vi.hoisted(() => vi.fn());
 const mockFetchAllQuotaWindows = vi.hoisted(() => vi.fn());
 const mockCostService = vi.hoisted(() => ({
   createEvent: vi.fn(),
+  listEvents: vi.fn(),
   summary: vi.fn().mockResolvedValue({ spendCents: 0 }),
   byAgent: vi.fn().mockResolvedValue([]),
   byAgentModel: vi.fn().mockResolvedValue([]),
@@ -128,39 +105,30 @@ function registerModuleMocks() {
   }));
 }
 
-describe("cost routes", () => {
-  const routeModules = hoistModuleGraph(registerModuleMocks, async () => {
-    const [costsRouteModule, middlewareModule] = await Promise.all([
-      vi.importActual<typeof import("../routes/costs.js")>("../routes/costs.js"),
-      vi.importActual<typeof import("../middleware/index.js")>("../middleware/index.js"),
-    ]);
-    return { ...costsRouteModule, errorHandler: middlewareModule.errorHandler };
+const routeModules = hoistModuleGraph(registerModuleMocks, async () => {
+  const [costsRouteModule, middlewareModule] = await Promise.all([
+    vi.importActual<typeof import("../routes/costs.js")>("../routes/costs.js"),
+    vi.importActual<typeof import("../middleware/index.js")>("../middleware/index.js"),
+  ]);
+  return { ...costsRouteModule, errorHandler: middlewareModule.errorHandler };
+});
+
+function createAppWithActor(actor: Express.Request["actor"], db = {} as Db) {
+  const { costRoutes, errorHandler } = routeModules.value;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.actor = actor;
+    next();
   });
+  app.use("/api", costRoutes(db));
+  app.use(errorHandler);
+  return app;
+}
 
+describe("cost routes", () => {
   function createApp() {
-    const { costRoutes, errorHandler } = routeModules.value;
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => {
-      req.actor = { type: "board", userId: "board-user", source: "local_implicit" };
-      next();
-    });
-    app.use("/api", costRoutes(makeDb() as any));
-    app.use(errorHandler);
-    return app;
-  }
-
-  function createAppWithActor(actor: any) {
-    const { costRoutes, errorHandler } = routeModules.value;
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => {
-      req.actor = actor;
-      next();
-    });
-    app.use("/api", costRoutes(makeDb() as any));
-    app.use(errorHandler);
-    return app;
+    return createAppWithActor({ type: "board", userId: "board-user", source: "local_implicit" });
   }
 
   function loadCostParsers() {
@@ -437,6 +405,47 @@ describeEmbeddedPostgres("cost and finance aggregate overflow handling", () => {
 
   afterAll(async () => {
     await tempDb?.cleanup();
+  });
+
+  it("lists company cost events with filters, stable paging, and the company cost read gate", async () => {
+    const {
+      companyId, otherCompanyId, agentId, projectId, issueId, runId, expensiveId, pendingId, secondId, unpricedId, early,
+    } = await seedCostEventList(db);
+    mockCostService.listEvents.mockImplementation(costs.listEvents);
+    mockAccessService.decide.mockResolvedValue({ allowed: true });
+    const app = createAppWithActor({ type: "board", source: "session", userId: "board-user", companyIds: [companyId] }, db);
+    const path = `/api/companies/${companyId}/costs/events`;
+    const query = { from: "2026-04-01", to: "2026-04-03", agentId, provider: "anthropic", model: "model-a" };
+    const first = await request(app).get(path).query({ ...query, status: "estimated", sort: "cost", limit: 1 }).expect(200);
+    expect(first.body).toEqual({
+      rows: [{
+        id: expensiveId, occurredAt: early.toISOString(), agent: { id: agentId, name: "Cost Agent" },
+        issue: { id: issueId, identifier: "COST-1", title: "Public task" }, project: { id: projectId, name: "Launch" },
+        provider: "anthropic", model: "model-a", inputTokens: 30, outputTokens: 5, cachedInputTokens: 10,
+        costCents: 120.25, status: "estimated", heartbeatRunId: null, runAgentId: null,
+      }],
+      nextOffset: 1,
+    });
+    const next = await request(app).get(path).query({ ...query, status: "estimated", sort: "cost", limit: 1, offset: 1 }).expect(200);
+    expect(next.body).toMatchObject({ rows: [{ id: secondId, issue: null }], nextOffset: null });
+    const newest = await request(app).get(path).query({ ...query, status: "estimated" }).expect(200);
+    expect(newest.body.rows.map((row: { id: string }) => row.id)).toEqual([secondId, expensiveId]);
+    const all = await request(app).get(path).query({ ...query, sort: "cost" }).expect(200);
+    expect(all.body.rows).toMatchObject([
+      { id: expensiveId }, { id: secondId },
+      { id: pendingId, costCents: null, status: "pending", heartbeatRunId: runId, runAgentId: agentId },
+      { id: unpricedId, costCents: null, status: "unpriced" },
+    ]);
+
+    mockCostService.listEvents.mockClear();
+    await request(app).get(path).query({ offset: "-1" }).expect(400);
+    await request(app).get(`/api/companies/${otherCompanyId}/costs/events`).expect(403);
+    mockAccessService.decide.mockResolvedValue({ allowed: false });
+    await request(app).get(path).expect(403);
+    expect(mockAccessService.decide).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: "company_scope:read", resource: { type: "company", companyId },
+    }));
+    expect(mockCostService.listEvents).not.toHaveBeenCalled();
   });
 
   it("persists unpriced token usage without inflating monthly spend", async () => {
@@ -740,12 +749,22 @@ describeEmbeddedPostgres("cost and finance aggregate overflow handling", () => {
       includeDescendants: true,
       costCents: 600,
       costCentsExact: "600.0000000",
+      unpricedEventCount: 0,
       inputTokens: 54,
       cachedInputTokens: 6,
       outputTokens: 12,
       runCount: 0,
       runtimeMs: 0,
     });
+
+    const taskIds = [rootIssueId, childIssueId, grandchildIssueId, siblingIssueId];
+    await db.update(costEvents).set({ costCents: 0 }).where(eq(costEvents.companyId, companyId));
+    await db.update(costEvents).set({ costStatus: "unpriced" }).where(eq(costEvents.issueId, grandchildIssueId));
+    expect((await costs.issueTreeSummary(companyId, rootIssueId)).unpricedEventCount).toBe(1);
+    expect(await readUnpricedIssueTrees(db, companyId, taskIds)).toEqual(
+      new Set([rootIssueId, childIssueId, grandchildIssueId]),
+    );
+    expect(await readUnpricedIssueTrees(db, companyId, taskIds, ne(issues.id, grandchildIssueId))).toEqual(new Set());
   });
 
   it("aggregates run wall-clock duration across the recursive issue tree", async () => {

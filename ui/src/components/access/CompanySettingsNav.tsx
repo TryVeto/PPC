@@ -4,7 +4,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { useCompany } from "@/context/CompanyContext";
 import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { useHiddenSettings } from "@/hooks/useHiddenSettings";
-import { INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
+import { experimentalSettingsPath, INSTANCE_EXPERIMENTAL_SETTINGS_PATH, INSTANCE_SETTINGS_PATH_PREFIX, PERSONAL_EXPERIMENTAL_SETTINGS_PATH } from "@/lib/instance-settings";
 import { useLocation, useNavigate } from "@/lib/router";
 import { usePluginSlots } from "@/plugins/slots";
 
@@ -38,12 +38,13 @@ const builtInSuffixItems: readonly CompanySettingsNavItem[] = [
   { value: "secrets", label: "Secrets", href: "/company/settings/secrets", hiddenKey: "company.secrets" },
   { value: "instance-environments", label: "Environments", href: `${INSTANCE_SETTINGS_PATH_PREFIX}/environments`, hiddenKey: "instance.environments" },
   { value: "agent-defaults", label: "Agent defaults", href: "/company/settings/agent-defaults" },
+  { value: "guardrails", label: "Guardrails", href: "/company/settings/guardrails" },
   { value: "ai-accounts", label: "AI accounts", href: "/company/settings/ai-accounts" },
   { value: "connections", label: "Connections", href: "/company/settings/connections" },
   { value: "instance-access", label: "Access", href: `${INSTANCE_SETTINGS_PATH_PREFIX}/access`, hiddenKey: "instance.access" },
   { value: "export", label: "Export", href: "/company/export", hiddenKey: "company.export" },
   { value: "import", label: "Import", href: "/company/import", hiddenKey: "company.import", hideOnCloud: true },
-  { value: "instance-experimental", label: "Feature flags", href: `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`, hiddenKey: "instance.experimental" },
+  { value: "instance-experimental", label: "Experimental", href: INSTANCE_EXPERIMENTAL_SETTINGS_PATH },
   { value: "instance-plugins", label: "System plugins", href: `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, hiddenKey: "instance.plugins" },
   { value: "instance-adapters", label: "Adapters", href: `${INSTANCE_SETTINGS_PATH_PREFIX}/adapters`, hiddenKey: "instance.adapters" },
 ];
@@ -58,6 +59,7 @@ export type CompanySettingsTab =
   | "instance-environments"
   | "ai-accounts"
   | "agent-defaults"
+  | "guardrails"
   | "connections"
   | "instructions"
   | "usage"
@@ -84,6 +86,9 @@ export function getCompanySettingsTab(
 ): CompanySettingsTab {
   const normalizedPath = pathname.replace(/\/+$/, "");
 
+  if (matchesSettingsPath(normalizedPath, "/company/settings/guardrails")) {
+    return "guardrails";
+  }
   if (matchesSettingsPath(normalizedPath, "/company/settings/agent-defaults")) {
     return "agent-defaults";
   }
@@ -116,7 +121,8 @@ export function getCompanySettingsTab(
     return "instance-access";
   }
 
-  if (matchesSettingsPath(normalizedPath, `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`)) {
+  if (matchesSettingsPath(normalizedPath, INSTANCE_EXPERIMENTAL_SETTINGS_PATH)
+    || matchesSettingsPath(normalizedPath, PERSONAL_EXPERIMENTAL_SETTINGS_PATH)) {
     return "instance-experimental";
   }
 
@@ -198,10 +204,11 @@ export function CompanySettingsNav() {
         };
       });
 
-    return [...builtInPrefixItems, ...pluginItems, ...builtInSuffixItems].filter((item) => {
-      if (item.hideOnCloud && isCloud) return false;
-      return !item.hiddenKey || !hiddenSettings.has(item.hiddenKey);
-    });
+    return [...builtInPrefixItems, ...pluginItems, ...builtInSuffixItems]
+      .filter((item) => !(item.hideOnCloud && isCloud) && (!item.hiddenKey || !hiddenSettings.has(item.hiddenKey)))
+      .map((item) => item.value === "instance-experimental"
+        ? { ...item, href: experimentalSettingsPath(!hiddenSettings.has("instance.experimental")) }
+        : item);
   }, [companySettingsPluginSlots, hiddenSettings, isCloud]);
 
   const activeTab = getCompanySettingsTab(location.pathname, companySettingsPluginSlots);

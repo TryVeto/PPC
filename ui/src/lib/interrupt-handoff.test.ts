@@ -38,7 +38,7 @@ describe("resolveRunStatusPresentation", () => {
   it("renders an operator-interrupted cancel as amber 'interrupted'", () => {
     const p = resolveRunStatusPresentation("cancelled", { operatorInterrupted: true });
     expect(p.label).toBe("interrupted");
-    expect(p.className).toContain("amber");
+    expect(p.className).toContain("text-(--rf-held)");
     expect(p.srHint).toMatch(/board comment/);
   });
 
@@ -49,8 +49,9 @@ describe("resolveRunStatusPresentation", () => {
     expect(p.srHint).toBeNull();
   });
 
-  it("leaves failed/succeeded untouched", () => {
-    expect(resolveRunStatusPresentation("failed").className).toContain("red");
+  it("uses the shared failed and completed tones", () => {
+    expect(resolveRunStatusPresentation("failed").className).toContain("text-(--rf-failed)");
+    expect(resolveRunStatusPresentation("succeeded").className).toContain("text-(--rf-done)");
     expect(resolveRunStatusPresentation("timed_out").label).toBe("timed out");
   });
 });

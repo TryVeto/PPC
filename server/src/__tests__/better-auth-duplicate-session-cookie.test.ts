@@ -27,7 +27,7 @@ describe("duplicate session cookies", () => {
   it("resolves the fresh cookie when a stale one with the same name comes first", async () => {
     const headers = new Headers({ cookie: `${NAME}=stale; other=1; ${NAME}=fresh` });
     const resolved = await resolveBetterAuthSessionFromHeaders(fakeAuth("fresh"), headers);
-    expect(resolved?.user.id).toBe("u1");
+    expect(resolved?.user?.id).toBe("u1");
   });
 
   it("builds no candidates for a single session cookie", () => {

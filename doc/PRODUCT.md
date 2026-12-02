@@ -12,6 +12,10 @@ workflow information and history.
 
 Paperclip is the control plane for autonomous AI companies. One instance of Paperclip can run multiple companies. A **company** is a first-order object.
 
+The company Overview brings live work, items that need attention, recent activity,
+and run history together with finished-task metrics. The Finished table and
+Time per task tile both measure elapsed time from task start to completion.
+
 ## Core Concepts
 
 ### Company
@@ -23,6 +27,10 @@ A company has:
 - **Org structure** — who reports to whom
 - **Revenue & expenses** — tracked at the company level
 - **Task hierarchy** — all work traces back to the company goal
+
+Costs → Runs lists individual cost events in the selected date range. Operators
+can filter by agent, provider, model, or accounting status and sort by cost to
+find the largest charges. Pending and unpriced amounts display as unknown.
 
 ### Employees & Agents
 
@@ -51,6 +59,18 @@ sidebar crown. Stars remain independent. Task drafts, explicit assignments, and
 recent choices take precedence over the primary; Chat similarly reopens a valid
 recent conversation before falling back to the primary. Opening Chat does not
 start execution. This preference does not change the org chart or permissions.
+
+In Agent Chat, an eyes reaction confirms Paperclip saved a person's message
+for the agent. The reaction clears when the agent replies or the turn ends.
+Messages waiting for the current reply can be canceled while they are queued.
+If a run ends without an answer, the chat shows a stopped notice with links to
+retry the original request or open the run. Chat synchronization retries in
+the background and shows one notice when failures persist.
+
+The Agents chat list shows live work, idle, error, and paused states alongside
+unread message counts. The open chat names the agent and links to its current
+task when available. On desktop, opening Agents folds the workspace nav into
+its icon rail. Leaving Agents restores the prior nav preference.
 
 ### Agent Execution
 
@@ -87,6 +107,20 @@ Paperclip supports several ways to run an agent's heartbeat:
 4. **External adapter plugins** — Paperclip loads adapter packages through the plugin/adapter flow so self-hosted installs can add runtimes without hardcoding them in core.
 
 Agent runs can use project and execution workspaces, managed runtime services such as preview/dev servers, adapter-specific session state, and HTTP/webhook-style execution. We provide sensible defaults, but the adapter is still the boundary: if a runtime can be invoked, observed, and authorized, Paperclip can coordinate it.
+
+Paperclip opens an unassigned high-priority task for a terminal agent failure.
+Repeated failures of the same agent and cause share one open task and are
+summarized at most once per hour. Provider allowance failures and scheduled
+retries are excluded. The task goes to the most recently linked Linear project,
+or to the company task list when there is no linked project. The first scan
+establishes a baseline and later scans look back up to two hours. Each company
+can open up to ten failure tasks per rolling hour.
+
+`PAPERCLIP_RUN_FAILURE_TICKETS=off` disables the scan.
+`PAPERCLIP_RUN_FAILURE_TICKETS_MS` controls the interval, which defaults to one
+minute and is clamped to 30 seconds through 10 minutes.
+`PAPERCLIP_RUN_FAILURE_TICKETS_PROJECT_ID` overrides the destination for the
+company that owns that project.
 
 ### Task Management
 
@@ -193,6 +227,15 @@ The person can start another task while earlier requests are pending. A failed
 save restores its submitted draft and files. If another draft is open, it stays
 intact and offers a retry for the saved request. Each request retains its own
 creation key through retries and reloads.
+
+### Personal message snippets
+
+Type a semicolon at the start of a message or after whitespace to open the
+snippet picker in agent chat, task comments, rooms, and channels. Search by name
+or prompt text. Use the arrow keys to choose a snippet and Enter or Tab to insert
+it. Escape keeps the draft as typed. Settings → Snippets lets a board user add,
+edit, reorder, and delete their prompts. The prompts follow their account across
+companies and devices. The two starter prompts are seeded once.
 
 ### Routine responsibility
 
@@ -475,6 +518,55 @@ takes the reader to the owning task's detail page with its task breadcrumb.
 The breadcrumb uses the short UUID for conversation-backed tasks without a
 task number.
 
+The desktop chat rail opens conversations above the current company page.
+Each person's three most recent pins per company follow them across devices.
+Opening a chat on the rail updates its read state. The Agent composer starts a
+separate conversation with the default chat agent, adds the current page's
+reference to the first message, and pins the conversation after sending.
+Recent chats include both these conversations and the persistent agent chats.
+
+### Channels and the Threads inbox
+
+The Channels sidebar opens existing agent chats. Its presence dots use the agent roster and configuration. The Threads tab lists threads you start, reply to, save, or mute in channels you can access, with the latest activity first. Opening a thread marks the displayed messages as read. A New divider shows where unread messages begin in the thread and in the channel timeline.
+
+Use **Also send to #channel** when a reply belongs in the channel timeline. The timeline shows the reply with a link to its place in the thread.
+
+**Channels-first layout** in Settings → Experimental is off by default and applies
+to the current browser. It opens the workspace in Channels, moves Overview’s
+entry point to Inbox, and gives each section a collapsible sidebar beside the
+workspace rail. Use Command+Backslash (Control+Backslash elsewhere) to show or
+hide that sidebar. The command palette keeps Sessions and the secondary pages
+available. Channel stars in this layout are saved in the current browser for the
+signed-in person and company.
+
+Open channel threads, tasks, sessions, and files beside the conversation. The
+channel URL keeps the open panes and the selected pane, including through
+reload and Back. On a phone, use Back to return to the conversation. Use
+Command+Period (Control+Period elsewhere) to show or hide the work pane.
+
+Channel work comes from tasks linked to the conversation and their direct
+subtasks. The Scheduled view uses scheduled task checks and retries, plus loops
+associated with those tasks. In Make, This task follows the selected task pane.
+Archived shows files from tasks archived in your Inbox. Channel settings show
+the description, the agents available in that conversation, and linked loops.
+Rooms, direct agent chats, and the Conference Room keep their existing URLs and
+appear alongside Channels when the layout is enabled.
+
+Enable **Tabs for open channels, tasks and sessions** in Settings → Experimental
+to keep destinations open above the desktop Channels-first workspace. Click a
+sidebar destination to navigate in the active tab. Command-click or middle-click
+to open a separate tab. Use the plus button or Command+T to choose a destination
+in the command palette. Command+W closes a focused pane before it closes the
+tab. The tab actions menu includes Back, Forward, and Reopen closed tab. The
+browser saves the tab order, selected tab, and destination URLs for each
+signed-in person and company.
+
+In the channels-first Inbox, Mine summarizes personal attention and pending
+approvals in one line. The approval queue keeps the same requests and actions
+as Approvals. Repeated requests with the same subject and action share a row
+that opens to the individual requests. The approval total and the rail’s
+personal Needs you badge count items.
+
 ### Slack task progress
 
 Slack threads reuse one editable progress message for each active run. Native
@@ -530,6 +622,9 @@ Terminated agents and agents you have left are omitted unless you have history w
 filters by name, title, or role; **+** starts or reopens a conversation.
 Selecting an agent opens their persistent conversation; it does not reset history
 or create a task until the existing first-write flow requires one.
+The Tasks panel combines tasks handed off from that conversation with tasks
+currently assigned to the agent, including tasks added through New task on the
+agent profile. Each task appears once.
 
 When an artifact in the side panel leaves too little room for the conversation,
 the chat list collapses and **Browse chats** opens the chat picker from the
@@ -656,3 +751,9 @@ actual bill. A background worker applies threshold holds and scoped Stop intent.
 Manual Stop and authorization remain independently enforced. Unknown charges
 remain visible, and stale unevaluated accounting blocks new limited-budget work
 until reconciliation catches up.
+
+## Workspace appearance
+
+Settings → Appearance saves the wallpaper on the current computer. Wallpaper
+variants follow the color mode. Dither is the default, and Blank restores the
+plain workspace background.

@@ -1,3 +1,4 @@
+import { Kbd } from "@/components/Kbd";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { describeError } from "../api/errors";
 import { useWarmTaskDetailCode } from "@/hooks/useWarmTaskDetailCode";
@@ -1639,8 +1640,9 @@ export function Inbox() {
 
   const approveMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.approve(id),
-    onSuccess: (_approval, id) => {
+    onSuccess: (approval, id) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
       navigate(`/approvals/${id}?resolved=approved`);
     },
@@ -1651,8 +1653,9 @@ export function Inbox() {
 
   const rejectMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.reject(id),
-    onSuccess: () => {
+    onSuccess: (approval) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === approval.id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
     },
     onError: (err) => {
@@ -2287,7 +2290,7 @@ export function Inbox() {
     <div className="space-y-6">
       <div className="space-y-2">
         {/* Search — full-width row on mobile, inline on desktop */}
-        <div className="relative sm:hidden">
+        <label className="relative block sm:hidden">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
@@ -2311,10 +2314,11 @@ export function Inbox() {
                 e.currentTarget.blur();
               }
             }}
-            className="h-8 w-full pl-8 text-xs"
+            className="h-8 w-full pl-8 pr-9 pointer-coarse:pr-3 text-xs"
             data-page-search-target="true"
           />
-        </div>
+          <Kbd reveal keys="/" className="absolute right-2 top-1/2 -translate-y-1/2" />
+        </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={(value) => navigate(`/inbox/${value}`)}>
           <PageTabBar
@@ -2337,7 +2341,7 @@ export function Inbox() {
         </Tabs>
 
         <div className="flex items-center gap-2">
-          <div className="relative hidden sm:block">
+          <label className="relative hidden sm:block">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -2361,10 +2365,11 @@ export function Inbox() {
                   e.currentTarget.blur();
                 }
               }}
-              className="h-8 w-(--sz-220px) pl-8 text-xs"
+              className="h-8 w-(--sz-220px) pl-8 pr-9 pointer-coarse:pr-3 text-xs"
               data-page-search-target="true"
             />
-          </div>
+            <Kbd reveal keys="/" className="absolute right-2 top-1/2 -translate-y-1/2" />
+          </label>
           {tab === "blocked" ? (
             <>
               <IssueFiltersPopover
@@ -2716,11 +2721,10 @@ export function Inbox() {
                       issueLinkState={issueLinkState}
                       treeGuides={depth}
                       selected={selected}
-                      className={
-                        isArchiving
-                          ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                          : "transition-all duration-200 ease-out"
-                      }
+                      className={cn(
+                        "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                        isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                      )}
                       desktopMetaLeading={
                         <>
                           {nestingEnabled ? (
@@ -2927,10 +2931,13 @@ export function Inbox() {
                     if (item.kind === "approval") {
                       const approvalKey = `approval:${item.approval.id}`;
                       const isArchiving = archivingNonIssueIds.has(approvalKey);
+                      const pendingStatus = approveMutation.isPending && approveMutation.variables === item.approval.id
+                        ? "approved"
+                        : rejectMutation.isPending && rejectMutation.variables === item.approval.id ? "rejected" : null;
                       const row = (
                         <ApprovalInboxRow
                           key={approvalKey}
-                          approval={item.approval}
+                          approval={pendingStatus ? { ...item.approval, status: pendingStatus } : item.approval}
                           selected={isSelected}
                           requesterName={agentName(item.approval.requestedByAgentId)}
                           onApprove={() => approveMutation.mutate(item.approval.id)}
@@ -2940,11 +2947,10 @@ export function Inbox() {
                           onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(approvalKey, isSelected, canArchiveFromTab ? (
@@ -2978,11 +2984,10 @@ export function Inbox() {
                           onMarkRead={() => handleMarkNonIssueRead(runKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(runKey, isSelected, canArchiveFromTab ? (
@@ -3013,11 +3018,10 @@ export function Inbox() {
                           onMarkRead={() => handleMarkNonIssueRead(joinKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(joinKey, isSelected, canArchiveFromTab ? (

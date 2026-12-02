@@ -1,3 +1,4 @@
+import { CompactSkillGrid, SkillPreviewPanel } from "@/components/skill-studio/CompactSkillGrid";
 import { SkillBinaryFile } from "../components/SkillBinaryFile";
 import { SkillSourceProvenance } from "../components/SkillSourceProvenance";
 import { AgentIdentity } from "@/components/AgentIdentity";
@@ -850,9 +851,7 @@ function SkillCard({
       role="button"
       tabIndex={0}
       className={cn(
-        // Quiet interactive-card affordance (DECISION-SHEET: one recipe for
-        // clickable cards): pointer cursor, border darkens, slight lift.
-        "group flex h-full min-h-(--sz-11_5rem) flex-col rounded-lg border border-border bg-card p-4 text-left cursor-pointer transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "clickable-card group flex h-full min-h-(--sz-11_5rem) flex-col rounded-lg border border-border bg-card p-4 text-left cursor-pointer hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         card.required && "bg-muted/30",
       )}
     >
@@ -1462,6 +1461,9 @@ export function DiscoveryGrid({
               ) : null}
             </div>
           ) : (
+            tab === "installed" && !selectMode ? (
+              <CompactSkillGrid cards={sourceFilteredCards} onOpen={onOpenCard} />
+            ) : (
             <>
               <p className="mb-3 text-xs text-muted-foreground">
                 {sourceFilteredCards.length} {sourceFilteredCards.length === 1 ? "skill" : "skills"}
@@ -1485,6 +1487,7 @@ export function DiscoveryGrid({
                 ))}
               </div>
             </>
+            )
           )}
         </div>
       </div>
@@ -3570,8 +3573,8 @@ export function SkillDetailPage({
                   <span className="truncate font-mono text-foreground">{currentPin ?? "untracked"}</span>
                 </div>
                 <Button variant="outline" size="sm" className="w-full" onClick={onCheckUpdates} disabled={checkUpdatesPending || updateStatusLoading}>
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate ? (
                   <Button size="sm" className="w-full" onClick={onInstallUpdate} disabled={installUpdatePending}>
@@ -3867,8 +3870,8 @@ function SkillPane({
                   onClick={onCheckUpdates}
                   disabled={checkUpdatesPending || updateStatusLoading}
                 >
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate && (
                   <Button
@@ -5152,12 +5155,16 @@ export function CompanySkills() {
     importSkill.mutate(trimmedSource);
   }
 
-  // Opening a card stays inside the new store and always lands on a regular full
-  // page: installed skills go to their detail route; catalog/bundled/optional
-  // skills open the standalone catalog page (no modal, no legacy split view).
+  const previewSkillId = searchParams.get("skill");
+  const previewSkill = isDiscovery && previewSkillId ? installedSkills.find((skill) => skill.id === previewSkillId) : undefined;
+
   function openDiscoveryCard(card: DiscoveryCard) {
     if (card.skillId) {
-      navigate(routeForSkillId(card.skillId));
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set("skill", card.skillId!);
+        return next;
+      });
       return;
     }
     if (card.catalogRef) {
@@ -5188,6 +5195,19 @@ export function CompanySkills() {
         <div className="px-4 pt-4">
           <SkillPolicyDenialNotice denial={policyDenial.denial} onDismiss={policyDenial.reset} />
         </div>
+      ) : null}
+      {previewSkill && !deleteOpen ? (
+        <SkillPreviewPanel
+          key={previewSkill.id}
+          companyId={selectedCompanyId}
+          skill={previewSkill}
+          routeSkills={installedSkills}
+          onRemove={(detail) => {
+            setDeleteTargetSkillId(detail.id);
+            setDeleteTargetDetail(detail);
+            setDeleteOpen(true);
+          }}
+        />
       ) : null}
       <Dialog open={deleteOpen} onOpenChange={closeDeleteDialog}>
         <DialogContent className="sm:max-w-md">
