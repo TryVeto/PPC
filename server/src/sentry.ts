@@ -146,6 +146,8 @@ export interface SentryGroupedError extends Error {
   readonly sentryTags: Readonly<Record<string, string>>;
 }
 
+export const LINEAR_FEEDBACK_DEFERRED_FINGERPRINT = "linear-feedback-filing-deferred";
+
 export function isSentryGroupedError(error: unknown): error is SentryGroupedError {
   return error instanceof Error
     && Array.isArray((error as Partial<SentryGroupedError>).sentryFingerprint)
@@ -691,10 +693,32 @@ export interface SentryInitOptions {
   beforeSend: typeof enrichServerEvent;
 }
 
-type ServerEvent = Parameters<typeof addSentryRunLinks>[0] & Parameters<typeof addDynamicImportProvenance>[0];
+type ServerEvent = Parameters<typeof addSentryRunLinks>[0] & Parameters<typeof addDynamicImportProvenance>[0] & {
+  event_id?: string;
+  timestamp?: number;
+  platform?: string;
+  release?: string;
+  environment?: string;
+  level?: string;
+  message?: string;
+  fingerprint?: string[];
+};
 
-/** The server's `beforeSend`: run navigation links, then dynamic-import provenance. */
-export async function enrichServerEvent<T extends ServerEvent>(event: T, hint?: ProvenanceHint): Promise<T> {
+/** The server's `beforeSend`: sanitize feedback warnings and enrich other events. */
+export async function enrichServerEvent(event: ServerEvent, hint?: ProvenanceHint): Promise<ServerEvent> {
+  const error = hint?.originalException;
+  if (isSentryGroupedError(error) && error.sentryFingerprint[0] === LINEAR_FEEDBACK_DEFERRED_FINGERPRINT) {
+    // The SDK can attach request data and scope metadata even to a synthetic
+    // error. Allowlist the outgoing event fields for this diagnostic.
+    const { event_id, timestamp, platform, release, environment } = event;
+    return {
+      event_id, timestamp, platform, release, environment,
+      level: "warning",
+      message: error.message,
+      tags: { ...error.sentryTags },
+      fingerprint: [...error.sentryFingerprint],
+    };
+  }
   return addDynamicImportProvenance(await addSentryRunLinks(event), hint);
 }
 

@@ -517,6 +517,33 @@ describe("split DSN gating", () => {
 });
 
 describe("buildSentryInitOptions", () => {
+  it("drops ambient request and user data from Linear feedback diagnostics", async () => {
+    const { enrichServerEvent } = await importFreshSentry();
+    const originalException = Object.assign(new Error("Feedback saved locally; Linear filing deferred"), {
+      sentryFingerprint: ["linear-feedback-filing-deferred", "credential_missing"],
+      sentryTags: { event_kind: "linear_feedback_filing_deferred", feedback_filing_cause: "credential_missing" },
+    });
+    const event = {
+      event_id: "event-fixture",
+      level: "error",
+      release: "build-fixture",
+      request: { url: "https://example.test/private/path", data: "private feedback", headers: { authorization: "private token" } },
+      user: { email: "person@example.test" },
+      tags: { user_id: "private account", ...originalException.sentryTags },
+      contexts: { trace: { evidence: "private path" } },
+      breadcrumbs: [{ message: "private token" }],
+      exception: { values: [{ stacktrace: { frames: [{ filename: "/private/local/path" }] } }] },
+    };
+    expect(await enrichServerEvent(event, { originalException })).toEqual({
+      event_id: "event-fixture",
+      level: "warning",
+      release: "build-fixture",
+      message: "Feedback saved locally; Linear filing deferred",
+      tags: originalException.sentryTags,
+      fingerprint: originalException.sentryFingerprint,
+    });
+  });
+
   it("sets sendDefaultPii false, tracesSampleRate 0, and skipOpenTelemetrySetup true", async () => {
     const { buildSentryInitOptions } = await importFreshSentry();
 

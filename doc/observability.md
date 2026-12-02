@@ -201,6 +201,14 @@ grouped by the router's page template. Each runtime sends at most one warning
 per group every 10 minutes. The warnings use ordinary Sentry events and require
 only the corresponding Sentry client.
 
+### Linear feedback filing warnings
+
+If a feedback report stays saved locally because filing cannot proceed,
+the server logs `linear_feedback_filing_deferred` and sends a grouped warning
+when backend Sentry is enabled. Each process reports a given cause at most once
+every 10 minutes. The diagnostic excludes feedback, credentials, and request
+details. Saved reports still retry after a later submission files successfully.
+
 ### Enabling Sentry
 
 #### 1. Install the Sentry peer dependency

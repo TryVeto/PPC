@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 import type { Db } from "@paperclipai/db";
 import { authUsers } from "@paperclipai/db";
 import { eq } from "drizzle-orm";
+import { logger } from "../middleware/logger.js";
+import { captureException, LINEAR_FEEDBACK_DEFERRED_FINGERPRINT, type SentryGroupedError } from "../sentry.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -30,6 +32,37 @@ const DEFAULT_TEAM_ID = "759252c0-0fa0-4b36-8634-0df9155f6be0"; // Legacy Work (
 const DEFAULT_PROJECT_ID = "5bcba62c-0efd-4369-bf2c-9c7135d81eb9"; // Bugs (P-WIN-11)
 const KEYCHAIN_SERVICE = "paperclip-feedback-linear";
 const KEY_CACHE_MS = 5 * 60 * 1000;
+const DIAGNOSTIC_INTERVAL_MS = 10 * 60_000;
+
+type FilingCause =
+  | "credential_missing"
+  | "credential_rejected"
+  | "provider_rate_limited"
+  | "provider_unavailable"
+  | "provider_timeout"
+  | "provider_rejected"
+  | "unexpected_failure";
+
+const lastDiagnosticByCause = new Map<FilingCause, number>();
+
+function reportFilingDeferred(cause: FilingCause): void {
+  const now = performance.now();
+  const last = lastDiagnosticByCause.get(cause);
+  if (last !== undefined && now - last < DIAGNOSTIC_INTERVAL_MS) return;
+  lastDiagnosticByCause.set(cause, now);
+
+  // Never pass through the saved item or the original error. Provider text can
+  // echo the report or credentials, and local errors can contain file paths.
+  const message = "Feedback saved locally; Linear filing deferred";
+  const event = "linear_feedback_filing_deferred";
+  logger.warn({ event, cause }, message);
+  const diagnostic: SentryGroupedError = Object.assign(new Error(message), {
+    stack: undefined,
+    sentryFingerprint: [LINEAR_FEEDBACK_DEFERRED_FINGERPRINT, cause],
+    sentryTags: { event_kind: event, feedback_filing_cause: cause },
+  });
+  captureException(diagnostic);
+}
 
 export interface FeedbackAttachment {
   name: string;
@@ -93,10 +126,29 @@ async function linearKey(): Promise<string | null> {
   return value;
 }
 
-class LinearError extends Error {}
+class LinearError extends Error {
+  constructor(message: string, readonly filingCause: FilingCause) {
+    super(message);
+  }
+}
+
+function responseCause(status: number): FilingCause {
+  if (status === 429) return "provider_rate_limited";
+  if (status === 408 || status === 504) return "provider_timeout";
+  return status >= 500 ? "provider_unavailable" : "provider_rejected";
+}
+
+async function linearFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    throw new LinearError(err instanceof Error ? err.message : String(err), timedOut ? "provider_timeout" : "provider_unavailable");
+  }
+}
 
 async function linear<T>(key: string, query: string, variables: Record<string, unknown>): Promise<T> {
-  const res = await fetch(LINEAR_GRAPHQL, {
+  const res = await linearFetch(LINEAR_GRAPHQL, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: key },
     body: JSON.stringify({ query, variables }),
@@ -105,9 +157,11 @@ async function linear<T>(key: string, query: string, variables: Record<string, u
   const json = (await res.json().catch(() => null)) as { data?: T; errors?: { message?: string }[] } | null;
   if (!res.ok || !json || json.errors?.length || !json.data) {
     const message = json?.errors?.[0]?.message ?? `HTTP ${res.status}`;
-    throw new LinearError(res.status === 401 || (res.status === 400 && /auth/i.test(message))
-      ? "Linear refused the key"
-      : `Linear: ${message}`);
+    const refusedKey = res.status === 401 || (res.status === 400 && /auth/i.test(message));
+    throw new LinearError(
+      refusedKey ? "Linear refused the key" : `Linear: ${message}`,
+      refusedKey || res.status === 403 ? "credential_rejected" : responseCause(res.status),
+    );
   }
   return json.data;
 }
@@ -122,11 +176,11 @@ async function uploadToLinear(key: string, name: string, contentType: string, by
     }
   }`, { contentType, filename: name, size: bytes.length });
   const upload = data.fileUpload.uploadFile;
-  if (!data.fileUpload.success || !upload) throw new LinearError("Linear: file upload was refused");
+  if (!data.fileUpload.success || !upload) throw new LinearError("Linear: file upload was refused", "provider_rejected");
   const headers: Record<string, string> = { "content-type": contentType, "cache-control": "public, max-age=31536000" };
   for (const h of upload.headers) headers[h.key] = h.value;
-  const put = await fetch(upload.uploadUrl, { method: "PUT", headers, body: new Uint8Array(bytes), signal: AbortSignal.timeout(60_000) });
-  if (!put.ok) throw new LinearError(`Linear: file upload failed (HTTP ${put.status})`);
+  const put = await linearFetch(upload.uploadUrl, { method: "PUT", headers, body: new Uint8Array(bytes), signal: AbortSignal.timeout(60_000) });
+  if (!put.ok) throw new LinearError(`Linear: file upload failed (HTTP ${put.status})`, responseCause(put.status));
   return upload.assetUrl;
 }
 
@@ -177,7 +231,7 @@ async function fileItem(key: string, dir: string, item: StoredFeedback) {
     },
   );
   const issue = data.issueCreate.issue;
-  if (!data.issueCreate.success || !issue) throw new LinearError("Linear: the issue wasn't created");
+  if (!data.issueCreate.success || !issue) throw new LinearError("Linear: the issue wasn't created", "provider_rejected");
   return issue;
 }
 
@@ -205,6 +259,7 @@ export function linearFeedbackService(db: Db) {
     } catch (err) {
       item.lastError = err instanceof Error ? err.message : String(err);
       await save(dir, item);
+      reportFilingDeferred(err instanceof LinearError ? err.filingCause : "unexpected_failure");
       return null;
     }
   }
@@ -250,6 +305,7 @@ export function linearFeedbackService(db: Db) {
 
       const key = await linearKey();
       if (!key) {
+        reportFilingDeferred("credential_missing");
         return { status: "saved", id, message: "Linear isn't connected on this server yet, so it's saved and will be filed once it is." };
       }
       const issue = await tryFile(key, dir, item);
