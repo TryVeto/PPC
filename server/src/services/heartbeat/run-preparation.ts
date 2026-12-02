@@ -1,3 +1,4 @@
+import { isIssueWaitingOnSebastian } from "./issue-state-routing-store.js";
 import { isUniqueViolation } from "../../db-errors.js";
 import { skillPackageStore, skillVersionMetadataColumns } from "../skill-package-store.js";
 import { skillAccessService } from "../skill-access.js";
@@ -2933,7 +2934,7 @@ export function createHeartbeatRunPreparation(db: Db) {
   }
 
   async function getIssueExecutionContext(companyId: string, issueId: string) {
-    return db
+    const issue = await db
       .select({
         chatCommunicationGuidance: chatConversations.communicationGuidance,
         chatAssignedAgentId: chatEndpoints.assignedAgentId,
@@ -2985,6 +2986,9 @@ export function createHeartbeatRunPreparation(db: Db) {
       ))
       .where(and(eq(issues.id, issueId), eq(issues.companyId, companyId)))
       .then((rows) => rows[0] ?? null);
+    if (!issue || issue.status !== "in_review") return issue;
+    const waitingOnSebastian = await isIssueWaitingOnSebastian(db, { ...issue, companyId });
+    return waitingOnSebastian ? { ...issue, waitingOnSebastian } : issue;
   }
 
   async function getPinnedSkillTestContext(companyId: string, issueId: string) {

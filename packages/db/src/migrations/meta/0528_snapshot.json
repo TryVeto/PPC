@@ -1,5 +1,5 @@
 {
-  "id": "f87abd66-ca0e-460f-bcff-6b3c7867d4e6",
+  "id": "a5daedd0-5640-42b3-a780-8cf41be9d7c9",
   "prevId": "df48fa9d-4caf-4da2-8844-6752c719332d",
   "version": "7",
   "dialect": "postgresql",
@@ -59880,6 +59880,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "issue_state_routing": {
+          "name": "issue_state_routing",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -71734,12 +71741,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "snippets": {
-          "name": "snippets",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {

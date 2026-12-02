@@ -2386,7 +2386,9 @@ export function heartbeatService(
       const taskKey = deriveTaskKeyWithHeartbeatFallback(context, null);
       const sessionCodec = getAdapterSessionCodec(agent.adapterType);
       const issueId = readNonEmptyString(context.issueId);
+      const issueStateRouting = parseObject(parseObject(run.resultJson).issueStateRouting);
       let freshWorkspace = await timePreparation("workspace_selection", async () => {
+        if (issueStateRouting.rework === true) return null;
         const readiness = await readFreshWorkspaceReadiness(db, run);
         if (issueId && canApplyTaskWorkspaceSelectionAtAdmission({ admittedInput: parseObject(run.runnerProfileJson).nativeExecutionInput, restarting: Boolean(runOptions.nativeRestartRecovery), hasLeaseOwner: Boolean(runOptions.nativeLeaseOwner) })) {
           const changed = await executionWorkspacesSvc.applyPendingTaskWorkspaceSelection({ companyId: agent.companyId,
@@ -2428,6 +2430,7 @@ export function heartbeatService(
         issueId &&
         issueContext &&
         !dependencyResponse &&
+        issueStateRouting.reviewReply !== true &&
         isResolvedInteractionContinuationWakeContext(context)
       ) {
         try {
@@ -2468,11 +2471,13 @@ export function heartbeatService(
         }
         issueContext = await timePreparation("issue_context", () => getIssueExecutionContext(agent.companyId, issueId));
       }
+      const routedTodoCheckout = issueStateRouting.checkoutTodo === true
+        && issueContext?.status === "todo" && issueContext.assigneeAgentId === agent.id
+        && (issueDependencyReadiness?.isDependencyReady ?? true);
       if (
         issueId &&
         issueContext &&
-        !isResolvedInteractionContinuationWakeContext(context) &&
-        shouldAutoCheckoutIssueForWake({
+        (routedTodoCheckout || (!isResolvedInteractionContinuationWakeContext(context) && shouldAutoCheckoutIssueForWake({
           contextSnapshot: context,
           issueStatus: issueContext.status,
           issueAssigneeAgentId: issueContext.assigneeAgentId,
@@ -2480,13 +2485,13 @@ export function heartbeatService(
           isDependencyReady:
             issueDependencyReadiness?.isDependencyReady ?? true,
           agentId: agent.id,
-        })
+        })))
       ) {
         try {
           await timePreparation("issue_checkout", () => issuesSvc.checkout(
             issueId,
             agent.id,
-            typeof context.workspaceReconstructionActionId === "string" ? ["todo"] : ["todo", "backlog", "blocked"],
+            routedTodoCheckout || typeof context.workspaceReconstructionActionId === "string" ? ["todo"] : ["todo", "backlog", "blocked"],
             run.id,
           ));
           context[PAPERCLIP_HARNESS_CHECKOUT_KEY] = true;
