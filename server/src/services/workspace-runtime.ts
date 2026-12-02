@@ -10,6 +10,7 @@ import { sanitizeRuntimeServiceBaseEnv } from "./runtime-service-env.js";
 import { verifiedRecordedIsolatedRemoteSource } from "./isolated-remote-workspace-source.js";
 import { assertCurrentWorkspaceSourceHeld, workspaceSourceIdentities, withWorkspaceSourceLocks } from "./workspace-source-lock.js";
 import { localWorkspaceSourcePaths } from "./execution-workspace-source-roots.js";
+import { recoverMissingWorkspaceFolder } from "./missing-workspace-recovery.js";
 export { sanitizeRuntimeServiceBaseEnv } from "./runtime-service-env.js";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -3977,7 +3978,22 @@ export async function ensurePersistedExecutionWorkspaceAvailable(input: {
 
   if (strategy !== "git_worktree") {
     if (!await directoryExists(cwd)) {
-      return null;
+      // The folder can be gone while its record survives, for example after the
+      // instance moved hosts without its task folders. Rebuild it from what the
+      // record knows instead of failing every later run of the task.
+      const recovered = await recoverMissingWorkspaceFolder({
+        cwd,
+        // Only the workspace's own recorded repository; a folder with none
+        // comes back empty rather than as a clone of some project default.
+        repoUrl: taskDirectory ? null : input.workspace.repoUrl ?? null,
+        branchName: realized.branchName,
+        baseRef: taskDirectory ? null : input.workspace.baseRef ?? null,
+        metadata: input.workspace.metadata,
+        resolveGitAuth: input.resolveGitAuth,
+        context: { executionWorkspaceId: input.workspace.id ?? null, heartbeatRunId: input.heartbeatRunId ?? null },
+      });
+      if (!recovered) return null;
+      realized.warnings.push(recovered.warning);
     }
     return realized;
   }

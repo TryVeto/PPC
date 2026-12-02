@@ -18,10 +18,11 @@ export function motionMilliseconds(name: string): number {
   const value = token(name);
   return (Number.parseFloat(value) || 0) * (value.endsWith("ms") ? 1 : 1000);
 }
+export function motionDurationMilliseconds(name: string): number {
+  return Math.min(motionMilliseconds(name), motionMilliseconds("--ui-motion-duration-max"));
+}
 export function motionSeconds(name: string): number {
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
-  return motionMilliseconds(name) / 1000;
+  return motionDurationMilliseconds(name) / 1000;
 }
 export function motionEase(name: string): [number, number, number, number] | "linear" {
   const match = token(name).match(/^cubic-bezier\(([^)]+)\)$/);

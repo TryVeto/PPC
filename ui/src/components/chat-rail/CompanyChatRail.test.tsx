@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agentsApi } from "@/api/agents";
 import { agentChatsApi } from "@/api/agentChats";
 import { api } from "@/api/client";
 import { issuesApi } from "@/api/issues";
@@ -31,7 +32,7 @@ vi.mock("@/api/agentChats", () => ({
 }));
 vi.mock("@/api/issues", () => ({ issuesApi: { addComment: vi.fn() } }));
 vi.mock("@/api/agents", () => ({
-  agentsApi: { list: async () => [{ id: "agent-id", name: "Planner", status: "idle", adapterType: "claude_local" }] },
+  agentsApi: { list: vi.fn() },
 }));
 vi.mock("@/api/projects", () => ({
   projectsApi: { get: async () => ({ id: "project-id", companyId: "company-id", name: "Tuolomne" }) },
@@ -51,6 +52,9 @@ describe("company chat rail", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixtures.pinnedIds = ["old", "weekly", "planning"];
+    vi.mocked(agentsApi.list).mockResolvedValue([
+      { id: "agent-id", name: "Planner", status: "idle", adapterType: "claude_local" },
+    ] as Awaited<ReturnType<typeof agentsApi.list>>);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -123,7 +127,16 @@ describe("company chat rail", () => {
     expect(api.put).toHaveBeenLastCalledWith("/companies/company-id/chat-rail", { issueId: "weekly", pinned: false });
   });
 
-  it("sends the current project's title and ID to the default agent, then pins and opens the new chat", async () => {
+  it.each([
+    { target: "agent-id", companyDefault: false },
+    { target: "company-default-id", companyDefault: true },
+  ])("sends the project context to $target and pins the chat", async ({ target, companyDefault }) => {
+    if (companyDefault) {
+      vi.mocked(agentsApi.list).mockResolvedValue([
+        { id: "agent-id", name: "Planner", status: "idle", adapterType: "claude_local" },
+        { id: "company-default-id", name: "Company default", status: "idle", adapterType: "claude_local", agentType: "primary", isDefault: true },
+      ] as Awaited<ReturnType<typeof agentsApi.list>>);
+    }
     await render();
     await click("Agent");
     await vi.waitFor(() => expect(host.querySelector("[role=dialog]")?.textContent).toContain("Tuolomne"));
@@ -134,11 +147,32 @@ describe("company chat rail", () => {
     });
     await click("Send message");
     await vi.waitFor(() => expect(host.querySelector("[role=dialog]")?.textContent).toContain("Chat transcript for What changed?"));
-    expect(agentChatsApi.startThread).toHaveBeenCalledWith("company-id", "agent-id", expect.any(String), "What changed?");
+    expect(agentChatsApi.startThread).toHaveBeenCalledWith("company-id", target, expect.any(String), "What changed?");
     expect(issuesApi.addComment).toHaveBeenCalledWith(
       "fresh", "Page context: Project Tuolomne (ID: project-id)\n\nWhat changed?", undefined, undefined, undefined, expect.any(String),
     );
     expect(api.put).toHaveBeenCalledWith("/companies/company-id/chat-rail", { issueId: "fresh", pinned: true });
     expect(host.querySelectorAll("nav button[aria-label^=Unpin]")).toHaveLength(3);
   });
+
+  it("starts a chat with the selected Canvas elements as context", async () => {
+    const opener = document.createElement("button");
+    await render(<CompanyChatRail companyId="company-id" userId="board-id" selectionRequest={{
+      companyId: "company-id", opener,
+      selection: { canvasId: "canvas-id", title: "Launch plan", text: "[note] Note: Confirm the brief" },
+    }} />);
+    const dialog = host.querySelector("[role=dialog]")!;
+    expect(dialog.textContent).toContain("Selection · Launch plan");
+    const input = dialog.querySelector("textarea")!;
+    await act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "What changed?");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Send message");
+    await vi.waitFor(() => expect(issuesApi.addComment).toHaveBeenCalledWith(
+      "fresh", "Canvas selection from Launch plan (ID: canvas-id):\n[note] Note: Confirm the brief\n\nWhat changed?",
+      undefined, undefined, undefined, expect.any(String),
+    ));
+  });
+
 });

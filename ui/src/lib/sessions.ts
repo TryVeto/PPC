@@ -1,4 +1,5 @@
 import type { Agent, Issue, IssueStatus } from "@paperclipai/shared";
+import { companyDefaultAgent, isPrimaryAgent } from "./agent-chat-targets";
 
 /**
  * Sessions are a view over tasks, not a separate record.
@@ -141,14 +142,16 @@ export function formatSessionAge(date: Date, now: Date): string {
 }
 
 function usable(agent: Agent) {
-  return agent.status !== "terminated" && agent.status !== "pending_approval";
+  return isPrimaryAgent(agent) && agent.status !== "terminated" && agent.status !== "pending_approval";
 }
 
 /**
- * New sessions start with the agent of the most recent session, then the
- * Chief of Staff, then the first agent on the roster.
+ * New sessions use the company default, then the most recent session’s agent,
+ * the Chief of Staff, or the first available primary agent.
  */
 export function pickDefaultSessionAgent(agents: readonly Agent[], sessions: readonly Issue[]): Agent | null {
+  const companyDefault = companyDefaultAgent(agents);
+  if (companyDefault) return companyDefault;
   const active = agents.filter(usable);
   const latest = [...sessions].sort((a, b) => sessionActivityAt(b).getTime() - sessionActivityAt(a).getTime())
     .map(sessionAgentId)

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Agent, AcceptedPlanDecompositionSummary } from "@paperclipai/shared";
-import { ChevronRight, GitBranch, Repeat, CheckCircle2, Loader2 } from "lucide-react";
+import { ChevronRight, GitBranch, Repeat, CheckCircle2, Clock } from "lucide-react";
 import { Link } from "@/lib/router";
 import { issuesApi } from "../api/issues";
 import { queryKeys } from "../lib/queryKeys";
@@ -24,7 +24,7 @@ function StatusBadge({ status }: { status: AcceptedPlanDecompositionSummary["sta
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-sm border border-(--rf-held)/50 bg-(--rf-held-bg) px-2 py-0.5 text-(length:--text-micro) font-medium text-(--rf-held)">
-      <Loader2 className="h-3 w-3 animate-spin" />
+      <Clock className="h-3 w-3" aria-hidden />
       In flight
     </span>
   );

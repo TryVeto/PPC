@@ -70,8 +70,9 @@ describe("home needs you", () => {
       item("evidence", { obligationLeadId: "lead" }),
       item("hidden", { dismissal: { isActive: true } as AttentionItem["dismissal"] }),
       item("plain"),
+      item("orphan", { obligationLeadId: "unavailable" }),
     ]);
-    expect(rows.map(row => row.id)).toEqual(["lead", "plain"]);
+    expect(rows.map(row => row.id)).toEqual(["lead", "plain", "orphan"]);
     expect(needsYouItems(undefined)).toEqual([]);
   });
 });

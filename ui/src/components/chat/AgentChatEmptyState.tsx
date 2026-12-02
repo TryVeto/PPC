@@ -26,6 +26,7 @@ const KIND_ICONS: Record<AgentChatStarterKind, LucideIcon> = {
 
 /** Shares its cache with the chat's task rail (AgentChatAgentTasks). */
 const AGENT_TASK_LIMIT = 200;
+const EMPTY_DESIRED_KEYS: string[] = [];
 
 type StarterSource = Pick<Agent, "id" | "companyId" | "name" | "role" | "title" | "capabilities">;
 
@@ -80,14 +81,11 @@ export function AgentChatEmptyState({ agent, onPick }: { agent: StarterSource; o
     staleTime: 30_000,
   });
   const agentSkills = useQuery({
-    queryKey: queryKeys.agents.skills(agent.id),
-    queryFn: () => agentsApi.skills(agent.id, agent.companyId),
+    queryKey: [...queryKeys.agents.skills(agent.id), "assigned"],
+    queryFn: () => agentsApi.assignedSkills(agent.id, agent.companyId),
     staleTime: 60_000,
   });
-  const desiredKeys = useMemo(
-    () => agentSkills.data?.entries.filter(entry => entry.desired).map(entry => entry.key) ?? agentSkills.data?.desiredSkills ?? [],
-    [agentSkills.data],
-  );
+  const desiredKeys = agentSkills.data?.desiredSkills ?? EMPTY_DESIRED_KEYS;
   const companySkills = useQuery({
     queryKey: queryKeys.companySkills.list(agent.companyId),
     queryFn: () => companySkillsApi.list(agent.companyId),

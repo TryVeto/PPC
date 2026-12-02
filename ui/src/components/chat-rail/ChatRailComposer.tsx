@@ -1,21 +1,18 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
-import type { Agent, Issue } from "@paperclipai/shared";
+import type { Issue } from "@paperclipai/shared";
 import { agentChatsApi } from "@/api/agentChats";
 import { agentsApi } from "@/api/agents";
 import { issuesApi } from "@/api/issues";
 import { usePrimaryAgentPresentation } from "@/components/primary-agent/PrimaryAgentPresentation";
 import { Button } from "@/components/ui/button";
 import { useAccountBoundMutation } from "@/hooks/useAccountBoundMutation";
+import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentChatUnavailableReason } from "@/lib/agent-chat-availability";
 import { queryKeys } from "@/lib/queryKeys";
+import type { ChatRailSelection } from "./selectionContext";
 import { contextualChatMessage, useChatRailPageContext } from "./pageContext";
-
-function defaultChatAgent(agents: Agent[] | undefined, primaryAgentId: string | null | undefined) {
-  return agents?.find(agent => agent.id === primaryAgentId
-    && agent.status !== "terminated" && agent.status !== "pending_approval");
-}
 
 interface Draft {
   text: string;
@@ -25,18 +22,21 @@ interface Draft {
   sentChat?: Issue;
 }
 
-export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
+export function ChatRailComposer({ companyId, userId, onPin, onStarted, selection }: {
   companyId: string;
   userId: string | null;
   onPin: (issueId: string) => Promise<unknown>;
   onStarted: (chat: Issue) => void;
+  selection?: ChatRailSelection;
 }) {
   const [text, setText] = useState("");
   const draft = useRef<Draft | null>(null);
   const client = useQueryClient();
   const primary = usePrimaryAgentPresentation(companyId);
   const agents = useQuery({ queryKey: queryKeys.agents.list(companyId), queryFn: () => agentsApi.list(companyId) });
-  const agent = defaultChatAgent(agents.data, primary?.primaryAgentId);
+  const companyDefault = companyDefaultAgent(agents.data ?? []);
+  const agent = companyDefault ?? agents.data?.find(candidate => candidate.id === primary?.primaryAgentId
+    && isPrimaryAgent(candidate) && candidate.status !== "terminated" && candidate.status !== "pending_approval");
   const context = useChatRailPageContext(companyId, userId);
   const send = useAccountBoundMutation({
     mutationFn: async (draft: Draft, { assertCurrentAccount }) => {
@@ -57,7 +57,7 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
     onSuccess: onStarted,
   });
   const unavailable = agent ? agentChatUnavailableReason(agent) : null;
-  const waiting = agents.isPending || primary?.loading || context.loading;
+  const waiting = agents.isPending || (!companyDefault && primary?.loading) || context.loading;
   const canStart = !!agent && !waiting && !context.error && !unavailable && !!text.trim();
   const canSend = !send.isPending && (!!draft.current?.sentChat || canStart);
   const placeholder = agent ? `Ask ${agent.name}…` : "Ask an agent…";
@@ -67,7 +67,7 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
     const message = text.trim();
     if (!draft.current || (!draft.current.sentChat && draft.current.text !== message)) {
       if (!agent) return;
-      draft.current = { text: message, body: contextualChatMessage(message, context.page), agentId: agent.id, requestId: crypto.randomUUID() };
+      draft.current = { text: message, body: selection ? `Canvas selection from ${selection.title} (ID: ${selection.canvasId}):\n${selection.text}\n\n${message}` : contextualChatMessage(message, context.page), agentId: agent.id, requestId: crypto.randomUUID() };
     }
     send.mutate(draft.current);
   }
@@ -95,8 +95,8 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
           }}
         />
         <div className="flex min-w-0 items-center gap-2">
-          {context.page && <span className="min-w-0 truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground" title={context.page.kind}>
-            {context.page.title}
+          {(selection || context.page) && <span className="min-w-0 truncate rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground" title={selection ? "Canvas selection" : context.page?.kind}>
+            {selection ? `Selection · ${selection.title}` : context.page?.title}
           </span>}
           <Button type="submit" size="icon-sm" className="ml-auto shrink-0" disabled={!canSend} aria-label={draft.current?.sentChat ? "Retry pin" : "Send message"}>
             <ArrowUp aria-hidden />

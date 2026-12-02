@@ -3811,9 +3811,8 @@ export function ProviderVaultsTab({
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Loading vaults
+      <div role="status" className="py-4 text-sm text-muted-foreground">
+        Loading vaults…
       </div>
     );
   }

@@ -1,4 +1,5 @@
 import { PERSONAL_ARCHIVE_QUERY_KEY } from "@/lib/inboxArchiveCache";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { QueryErrorState } from "./QueryView";
 import { ISSUE_SORT_FIELDS, sortIssues, type IssueSort, type IssueSortField } from "../lib/issue-sort";
 import { useIssueRowDetails } from "../hooks/useIssueRowDetails";
@@ -2309,7 +2310,7 @@ function StreamlinedIssuesList({
                         event.stopPropagation();
                         const target = document.getElementById(`issue-workflow-row-${firstVisibleBlockerChip.blockerId}`);
                         if (!target) return;
-                        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        target.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "nearest" });
                         target.focus?.();
                       }}
                       className="inline-flex items-center rounded-full border border-(--rf-held)/45 bg-(--rf-held-bg) px-1.5 py-0.5 text-(length:--text-nano) font-medium text-(--rf-held) hover:bg-(--rf-held-bg) dark:border-(--rf-held)/35 dark:bg-(--rf-held-bg)"
@@ -2424,7 +2425,7 @@ function StreamlinedIssuesList({
                         showIdentifier={visibleIssueColumnSet.has("id") && availableIssueColumnSet.has("id")}
                         mobileLeading={
                           hasChildren ? (
-                            <button type="button" data-slot="icon-button" onClick={toggleCollapse}>
+                            <button type="button" data-slot="icon-button" aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"} aria-expanded={isExpanded} onClick={toggleCollapse}>
                               <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
                             </button>
                           ) : (
@@ -2440,6 +2441,8 @@ function StreamlinedIssuesList({
                                 type="button"
                                 data-slot="icon-button"
                                 className="relative z-10 hidden w-4 shrink-0 items-center justify-center sm:inline-flex"
+                                aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
+                                aria-expanded={isExpanded}
                                 onClick={toggleCollapse}
                               >
                                 <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />

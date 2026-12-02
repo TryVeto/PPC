@@ -3708,8 +3708,29 @@
     {
       "idx": 531,
       "version": "7",
-      "when": 1796198911421,
-      "tag": "0531_session_labels",
+      "when": 1796198993021,
+      "tag": "0531_personal_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1796235323219,
+      "tag": "0532_agent_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 533,
+      "version": "7",
+      "when": 1796238103835,
+      "tag": "0533_canvases",
+      "breakpoints": true
+    },
+    {
+      "idx": 534,
+      "version": "7",
+      "when": 1796240063449,
+      "tag": "0534_session_labels",
       "breakpoints": true
     }
   ]

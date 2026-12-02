@@ -14,6 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = path.resolve(__dirname, "../routes");
 
 const apiPrefixes: Record<string, string> = {
+  "canvases.ts": "/api",
   "cases.ts": "/api",
   "case-handoffs.ts": "/api",
   "workflows.ts": "/api",
@@ -826,6 +827,25 @@ describe("openapi routes", () => {
     expect(patch.responses["409"]).toBeDefined();
     expect(patch.description).toContain("send exactly status=todo and expectedStatusVersion");
   });
+  it("documents the system prompt settings and read-only harness text", () => {
+    const route = buildOpenApiSpec().paths["/api/companies/{companyId}/instructions"]!;
+    const update = route.put?.requestBody as { content: Record<string, { schema: unknown }> };
+    expect(update.content["application/json"]?.schema).toMatchObject({ properties: {
+      writingGuide: { type: "string", maxLength: 20_000 },
+      repoInstructionFiles: { type: "object", properties: {
+        default: { enum: ["off", "on"] },
+        agentOverrides: { additionalProperties: { enum: ["off", "on"] } },
+      } },
+    } });
+    expect(route.get?.responses["200"]).toMatchObject({ content: { "application/json": { schema: { properties: {
+      writingGuide: { type: "string" },
+      defaultWritingGuide: { type: "string" },
+      systemPrompt: { type: "object" },
+      nativeTurnGuidance: { type: "string" },
+      defaultAdapterPromptTemplate: { type: "string" },
+    } } } } });
+  });
+
   it("serves the generated OpenAPI document", async () => {
     const res = await request(createApp()).get("/api/openapi.json");
 

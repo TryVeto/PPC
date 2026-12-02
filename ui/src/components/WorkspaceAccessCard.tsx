@@ -90,9 +90,6 @@ export function WorkspaceAccessCard({
                 STATE_BADGE_CLASSES[access.state],
               )}
             >
-              {(access.state === "repairing" || access.state === "provisioning") && (
-                <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
-              )}
               {STATE_LABELS[access.state]}
             </span>
           ) : null}
@@ -110,7 +107,7 @@ export function WorkspaceAccessCard({
             {isBusy && !isWaiting ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
-              <Icon className={cn("mr-2 h-4 w-4", isWaiting && "animate-spin")} />
+              <Icon className="mr-2 h-4 w-4" aria-hidden />
             )}
             {access.action.label}
           </Button>

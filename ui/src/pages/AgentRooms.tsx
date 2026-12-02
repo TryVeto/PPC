@@ -1,8 +1,11 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { ChannelLoadError, ChannelSkeleton, ChannelStatus } from "@/components/channel-workspace/ChannelStates";
 import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Loader2, MessagesSquare, Plus, Send, Users } from "lucide-react";
+import { RunningStatus } from "@/components/StatusBadge";
 import type { Agent, AgentRoom, AgentRoomDetail, AgentRoomMessage } from "@paperclipai/shared";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
@@ -185,9 +188,12 @@ function MessageRow({ message, agentsById }: { message: AgentRoomMessage; agents
   );
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function RoomView({ roomId, agentsById, embedded, onSettings }: {
   roomId: string; agentsById: Map<string, Agent>; embedded?: boolean; onSettings?: () => void;
 }) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { selectedCompanyId } = useCompany();
@@ -289,7 +295,11 @@ export function RoomView({ roomId, agentsById, embedded, onSettings }: {
   };
 
   if (embedded && roomQuery.isPending) return <ChannelSkeleton />;
-  if (embedded && !room && roomQuery.isError) return <ChannelLoadError label="this room" error={roomQuery.error} retry={() => void roomQuery.refetch()} />;
+  if (embedded && !room && roomQuery.isError) {
+    const fallback = <ChannelLoadError label="this room" error={roomQuery.error} retry={() => void roomQuery.refetch()} />;
+    return roomQuery.error instanceof ApiError && roomQuery.error.status === 404
+      ? <SessionTabUnavailable label="Room" fallback={fallback} /> : fallback;
+  }
   if (roomQuery.isLoading) {
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /></div>;
   }
@@ -319,7 +329,14 @@ export function RoomView({ roomId, agentsById, embedded, onSettings }: {
           ))}
         </div>
         <Button variant="ghost" size="icon" title="Archive room" disabled={archive.isPending}
-          onClick={() => { if (window.confirm(`Archive ${room.name}?`)) archive.mutate(); }}>
+          onClick={async () => {
+            if (await confirmAction({
+              title: `Archive ${room.name}?`,
+              description: "This stops the room and clears its queue. The room cannot be restored here.",
+              action: "Archive room",
+              destructive: true,
+            })) archive.mutate();
+          }}>
           <Archive className="size-4" />
         </Button>
       </div>
@@ -390,7 +407,7 @@ function RoomListItem({ room, active }: { room: AgentRoom; active: boolean }) {
       className={cn("block rounded-md px-3 py-2 text-sm hover:bg-accent", active && "bg-accent")}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
-        {room.activeAgentId ? <Loader2 className="size-3 animate-spin text-muted-foreground" /> : null}
+        {room.activeAgentId ? <RunningStatus /> : null}
         <span className="text-xs text-muted-foreground">{relativeTime(room.lastMessageAt ?? room.updatedAt)}</span>
       </div>
       <div className="truncate text-xs text-muted-foreground">

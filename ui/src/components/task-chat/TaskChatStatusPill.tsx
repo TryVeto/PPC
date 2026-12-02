@@ -321,15 +321,14 @@ export function TaskChatStatusPill({
             />
           </span>
         ) : null}
-        {/* Fixed-size lead slot keeps the label from moving as tool icons
-            come and go; the pulse dot renders unconditionally. */}
+        {/* Fixed-size lead slot keeps the label from moving as tool icons come and go. */}
         <span
           className="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
           data-testid="task-chat-status-dot-slot"
         >
           <span
             aria-hidden
-            className="h-2 w-2 animate-pulse rounded-full bg-(--status-agent-running)"
+            className="h-2 w-2 rounded-full bg-(--status-agent-running)"
           />
         </span>
         {ToolIcon ? <ToolIcon className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}

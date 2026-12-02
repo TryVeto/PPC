@@ -1,3 +1,7 @@
+import { useSessionTabsPreference } from "@/lib/session-tabs-preference";
+import { SessionTabsBar } from "./session-tabs/SessionTabsBar";
+import { openSidebarPlace, SessionTabsScope } from "./session-tabs/SessionTabsScope";
+import { useSessionTabs } from "./session-tabs/SessionTabsContext";
 import { ChannelsFirstSidebar } from "./ChannelsFirstSidebar";
 import { channelsFirstSection, channelsFirstShortcutPaths, useChannelsFirstSidebar } from "@/lib/channels-first-navigation";
 import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
@@ -14,11 +18,12 @@ import { BoardDialogs } from "./BoardDialogs";
 import { CloudTrialGate } from "./CloudTrialGate";
 import { ChatSetupSidebarProvider } from "@/context/ChatSetupSidebarContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate, useNavigationType, useParams } from "@/lib/router";
 import { Sidebar } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
+import { SidebarNavItem } from "./SidebarNavItem";
 import { CompanySettingsSidebar } from "./CompanySettingsSidebar";
 import { CompanySettingsNav } from "./access/CompanySettingsNav";
 import { AppsMobileNav, AppsSidebar, appsRouteHasMobileNav, useAppsDeveloperTabs } from "./AppsSidebar";
@@ -53,7 +58,7 @@ import { useSidebar } from "../context/SidebarContext";
 import { useNewSession } from "@/hooks/useNewSession";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { SidebarRailProvider, useSidebarRailState, type SidebarRailValue } from "../hooks/useSidebarRail";
-import { resolveNavShortcutPath, type NavShortcutId, OPEN_SHORTCUTS_EVENT } from "../lib/nav-shortcuts";
+import { navShortcutKeys, resolveNavShortcutPath, type NavShortcutId, OPEN_SHORTCUTS_EVENT } from "../lib/nav-shortcuts";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { useCompanyPageMemory } from "../hooks/useCompanyPageMemory";
 import { useMobileNavVisibility } from "../hooks/useMobileNavVisibility";
@@ -100,7 +105,24 @@ const RESERVED_APP_SUBPATHS = new Set([
   "app",
 ]);
 
-export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
+export function Layout(props: { sidebarSections?: ReactNode }) {
+  const enabled = useSessionTabsPreference();
+  return enabled ? <LayoutWithSessionTabs {...props} /> : <LayoutBody {...props} />;
+}
+
+function LayoutWithSessionTabs(props: { sidebarSections?: ReactNode }) {
+  const channelsFirst = useChannelsFirstLayout();
+  const designSandbox = useDesignSandbox();
+  const { isMobile } = useSidebar();
+  const { companyPrefix } = useParams<{ companyPrefix: string }>();
+  const { companies } = useCompany();
+  const company = companies.find((item) => item.issuePrefix.toUpperCase() === companyPrefix?.toUpperCase());
+  if (!channelsFirst || designSandbox || isMobile || !company || !companyPrefix) return <LayoutBody {...props} />;
+  return <SessionTabsScope key={company.id} companyId={company.id} prefix={companyPrefix}><LayoutBody {...props} /></SessionTabsScope>;
+}
+
+function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
+  const sessionTabs = useSessionTabs();
   const designSandbox = useDesignSandbox();
   const {
     sidebarOpen,
@@ -470,7 +492,6 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
-    onGoToInbox: () => navigate(channelsFirst ? "/inbox/mine" : "/inbox"),
     onGoTo: handleGoTo,
   });
 
@@ -614,7 +635,11 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
       </a>
       <WorktreeBanner />
       <DevRestartBanner devServer={health?.devServer} />
-      <div className={cn("app-main-row min-h-0 flex-1", isMobile && !channelsFirst ? "w-full" : "flex overflow-clip", channelsFirst && "relative")}>
+      <div className={cn("app-main-row min-h-0 flex-1", isMobile && !channelsFirst ? "w-full" : "flex overflow-clip", channelsFirst && "relative")}
+        data-session-tabs-layout={sessionTabs ? "" : undefined}
+        onClickCapture={sessionTabs ? (event) => openSidebarPlace(event, sessionTabs.open) : undefined}
+        onAuxClickCapture={sessionTabs ? (event) => openSidebarPlace(event, sessionTabs.open) : undefined}>
+        {sessionTabs && <SessionTabsBar />}
         {channelsFirst ? (
           <SidebarRail channelsFirst={{ section, companyId: routeSidebarCompanyId, deploymentMode: health?.deploymentMode,
             collapsed: channelsFirstSidebar.collapsed, toggleSidebar: section ? channelsFirstSidebar.toggleCollapsed : undefined }} />
@@ -642,6 +667,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
                 )}
               </div>
               <AnnouncementWell health={health} placement="sidebar" />
+              {!railCollapsed && <SidebarNavItem to="/company/settings" label="Settings" icon={Settings} shortcut={navShortcutKeys("settings")} />}
               <SidebarAccountMenu deploymentMode={health?.deploymentMode} />
             </>}
           </SidebarShell>

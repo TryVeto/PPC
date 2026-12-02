@@ -6,10 +6,8 @@ import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceE
 import {
   Inbox,
   BookOpen,
-  ShieldCheck,
-  ListChecks,
+  PanelsTopLeft,
   CircleCheck,
-  Target,
   House,
   DollarSign,
   History,
@@ -51,9 +49,8 @@ import { useCompany } from "../context/CompanyContext";
 import { heartbeatsApi } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
-import { useAttentionBadge } from "../hooks/useAttentionViews";
-import { useApprovalQueue } from "../hooks/useApprovalQueue";
-import { useInboxBadge } from "../hooks/useInboxBadge";
+import { useCoordinatorAttentionCount } from "../hooks/useCoordinatorAttentionCount";
+import { GoalsNavItem } from "./GoalsNavItem";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 import { cn } from "../lib/utils";
@@ -87,8 +84,6 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const [organizationOpen, setOrganizationOpen] = useState(true);
   const { selectedCompanyId, selectedCompany } = useCompany();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
-  const inboxBadge = useInboxBadge(selectedCompanyId);
-  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
   const { data: experimentalSettings } = useQuery({
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
@@ -116,23 +111,9 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const liveIssueIds = new Set(
     (liveRuns ?? []).flatMap((run) => run.issueId ? [run.issueId] : []),
   );
-  // The merged Tasks page only exists in the streamlined shell, so the legacy
-  // shell keeps its Inbox row even with the flag on.
-  const combinedInboxTasks = streamlinedUiEnabled && experimentalSettings?.enableCombinedInboxTasks === true;
   const showWorkspacesLink = experimentalSettings?.enableIsolatedWorkspaces === true;
   const showStatusCards = experimentalSettings?.enableStatusCards === true;
-  const goalsLinkPending = experimentalSettings === undefined;
-  const showGoalsLink = experimentalSettings?.enableGoalsSidebarLink === true;
-  // Decisions (attention home) is an experimental surface (PAP-13481): the nav
-  // item is hidden entirely until the flag is enabled (same no-flash pattern as
-  // showWorkspacesLink — it defaults hidden, so no placeholder is needed).
-  const showDecisions = experimentalSettings?.enableDecisions === true;
-  // The shared "For you" badge (PAP-749 Rule 5): same query as the Decisions
-  // page and the coordinator navigation, with no midnight reset.
-  const { count: attentionCount } = useAttentionBadge(selectedCompanyId, {
-    enabled: showDecisions,
-    refetchInterval: 60_000,
-  });
+  const attentionCount = useCoordinatorAttentionCount(selectedCompanyId);
   const showCases = experimentalSettings?.enableCases === true;
   // Conference Room Chat flag (PAP-136/PAP-137): the Conference Room nav item
   // is a new surface, hidden entirely while the flag is off (same no-flash
@@ -144,37 +125,10 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const [conversationsOpen, setConversationsOpen] = useState(true);
   const [trackOpen, setTrackOpen] = useState(true);
 
-  const chatItem = <SidebarNavItem to="/chats" label="Agents" icon={MessageCircle} statusIndicator={<WorkStatusIndicator status={agentTotal} />} shortcut={navShortcutKeys("chats")} />;
+  const chatItem = <SidebarNavItem to="/chats" label="Chat" icon={MessageCircle} statusIndicator={<WorkStatusIndicator status={agentTotal} />} shortcut={navShortcutKeys("chats")} />;
   // Sessions: work threads with agents (tasks with an agent), Craft-style.
   const sessionsItem = <SidebarNavItem to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />;
-  // Combined Inbox + Task List: Inbox is a view inside Tasks, so the
-  // unread/failed-run badge rides on Tasks.
-  const tasksItem = combinedInboxTasks ? (
-    <SidebarNavItem
-      to="/issues"
-      label="Tasks"
-      icon={CircleCheck}
-      badge={inboxBadge.inbox}
-      badgeLabel="unread"
-      badgeTone={inboxBadge.failedRuns > 0 ? "danger" : "default"}
-      alert={inboxBadge.failedRuns > 0}
-      shortcut={navShortcutKeys("tasks")}
-    />
-  ) : (
-    <SidebarNavItem to="/issues" label="Tasks" icon={CircleCheck} shortcut={navShortcutKeys("tasks")} />
-  );
-  const inboxItem = !combinedInboxTasks ? (
-    <SidebarNavItem
-      to="/inbox"
-      label="Inbox"
-      icon={Inbox}
-      badge={inboxBadge.inbox}
-      badgeLabel="unread"
-      badgeTone={inboxBadge.failedRuns > 0 ? "danger" : "default"}
-      alert={inboxBadge.failedRuns > 0}
-      shortcut={navShortcutKeys("inbox")}
-    />
-  ) : null;
+  const tasksItem = <SidebarNavItem to="/issues" label="Tasks" icon={CircleCheck} shortcut={navShortcutKeys("tasks")} />;
   // Home: the greeting and task composer, always the first row.
   const homeItem = <SidebarNavItem to="/home" label="Home" icon={House} shortcut={navShortcutKeys("home")} />;
   // Overview shows what agents are working on, so it carries the live-run count.
@@ -233,18 +187,8 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           </button>
           {/* Your day: where you start, what needs you, what's on the list. */}
           {homeItem}
-          {inboxItem}
-          <SidebarNavItem to="/approvals" label="Approvals" icon={ShieldCheck} badge={pendingApprovals} badgeLabel="pending approvals" shortcut={navShortcutKeys("approvals")} />
+          <SidebarNavItem to="/inbox" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
           {tasksItem}
-          {showDecisions ? (
-            <SidebarNavItem
-              to="/decisions"
-              label="Decisions"
-              icon={ListChecks}
-              badge={attentionCount}
-              badgeLabel="decisions"
-            />
-          ) : null}
         </div>
 
         {/* Talking with agents: one-to-one chats, task threads, group rooms. */}
@@ -254,7 +198,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           <SidebarNavItem to="/rooms" label="Rooms" icon={UsersRound} />
           <SidebarNavItem to="/channels" label="Channels" icon={Hash} />
           {conferenceRoomChatEnabled ? (
-            <SidebarNavItem to="/board-chat" label="Conference Room" icon={MessagesSquare} />
+            <SidebarNavItem to="/board-chat" label="Board chat" icon={MessagesSquare} />
           ) : null}
         </SidebarSection>
 
@@ -276,22 +220,15 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               <SidebarStarredProjects />
             </>
           ) : null}
-          <SidebarNavItem to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          <SidebarNavItem to="/routines" label="Routines" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          <SidebarNavItem to="/canvases" label="Canvas" icon={PanelsTopLeft} />
           <SidebarNavItem to="/wiki" label="Wiki" icon={BookOpen} />
-          <SidebarNavItem to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
+          <SidebarNavItem to="/artifacts" label="Artifacts" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />
           {showCases ? (
             <SidebarNavItem to="/cases" label="Cases" icon={Layers} textBadge="beta" />
           ) : null}
-          {showGoalsLink ? (
-            <SidebarNavItem to="/goals" label="Goals" icon={Target} />
-          ) : goalsLinkPending ? (
-            <div
-              data-testid="sidebar-goals-placeholder"
-              className="h-8 pointer-coarse:h-7"
-              aria-hidden="true"
-            />
-          ) : null}
+          <GoalsNavItem />
           <RetrosNavItem />
           {showWorkspacesLink ? (
             <SidebarNavItem to="/workspaces" label="Workspaces" icon={GitBranch} />
@@ -318,7 +255,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           >
             <SidebarNavItem to="/agents" label="All agents" icon={Users} shortcut={navShortcutKeys("agents")} />
             <SidebarNavItem to="/skills" label="Skills" icon={Boxes} />
-            <SidebarNavItem to="/apps" label="Plugins" icon={Unplug} />
+            <SidebarNavItem to="/apps" label="Apps" icon={Unplug} />
             <SidebarNavItem to="/activity" label="Audit" icon={History} />
           </SidebarSection>
         ) : null}
@@ -336,7 +273,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               collapsible={{ open: organizationOpen, onOpenChange: setOrganizationOpen }}
             >
               <SidebarNavItem to="/org" label="Org" icon={Network} />
-              <SidebarNavItem to="/apps" label="Plugins" icon={Unplug} />
+              <SidebarNavItem to="/apps" label="Apps" icon={Unplug} />
               <SidebarNavItem to="/timeline" label="Timeline" icon={GanttChartSquare} />
               <SidebarNavItem to="/costs" label="Costs" icon={DollarSign} />
               <SidebarNavItem to="/activity" label="Activity" icon={History} />

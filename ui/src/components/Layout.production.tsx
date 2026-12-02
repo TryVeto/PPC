@@ -345,7 +345,6 @@ export function Layout() {
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
-    onGoToInbox: () => navigate("/inbox"),
     onGoTo: (destination) => navigate(resolveNavShortcutPath(destination)),
   });
 

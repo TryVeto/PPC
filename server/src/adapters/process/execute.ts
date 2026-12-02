@@ -84,16 +84,26 @@ async function executeProcess(ctx: AdapterExecutionContext): Promise<AdapterExec
   }
 
   const instructions = parseObject(ctx.context.connectionInstructions);
+  const companyInstructions = asString(ctx.context.companyInstructions, "");
   let instructionsDirectory: string | undefined;
-  // Override configured/inherited paths even when the connection was removed.
+  // The child receives server-owned instruction paths only.
+  env.PAPERCLIP_COMPANY_INSTRUCTIONS_FILE = "";
   env.PAPERCLIP_CONNECTION_INSTRUCTIONS_FILE = "";
   let proc: Awaited<ReturnType<typeof runChildProcess>>;
   try {
-    if (typeof instructions.text === "string" && instructions.text) {
-      instructionsDirectory = await mkdtemp(join(tmpdir(), "paperclip-connection-instructions-"));
-      const instructionsFile = join(instructionsDirectory, "instructions.json");
-      await writeFile(instructionsFile, JSON.stringify(instructions), { mode: 0o600 });
-      env.PAPERCLIP_CONNECTION_INSTRUCTIONS_FILE = instructionsFile;
+    const hasConnectionInstructions = typeof instructions.text === "string" && instructions.text.length > 0;
+    if (companyInstructions || hasConnectionInstructions) {
+      instructionsDirectory = await mkdtemp(join(tmpdir(), "paperclip-run-instructions-"));
+      if (companyInstructions) {
+        const companyFile = join(instructionsDirectory, "company.md");
+        await writeFile(companyFile, companyInstructions, { mode: 0o600 });
+        env.PAPERCLIP_COMPANY_INSTRUCTIONS_FILE = companyFile;
+      }
+      if (hasConnectionInstructions) {
+        const instructionsFile = join(instructionsDirectory, "instructions.json");
+        await writeFile(instructionsFile, JSON.stringify(instructions), { mode: 0o600 });
+        env.PAPERCLIP_CONNECTION_INSTRUCTIONS_FILE = instructionsFile;
+      }
     }
     proc = await runChildProcess(runId, command, args, {
       cwd, env, timeoutSec, graceSec, onLog, onSpawn: ctx.onSpawn,

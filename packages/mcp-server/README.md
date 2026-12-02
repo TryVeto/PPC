@@ -41,7 +41,8 @@ Read tools:
 
 - `paperclipMe`
 - `paperclipInboxLite`
-- `paperclipListAgents`
+- `paperclipListAgents` (includes primary agents, subagents, and the company default flag)
+- `paperclipCreateAgent` (accepts `agentType`; direct creation uses existing company permissions and approval policy)
 - `paperclipGetAgent`
 - `paperclipListIssues`
 - `paperclipGetIssue`

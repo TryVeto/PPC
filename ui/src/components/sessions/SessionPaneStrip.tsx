@@ -1,3 +1,4 @@
+import { useSessionTabs } from "@/components/session-tabs/SessionTabsContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Issue } from "@paperclipai/shared";
 import { PaneStrip } from "@/components/pane-strip/PaneStrip";
@@ -13,6 +14,7 @@ import { SessionsBoard, SessionsList, SessionsListHeader, SessionsNav, SessionsS
 
 export function SessionPaneStrip({ routeRef, state }: { routeRef: string | null; state: ReturnType<typeof useSessions> }) {
   const { isMobile } = useSidebar();
+  const tabsEnabled = useSessionTabs() !== null;
   const location = useLocation();
   const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
@@ -92,7 +94,7 @@ export function SessionPaneStrip({ routeRef, state }: { routeRef: string | null;
   return (
     <div data-channels-first="true" data-session-strip-page="" className="flex min-h-0 min-w-0 flex-1">
       {!isMobile && (
-        <div ref={listRef} tabIndex={-1} aria-label="Sessions list" className="min-h-0 shrink-0" onClickCapture={focusOpenSession}>
+        <div ref={listRef} tabIndex={-1} aria-label="Sessions list" data-sessions-sidebar={tabsEnabled ? "" : undefined} className="min-h-0 shrink-0" onClickCapture={focusOpenSession}>
           <SessionsSidebarContent state={state} tiled={open.ids.length > 1} sessionHref={href} onNewPane={onNewPane} />
         </div>
       )}

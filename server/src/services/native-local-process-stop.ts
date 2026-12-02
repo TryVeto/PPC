@@ -1,7 +1,7 @@
 import { notifyLiveRunRecovery } from "./live-run-recovery-notifications.js";
 import { notifyInstructionCollection, notifyInstructionCopyStopEvidence, notifyInstructionCopyStopEvidenceForRuns } from "./instruction-collection-notifications.js";
 import { notifyDirectoryCleanup } from "./directory-cleanup-notifications.js";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { environmentLeases, heartbeatRunEvents, heartbeatRuns, type Db } from "@paperclipai/db";
 import { notifyRetainedNativeSessionCleanup } from "./retained-native-session-cleanup-notifications.js";
 import { appendHeartbeatRunEvent } from "./heartbeat-run-events.js";
@@ -12,12 +12,14 @@ import os from "node:os";
 import { currentProcessSpaceHash, UNKNOWN_PROCESS_SPACE } from "./controller-process-identity.js";
 import { proveOwnerGone } from "./owner-proof.js";
 import { beginRunIntake } from "./run-intake-stall-watch.js";
+import { executionStartedEventPredicate } from "./pre-dispatch-execution-evidence.js";
 
 import { PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED } from "./native-process-start-events.js";
 export { PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED };
 /** Server-authored: the runner-state fence refused this run before it asked for
  * a runner, because a prior run's saved state could not be proven finished. */
 export const PRIOR_OWNER_FENCE_REFUSED = "native.prior_owner_fence_refused";
+export const QUARANTINE_OWNER_UNVERIFIED = "quarantine_owner_unverified";
 const LOCAL_PROCESS_STOPPED = "native.local_process_stopped";
 const SETTLED_RUN_STATUSES = ["failed", "cancelled", "timed_out", "interrupted"];
 const SETTLED_COORDINATOR_PHASES = ["committed", "terminal_failure"];
@@ -276,6 +278,31 @@ async function hasRunEvent(db: Db, run: Pick<typeof heartbeatRuns.$inferSelect, 
     isNull(heartbeatRunEvents.sourceEventId), eq(heartbeatRunEvents.eventType, eventType),
   )).limit(1);
   return Boolean(event);
+}
+
+export async function canRecordQuarantinedOwnerFenceRefusal(db: Db, binding: {
+  runId: string; companyId: string; agentId: string; issueId: string;
+}, sessionId: string, ownerRunId: string) {
+  const [owner] = await db.select({ id: heartbeatRuns.id }).from(heartbeatRuns).where(and(
+    eq(heartbeatRuns.id, ownerRunId), eq(heartbeatRuns.companyId, binding.companyId),
+    eq(heartbeatRuns.agentId, binding.agentId), eq(heartbeatRuns.nativeIssueId, binding.issueId),
+    eq(heartbeatRuns.nativeSessionId, sessionId),
+    notExists(db.select({ id: heartbeatRunEvents.id }).from(heartbeatRunEvents).where(and(
+      eq(heartbeatRunEvents.companyId, binding.companyId), eq(heartbeatRunEvents.runId, binding.runId),
+      executionStartedEventPredicate(),
+    ))),
+  )).limit(1);
+  return Boolean(owner);
+}
+
+export async function readQuarantinedOwnerFenceRefusal(db: Db, run: { id: string; companyId: string }) {
+  const [event] = await db.select({ payload: heartbeatRunEvents.payload }).from(heartbeatRunEvents).where(and(
+    eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id),
+    isNull(heartbeatRunEvents.sourceEventId), eq(heartbeatRunEvents.eventType, PRIOR_OWNER_FENCE_REFUSED),
+    sql`${heartbeatRunEvents.payload}->>'reason' = ${QUARANTINE_OWNER_UNVERIFIED}`,
+  )).orderBy(desc(heartbeatRunEvents.seq)).limit(1);
+  const ownerRunId = event?.payload?.ownerRunId;
+  return event ? { ownerRunId: typeof ownerRunId === "string" && ownerRunId !== run.id ? ownerRunId : null } : null;
 }
 
 export async function nativeRunNeverLaunched(db: Db, run: Pick<typeof heartbeatRuns.$inferSelect,

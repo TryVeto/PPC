@@ -1,3 +1,4 @@
+import "@/lib/configure-motion";
 import { activatePreparedFixtures } from "../support/capability-gaps/api";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { Preview } from "@storybook/react-vite";
@@ -28,6 +29,7 @@ import { PanelProvider } from "@/context/PanelContext";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { ToastProvider } from "@/context/ToastContext";
+import { ConfirmActionProvider } from "@/context/ConfirmActionContext";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AvatarInitialProvider } from "@/components/ui/avatar-initials";
 import {
@@ -835,7 +837,7 @@ function StorybookProviders({
                   <BreadcrumbProvider>
                     <SidebarProvider>
                       <PanelProvider>
-                        <DialogProvider>{children}</DialogProvider>
+                        <DialogProvider><ConfirmActionProvider>{children}</ConfirmActionProvider></DialogProvider>
                       </PanelProvider>
                     </SidebarProvider>
                   </BreadcrumbProvider>

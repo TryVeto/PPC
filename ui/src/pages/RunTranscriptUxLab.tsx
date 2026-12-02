@@ -227,7 +227,7 @@ export function RunTranscriptUxLab() {
                     type="button"
                     onClick={() => setSelectedSurface(option.id)}
                     className={cn(
-                      "w-full rounded-xl border px-4 py-3 text-left transition-all",
+                      "w-full rounded-xl border px-4 py-3 text-left transition-(--tp-border-color-background-color-box-shadow) motion-reduce:transition-none",
                       selectedSurface === option.id
                         ? "border-(--rf-live)/35 bg-cyan-500/[0.10] shadow-[0_12px_24px_rgba(6,182,212,0.12)]"
                         : "border-border/70 bg-background/70 hover:border-(--rf-live)/20 hover:bg-cyan-500/[0.04]",

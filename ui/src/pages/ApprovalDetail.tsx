@@ -19,6 +19,7 @@ import type { ApprovalComment } from "@paperclipai/shared";
 import { MarkdownBody } from "../components/MarkdownBody";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { cn } from "@/lib/utils";
+import { useConfirmAction } from "@/context/ConfirmActionContext";
 
 export function ApprovalDetail() {
   const { approvalId } = useParams<{ approvalId: string }>();
@@ -27,6 +28,7 @@ export function ApprovalDetail() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const confirmAction = useConfirmAction();
   const [commentBody, setCommentBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showRawPayload, setShowRawPayload] = useState(false);
@@ -80,6 +82,7 @@ export function ApprovalDetail() {
     queryClient.invalidateQueries({ queryKey: queryKeys.approvals.comments(approvalId) });
     queryClient.invalidateQueries({ queryKey: queryKeys.approvals.issues(approvalId) });
     if (approval?.companyId) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.attention(approval.companyId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(approval.companyId) });
       queryClient.invalidateQueries({
         queryKey: queryKeys.approvals.list(approval.companyId, "pending"),
@@ -89,23 +92,15 @@ export function ApprovalDetail() {
     }
   };
 
-  const approveMutation = useMutation({
-    mutationFn: () => approvalsApi.approve(approvalId!),
-    onSuccess: () => {
-      setError(null);
+  const decision = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "approve" | "reject" }) => approvalsApi[action](id),
+    onMutate: () => setError(null),
+    onSuccess: (resolved, { id, action }) => {
+      queryClient.setQueryData(queryKeys.approvals.detail(id), resolved);
       refresh();
-      navigate(`/approvals/${approvalId}?resolved=approved`, { replace: true });
+      if (action === "approve") navigate(`/approvals/${id}?resolved=approved`, { replace: true });
     },
-    onError: (err) => setError(describeError(err, { action: "approve this request" }).body),
-  });
-
-  const rejectMutation = useMutation({
-    mutationFn: () => approvalsApi.reject(approvalId!),
-    onSuccess: () => {
-      setError(null);
-      refresh();
-    },
-    onError: (err) => setError(describeError(err, { action: "reject this request" }).body),
+    onError: (err, { action }) => setError(describeError(err, { action: `${action} this request` }).body),
   });
 
   const revisionMutation = useMutation({
@@ -151,7 +146,9 @@ export function ApprovalDetail() {
 
   const payload = approval.payload as Record<string, unknown>;
   const linkedAgentId = typeof payload.agentId === "string" ? payload.agentId : null;
-  const isActionable = approval.status === "pending" || approval.status === "revision_requested";
+  const pendingDecision = decision.isPending && decision.variables?.id === approval.id ? decision.variables.action : null;
+  const status = pendingDecision === "approve" ? "approved" : pendingDecision === "reject" ? "rejected" : approval.status;
+  const isActionable = status === "pending" || status === "revision_requested";
   const isBudgetApproval = approval.type === "budget_override_required";
   const TypeIcon = typeIcon[approval.type] ?? defaultTypeIcon;
   const showApprovedBanner = searchParams.get("resolved") === "approved" && approval.status === "approved";
@@ -183,7 +180,7 @@ export function ApprovalDetail() {
             <div className="flex items-start gap-2">
               <div className="relative mt-0.5">
                 <CheckCircle2 className="h-4 w-4 text-(--rf-done)" />
-                <Sparkles className="h-3 w-3 text-(--rf-done) absolute -right-2 -top-1 animate-pulse" />
+                <Sparkles className="absolute -right-2 -top-1 h-3 w-3 text-(--rf-done)" aria-hidden />
               </div>
               <div>
                 <p className="text-sm text-(--rf-done) font-medium">Approval confirmed</p>
@@ -212,7 +209,7 @@ export function ApprovalDetail() {
               <p className="text-xs text-muted-foreground font-mono">{approval.id}</p>
             </div>
           </div>
-          <StatusBadge status={approval.status} />
+          <StatusBadge status={status} />
         </div>
         <div className="text-sm space-y-1">
           {approval.requestedByAgentId && (
@@ -271,16 +268,14 @@ export function ApprovalDetail() {
               <Button
                 size="sm"
                 className="bg-(--rf-done) hover:bg-(--rf-done) text-white"
-                onClick={() => approveMutation.mutate()}
-                disabled={approveMutation.isPending}
+                onClick={() => decision.mutate({ id: approval.id, action: "approve" })}
               >
                 Approve
               </Button>
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={() => rejectMutation.mutate()}
-                disabled={rejectMutation.isPending}
+                onClick={() => decision.mutate({ id: approval.id, action: "reject" })}
               >
                 Reject
               </Button>
@@ -291,7 +286,7 @@ export function ApprovalDetail() {
               Resolve this budget stop from the budget controls on <Link to="/costs" className="underline underline-offset-2">/costs</Link>.
             </p>
           )}
-          {approval.status === "pending" && (
+          {status === "pending" && (
             <Button
               size="sm"
               variant="outline"
@@ -301,7 +296,7 @@ export function ApprovalDetail() {
               Request revision
             </Button>
           )}
-          {approval.status === "revision_requested" && (
+          {status === "revision_requested" && (
             <Button
               size="sm"
               variant="outline"
@@ -316,8 +311,13 @@ export function ApprovalDetail() {
               size="sm"
               variant="outline"
               className="text-destructive border-destructive/40"
-              onClick={() => {
-                if (!window.confirm("Delete this disapproved agent? This cannot be undone.")) return;
+              onClick={async () => {
+                if (!await confirmAction({
+                  title: "Delete this disapproved agent?",
+                  description: "This cannot be undone.",
+                  action: "Delete agent",
+                  destructive: true,
+                })) return;
                 deleteAgentMutation.mutate(linkedAgentId);
               }}
               disabled={deleteAgentMutation.isPending}

@@ -97,7 +97,7 @@ export function LiveRunWidget({ issueId, companyId }: LiveRunWidgetProps) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-(--rf-live)/25 bg-background/80 shadow-(--shadow-extract-11)">
-      <div className="border-b border-border/60 bg-blue-500/[0.04] px-4 py-3">
+      <div className="border-b border-border/60 bg-(--rf-live-bg) px-4 py-3">
   <div className="text-xs font-semibold text-(--rf-live)">
           Live Runs
         </div>
@@ -134,7 +134,7 @@ export function LiveRunWidget({ issueId, companyId }: LiveRunWidgetProps) {
                     <button
                       onClick={() => handleCancelRun(run.id)}
                       disabled={cancellingRunIds.has(run.id)}
-                      className="inline-flex items-center gap-1 rounded-full border border-(--rf-failed)/20 bg-red-500/[0.06] px-2.5 py-1 text-(length:--text-micro) font-medium text-(--rf-failed) transition-colors hover:bg-red-500/[0.12] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-full border border-(--rf-failed)/20 bg-(--rf-failed-bg) px-2.5 py-1 text-(length:--text-micro) font-medium text-(--rf-failed) transition-colors hover:border-(--rf-failed)/40 disabled:opacity-50"
                     >
                       <Square className="h-2.5 w-2.5" fill="currentColor" />
                       {cancellingRunIds.has(run.id) ? "Stopping…" : "Stop"}

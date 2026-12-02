@@ -1,6 +1,7 @@
 import type { Agent } from "@paperclipai/shared";
 import type { InlineEntityOption } from "@/components/InlineEntitySelector";
 import { assigneeValueFromSelection } from "./assignees";
+import { companyDefaultAgent, isPrimaryAgent } from "./agent-chat-targets";
 import { isAgentTaskTarget } from "./company-members";
 import { sortAgentsByRecency } from "./recent-assignees";
 
@@ -9,21 +10,22 @@ import { sortAgentsByRecency } from "./recent-assignees";
  * which agents it can start a chat with, and which one it starts on.
  */
 
-type ChatAgent = Pick<Agent, "id" | "name" | "status" | "createdAt"> & Partial<Pick<Agent, "role" | "title" | "orgChainHealth">>;
+type ChatAgent = Pick<Agent, "id" | "name" | "status" | "createdAt"> & Partial<Pick<Agent, "role" | "title" | "orgChainHealth" | "agentType" | "isDefault">>;
 
-/** Agents a chat can be started with: the same set the task composer offers (not terminated, not awaiting approval). */
+/** Agents a chat can be started with: primary agents the task composer can assign. */
 export function chatTargetAgents<T extends ChatAgent>(agents: readonly T[]): T[] {
-  return agents.filter((agent) => isAgentTaskTarget(agent));
+  return agents.filter((agent) => isPrimaryAgent(agent) && isAgentTaskTarget(agent));
 }
 
 /**
- * The agent the composer starts on: the first one created in the
- * organization that can still be chatted with (earliest `createdAt`, ties by
- * id). Null with none.
+ * The company default, then the earliest available primary agent.
  */
 export function defaultChatAgent<T extends ChatAgent>(agents: readonly T[]): T | null {
+  const targets = chatTargetAgents(agents);
+  const companyDefault = companyDefaultAgent(targets);
+  if (companyDefault) return companyDefault;
   let first: T | null = null;
-  for (const agent of chatTargetAgents(agents)) {
+  for (const agent of targets) {
     if (!first) {
       first = agent;
       continue;

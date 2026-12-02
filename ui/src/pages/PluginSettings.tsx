@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Puzzle, ArrowLeft, ShieldAlert, ActivitySquare, CheckCircle, XCircle, Loader2, Clock, Cpu, Webhook, CalendarClock, AlertTriangle, FolderOpen, Save } from "lucide-react";
 import type { PluginLocalFolderDeclaration } from "@paperclipai/shared";
 import { useCompany } from "@/context/CompanyContext";
+import { RunningStatus } from "@/components/StatusBadge";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useManagedSandboxOnly } from "@/hooks/useManagedSandboxOnly";
 import { Link, Navigate, useParams } from "@/lib/router";
@@ -187,11 +188,11 @@ export function PluginSettings() {
   return (
     <div className="max-w-6xl space-y-6">
       <div className="flex items-center gap-4">
-        <Link to="/company/settings/instance/plugins">
-          <Button variant="outline" size="icon" className="h-8 w-8">
+        <Button asChild variant="outline" size="icon" className="h-8 w-8">
+          <Link to="/company/settings/instance/plugins" aria-label="Back to plugins">
             <ArrowLeft className="h-4 w-4" />
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <div className="flex items-center gap-2">
           <Puzzle className="h-6 w-6 text-muted-foreground" />
           <h1 className="text-xl font-semibold">{plugin.manifestJson.displayName ?? plugin.packageName}</h1>
@@ -1221,16 +1222,15 @@ function formatTimestamp(epochMs: number): string {
  * Status indicator dot for job run statuses.
  */
 function JobStatusDot({ status }: { status: string }) {
+  if (status === "running") return <RunningStatus />;
   const colorClass =
     status === "success" || status === "succeeded"
       ? "bg-(--rf-done)"
       : status === "failed"
         ? "bg-(--rf-failed)"
-        : status === "running"
-          ? "bg-(--rf-live) animate-pulse"
-          : status === "cancelled"
-            ? "bg-gray-400"
-            : "bg-(--rf-held)"; // queued, pending
+        : status === "cancelled"
+          ? "bg-gray-400"
+          : "bg-(--rf-held)"; // queued, pending
   return (
     <span
       className={`inline-block h-2 w-2 rounded-full shrink-0 ${colorClass}`}

@@ -270,10 +270,10 @@ type TaskRowSource = {
 
 function statusTone(glyph: string) {
   switch (glyph) {
-    case "in_progress": return "text-sky-600 dark:text-sky-400";
-    case "in_review": return "text-emerald-600 dark:text-emerald-400";
-    case "blocked": return "text-red-600 dark:text-red-400";
-    case "idle": return "text-amber-600 dark:text-amber-400";
+    case "in_progress": return "text-(--status-agent-running)";
+    case "in_review": return "text-(--rf-held)";
+    case "blocked": return "text-(--rf-failed)";
+    case "idle": return "text-muted-foreground";
     default: return "text-muted-foreground";
   }
 }
@@ -728,7 +728,7 @@ export function AgentChatAbout({ companyId, agentId }: { companyId: string; agen
         {budget > 0 ? (
           <span className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
             <span
-              className={cn("block h-full rounded-full", share >= 0.9 ? "bg-red-500" : "bg-foreground/60")}
+              className={cn("block h-full rounded-full", share >= 0.9 ? "bg-(--rf-failed)" : "bg-foreground/60")}
               style={{ width: `${share * 100}%` }}
             />
           </span>

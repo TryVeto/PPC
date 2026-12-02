@@ -132,6 +132,7 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
           </div>
         </div>
       </header>
+      <NeedsYouPanel companyId={companyId} />
       <OverviewFilterChips filter={filter} onChange={setFilter} agents={agentOptions} projects={projectOptions} />
 
       <DashboardBanners companyId={companyId} agents={agents.data} agentsRefreshing={agents.isFetching} budgets={dashboard.data?.budgets} />
@@ -140,8 +141,6 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
         {(summary) => <CompanyMetricStrip summary={summary} />}
       </QueryView>
 
-      <NeedsYouPanel companyId={companyId} />
-
       <div className="@container">
         <div className="grid min-w-0 items-start gap-4 @4xl:grid-cols-3">
           <div className="flex min-w-0 flex-col gap-4 @4xl:col-span-2">
@@ -149,7 +148,7 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
             <RunLog companyId={companyId} runs={runLog} issueById={issueById} agentNames={agentNames} />
           </div>
           <div className="order-first flex min-w-0 flex-col gap-4 @4xl:order-none">
-            <NowPanel liveRuns={liveRuns} issueById={issueById} history={runLog.data} />
+            <NowPanel companyId={companyId} liveRuns={liveRuns} issueById={issueById} history={runLog.data} />
             <AccountsPanel companyId={companyId} />
           </div>
         </div>

@@ -2,9 +2,8 @@ import { rollUpWorkStatus, useWorkStatus } from "@/context/WorkStatusContext";
 import { WorkStatusIndicator } from "./WorkStatusIndicator";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Inbox, BookOpen, Boxes, ChartNoAxesColumn, CircleCheck, Compass, Folder, History, House, MessageCircle, MessagesSquare, MoreHorizontal, Network, Plus, Repeat, RotateCcw, Search, Settings, ShieldCheck, SquarePen, Unplug, UsersRound, type LucideIcon } from "lucide-react";
+import { Inbox, BookOpen, Boxes, ChartNoAxesColumn, CircleCheck, Compass, Folder, History, House, MessageCircle, MessagesSquare, MoreHorizontal, Network, PanelsTopLeft, Plus, Repeat, RotateCcw, Search, Settings, SquarePen, Unplug, UsersRound, type LucideIcon } from "lucide-react";
 import type { Agent, IssueSummary, Project } from "@paperclipai/shared";
-import { useApprovalQueue } from "@/hooks/useApprovalQueue";
 import { useCoordinatorAttentionCount } from "@/hooks/useCoordinatorAttentionCount";
 import { instanceSettingsApi } from "@/api/instanceSettings";
 import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
@@ -25,6 +24,7 @@ import { HotkeyTooltip } from "./HotkeyTooltip";
 import { commandMenuKeys, navShortcutKeys, NEW_SESSION_ARIA_SHORTCUT, newSessionKeys } from "@/lib/nav-shortcuts";
 import { openCommandMenu } from "./SidebarRail";
 import { SidebarNavItem } from "./SidebarNavItem";
+import { GoalsNavItem } from "./GoalsNavItem";
 import { useRetroPendingCount } from "./RetrosNavItem";
 import { RecentTaskNavItem, recentTaskPathRef } from "./RecentTaskNavItem";
 import { SidebarSection } from "./SidebarSection";
@@ -52,12 +52,12 @@ const moreDestinations: readonly SidebarDestination[] = [
   { label: "Search", to: "/search", icon: Search, group: "work" },
   { label: "Projects", to: "/projects", icon: Folder, group: "work", shortcut: "projects" },
   { label: "Rooms", to: "/rooms", icon: UsersRound, group: "work" },
-  { label: "Loops", to: "/routines", icon: Repeat, group: "work", shortcut: "loops" },
-  { label: "Files", to: "/artifacts", icon: Boxes, group: "work", shortcut: "files" },
+  { label: "Routines", to: "/routines", icon: Repeat, group: "work", shortcut: "loops" },
+  { label: "Artifacts", to: "/artifacts", icon: Boxes, group: "work", shortcut: "files" },
   { label: "Retros", to: "/retros", icon: RotateCcw, group: "work" },
   { label: "All agents", to: "/agents/all", icon: Network, group: "org", shortcut: "agents" },
   { label: "Skills", to: "/skills", icon: Boxes, group: "org" },
-  { label: "Plugins", to: "/apps", icon: Unplug, group: "org" },
+  { label: "Apps", to: "/apps", icon: Unplug, group: "org" },
   { label: "Audit", to: "/activity", icon: History, group: "admin" },
   { label: "Settings", to: "/settings", icon: Settings, group: "admin" },
 ];
@@ -143,7 +143,6 @@ function RecentNavigationList({ children }: { children: ReactNode }) {
 export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   const { companyId, userId, agents, chats, session } = useAgentChatNavigation();
   const work = useWorkStatus();
-  const pendingApprovals = useApprovalQueue(companyId).entries.length;
   const pinnedNavigation = usePinnedNavigation(userId);
   const pinnedTaskIds = useMemo(() => {
     if (!companyId || !session.isSuccess) return [];
@@ -211,12 +210,12 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   })), [recents, work]);
   const navItems: SidebarDestination[] = [
     { to: "/home", label: "Home", shortcut: "home", icon: House, group: "main" },
-    { to: "/inbox/mine", label: "Inbox", shortcut: "inbox", icon: Inbox, group: "main", badge: attentionCount, badgeLabel: "decisions" },
-    { to: "/approvals", label: "Approvals", shortcut: "approvals", icon: ShieldCheck, group: "main", badge: pendingApprovals, badgeLabel: "pending approvals" },
+    { to: "/inbox", label: "Inbox", shortcut: "inbox", icon: Inbox, group: "main", badge: attentionCount, badgeLabel: "need attention" },
     { to: "/issues", label: "Tasks", shortcut: "tasks", icon: CircleCheck, group: "main" },
-    { to: "/chats", label: "Agents", shortcut: "chats", icon: MessageCircle, group: "main", badge: work.agentTotal.needsAttention, badgeLabel: "need attention" },
+    { to: "/chats", label: "Chat", shortcut: "chats", icon: MessageCircle, group: "main", badge: work.agentTotal.needsAttention, badgeLabel: "need attention" },
     { to: "/sessions", label: "Sessions", shortcut: "sessions", icon: MessagesSquare, group: "main", badge: work.sessionTotal.needsAttention, badgeLabel: "need attention" },
     ...(showResponsibilities ? [{ to: "/responsibilities", label: "Responsibilities", icon: Compass, group: "main" as const }] : []),
+    { to: "/canvases", label: "Canvas", icon: PanelsTopLeft, group: "main" },
     { to: "/wiki", label: "Wiki", icon: BookOpen, group: "main" },
     { to: "/overview", label: "Overview", shortcut: "overview", icon: ChartNoAxesColumn, group: "main" },
     ...destinations.map(item => item.to === "/retros" ? { ...item, badge: pendingRetros, badgeLabel: "to review" } : item),
@@ -244,7 +243,6 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
             const status = navStatus(to);
             const row = <SidebarNavItem key={to} to={to} label={label} icon={icon}
               className={to === "/issues" ? "design-sidebar-item pr-9" : "design-sidebar-item"}
-              active={to === "/inbox/mine" ? /\/inbox(\/|$)/.test(location.pathname) : undefined}
               shortcut={shortcut ? navShortcutKeys(shortcut) : undefined} badge={status ? undefined : badge} badgeLabel={badgeLabel} badgeStyle={badgeStyle}
               statusIndicator={status && <WorkStatusIndicator status={status} dot={badgeStyle === "dot"} />} />;
             if (to !== "/issues") return row;
@@ -254,6 +252,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
                 className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover/coordinator-new:opacity-100 group-focus-within/coordinator-new:opacity-100 pointer-coarse:opacity-100 hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"><Plus className="size-4" /></button>
             </div>;
           })}
+          <GoalsNavItem className="design-sidebar-item" />
           {orderedPins.length > 0 && <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} userId={userId} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />}
         </div>
         <Flyout open={moreOpen} onOpenChange={setMoreOpen}>

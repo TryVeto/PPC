@@ -54,7 +54,7 @@ function Meter({ window }: { window: QuotaWindow }) {
           aria-valuemax={100}
           aria-label={`${window.label}: ${pct}% used`}
           data-hot={hot}
-          className="block h-full rounded-full bg-muted-foreground transition-[width] duration-500 data-[hot=true]:bg-(--rf-held)"
+          className="block h-full rounded-full bg-muted-foreground transition-[width] duration-300 data-[hot=true]:bg-(--rf-held)"
           style={{ width: `${pct}%` }}
         />
       </span>

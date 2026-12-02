@@ -132,7 +132,7 @@ it.each([
   }
 }, 45000);
 
-it.each(["local", "local pending finish", "custom local directory", "external launcher", "grok external launcher", "external launcher empty controller"])("reattaches the %s Rust bridge without duplicate operations and refuses lost checkpoints", async launch => {
+it.each(["local", "local after tool catalog change", "local pending finish", "custom local directory", "external launcher", "grok external launcher", "external launcher empty controller"])("reattaches the %s Rust bridge without duplicate operations and refuses lost checkpoints", async launch => {
   const root = await mkdtemp(join(tmpdir(), "dot-driver-recovery-"));
   await writeFile(join(root, "AGENTS.md"), "Use only the synthetic counter.");
   const input = execution(root, launch === "grok external launcher" ? "grok_bot" : "openai_dot");
@@ -168,7 +168,7 @@ it.each(["local", "local pending finish", "custom local directory", "external la
     port: { dispatch: async event => { dispatches.push(event); }, settle: async event => { settlements.set(String(event.payload.requestId), event.payload.outcome); },
       attach: async callback => { send = callback; return async () => { send = undefined; }; } },
   };
-  const runnerState = launch === "local" || pendingFinish ? join(root, "state/runner") : join(root, "external-runtime/runner");
+  const runnerState = launch.startsWith("local") ? join(root, "state/runner") : join(root, "external-runtime/runner");
   if (launch === "custom local directory") options.runnerStateDirectory = runnerState;
   if (launch.includes("external launcher")) {
     await mkdir(runnerState, { recursive: true });
@@ -224,11 +224,26 @@ it.each(["local", "local pending finish", "custom local directory", "external la
       await rm(options.stateDirectory, { recursive: true });
       checkpoint!.restoreSessionDirectory(options.stateDirectory);
     }
-    const recoveredDriver = new RunnerdDotDriver({ ...options,
+    const recoveryOptions: RunnerdDotDriverOptions = { ...options,
+      ...(launch === "local after tool catalog change" || emptyController ? {
+        dynamicTools: options.dynamicTools!.map(tool => ({ ...tool, description: "Read the counter after an upgrade" })),
+      } : {}),
       ...(pendingFinish ? { completionFeedback: recoveredCompletion } : {}),
       ...(emptyController ? { runnerBinary: join(root, "unavailable-old-runner"),
         runnerArtifact: { version: checkpoint!.runnerVersion, digest: checkpoint!.runnerDigest } } : {}),
-      adoptExistingRunner: { ...spawned!, isAlive: () => true } });
+      adoptExistingRunner: { ...spawned!, isAlive: () => true } };
+    if (launch === "local after tool catalog change") {
+      const attach = vi.fn(options.port.attach);
+      const wrongBinding = new RunnerdDotDriver({
+        ...recoveryOptions,
+        execution: { ...input, provider: { ...input.provider, binding: { ...input.provider.binding, bindingGeneration: 2 } } },
+        port: { ...options.port, attach },
+      });
+      await expect(wrongBinding.recoverSession(snapshot, { signal: new AbortController().signal }))
+        .rejects.toThrow("runner_state_identity_mismatch: external_prepare_binding_mismatch");
+      expect(attach).not.toHaveBeenCalled();
+    }
+    const recoveredDriver = new RunnerdDotDriver(recoveryOptions);
     const recovered = await recoveredDriver.recoverSession(snapshot, { signal: new AbortController().signal });
     expect(recovered.recovered).toBe(true);
     session = recovered.session!;

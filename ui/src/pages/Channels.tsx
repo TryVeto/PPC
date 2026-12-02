@@ -1,3 +1,5 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { lazy, Suspense, useContext } from "react";
 import { agentRoomsApi } from "@/api/agentRooms";
 import { useConferenceRoomChatEnabled } from "@/hooks/useConferenceRoomChatEnabled";
@@ -5,6 +7,8 @@ import { CreateRoomDialog, roomKeys } from "./AgentRooms";
 import { ChannelLoadError, ChannelSkeleton, ChannelStatus } from "@/components/channel-workspace/ChannelStates";
 import { OpenChannelPaneContext } from "@/components/channel-workspace/ChannelPaneContext";
 import type { ChannelProjection } from "@/components/channel-workspace/ChannelHome";
+import { NeedsYouPanel } from "@/components/dashboard/NowPanel";
+import { deriveInitials } from "@/lib/initials";
 import { useResolvedViewerId } from "@/hooks/useResolvedViewerId";
 import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
@@ -66,8 +70,7 @@ const channelKeys = {
 };
 
 function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1]![0] : "")).toUpperCase() || "?";
+  return deriveInitials(name) || "?";
 }
 
 function plainText(body: string) {
@@ -237,7 +240,7 @@ function Comment({
             {channelsFirst && viewerId && viewerId === message.authorUserId ? "You" : message.authorName}
           </span>
           {message.authorAgentId ? (
-            <span className={cn("text-muted-foreground", channelsFirst ? "text-(length:--channels-first-type-micro)" : "font-mono text-[10px] uppercase tracking-[0.08em]")}>Agent</span>
+            <span className={cn("text-muted-foreground", channelsFirst ? "text-(length:--channels-first-type-micro)" : "text-nano")}>Agent</span>
           ) : null}
           <span className={cn("text-muted-foreground", channelsFirst ? "text-(length:--channels-first-type-meta) tabular-nums" : "text-[13px]")} title={formatDateTime(message.createdAt)}>
             {relativeTime(message.createdAt)}
@@ -434,7 +437,11 @@ function ThreadView({
   };
 
   if (channelsFirst && threadQuery.isPending) return <ChannelSkeleton />;
-  if (channelsFirst && threadQuery.isError && !thread) return <ChannelLoadError label="this thread" error={threadQuery.error} retry={() => void threadQuery.refetch()} />;
+  if (channelsFirst && threadQuery.isError && !thread) {
+    const fallback = <ChannelLoadError label="this thread" error={threadQuery.error} retry={() => void threadQuery.refetch()} />;
+    return !close && threadQuery.error instanceof ApiError && threadQuery.error.status === 404
+      ? <SessionTabUnavailable label="Channel thread" fallback={fallback} /> : fallback;
+  }
   if (threadQuery.isLoading) {
     return <main className="flex flex-1 items-center justify-center"><Loader2 className="size-4 animate-spin text-muted-foreground" /></main>;
   }
@@ -793,7 +800,7 @@ function ThreadRow({
         <span className="flex items-center gap-2">
           <span className={cn("truncate text-[15px]", thread.unreadCount > 0 && "font-semibold")}>{thread.title}</span>
           {showChannel ? <span className="shrink-0 text-xs text-muted-foreground">#{thread.channelName}</span> : null}
-          {thread.activeAgentId ? channelsFirst ? <ChannelStatus tone="running">Running</ChannelStatus> : <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
+          {thread.activeAgentId ? <ChannelStatus tone="running">Running</ChannelStatus> : null}
         </span>
         <span className="truncate text-[13px] text-muted-foreground">
           {thread.authorName && thread.preview ? `${first?.kind === "user" && first.id === viewerId ? "You" : thread.authorName}: ${thread.preview}` : thread.preview ?? ""}
@@ -936,7 +943,7 @@ function ThreadList({
             <p role="alert" className="px-5 py-6 text-sm text-destructive">{listQuery.error.message}</p>
           ) : null}
           {listQuery.isLoading ? channelsFirst ? <ChannelSkeleton /> : (
-            <span className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading…</span>
+            <p role="status" className="px-5 py-6 text-sm text-muted-foreground">Loading threads…</p>
           ) : null}
           {section === "c" ? timeline.map((entry, index) => (
             <Fragment key={entry.kind === "thread" ? entry.thread.id : entry.message.id}>
@@ -1171,6 +1178,7 @@ export function Channels({ projection }: { projection?: ChannelProjection } = {}
     enabled: !!selectedCompanyId,
   });
   const channels = channelsQuery.data ?? [];
+  const channelLanding = channelsFirst && !projection && !params.section;
   if (channelsFirst && !projection && (!params.section || params.section === "chats")) {
     const primary = channels.find((channel) => channel.joined && channel.name === "general") ?? channels.find((channel) => channel.joined);
     section = primary ? "c" : "browse";
@@ -1309,8 +1317,11 @@ export function Channels({ projection }: { projection?: ChannelProjection } = {}
       <ThreadList key={currentChannel.id} companyId={selectedCompanyId} section="c" channel={currentChannel} agentsById={agentsById} channelsFirst={channelsFirst} viewerId={userId} onSettings={openSettings} onJoin={(c) => toggleJoin.mutate(c)} />
     ) : channelsFirst ? (
       !id ? <p className="channel-notice">Channel unavailable</p> : channelsQuery.isPending || channelsQuery.isSuccess && missingChannel.isPending ? <ChannelSkeleton /> :
-        <ChannelLoadError label={`channel ${search.get("name") || id || ""}`} error={channelsQuery.error ?? missingChannel.error}
-          retry={() => { if (channelsQuery.isError) void channelsQuery.refetch(); else void missingChannel.refetch(); }} />
+        (missingChannel.error instanceof ApiError && missingChannel.error.status === 404 && !channelsQuery.error
+          ? <SessionTabUnavailable fallback={<ChannelLoadError label={`channel ${search.get("name") || id}`}
+              error={missingChannel.error} retry={() => void missingChannel.refetch()} />} />
+          : <ChannelLoadError label={`channel ${search.get("name") || id || ""}`} error={channelsQuery.error ?? missingChannel.error}
+              retry={() => { if (channelsQuery.isError) void channelsQuery.refetch(); else void missingChannel.refetch(); }} />)
     ) : channelsQuery.isLoading ? (
       <main className="flex flex-1 items-center justify-center"><Loader2 className="size-4 animate-spin text-muted-foreground" /></main>
     ) : (
@@ -1361,9 +1372,11 @@ export function Channels({ projection }: { projection?: ChannelProjection } = {}
 
   if (channelsFirst) {
     return <Suspense fallback={<ChannelSkeleton />}>
-      <ChannelHome key={workspaceKey} sidebar={collapsed ? null : sidebar} content={content} companyId={selectedCompanyId}
+      <ChannelHome key={workspaceKey} sidebar={collapsed ? null : sidebar} content={channelLanding
+        ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><div className="max-h-1/2 shrink-0 overflow-y-auto px-4 py-3"><NeedsYouPanel companyId={selectedCompanyId} /></div>{content}</div>
+        : content} companyId={selectedCompanyId}
         companyPrefix={selectedCompany?.issuePrefix ?? ""} viewerId={userId} agents={agentsById}
-        label={projection === "conference" ? "Conference room" : currentRoom?.name ?? (currentChannel ? `#${currentChannel.name}` : projection === "direct" ? "Agent chats" : projection === "rooms" ? "Rooms" : "Channels")}
+        label={projection === "conference" ? "Board chat" : currentRoom?.name ?? (currentChannel ? `#${currentChannel.name}` : projection === "direct" ? "Agent chats" : projection === "rooms" ? "Rooms" : "Channels")}
         projection={projection} projectionId={projectionId} channel={currentChannel ?? undefined} room={currentRoom}
         rootIds={currentRoom ? [currentRoom.issueId] : threadDetail?.companyId === selectedCompanyId ? [threadDetail.issueId] : roots}
         settings={settingsKey === workspaceKey} setSettings={(open) => setSettingsKey(open ? workspaceKey : null)}

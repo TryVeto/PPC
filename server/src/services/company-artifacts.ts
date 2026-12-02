@@ -380,6 +380,9 @@ export function companyArtifactsService(db: Db, storage?: StorageService) {
             ? [sql`${issueDocuments.key} not like ${`${ARTIFACT_REVIEW_DOCUMENT_KEY_PREFIX}%`}`]
             : []),
         ];
+        if (query.artifactId) {
+          documentConditions.push(query.artifactId.startsWith("document:") ? eq(documents.id, query.artifactId.slice(9)) : sql`false`);
+        }
         const documentSortDate = query.starred
           ? sql<Date>`${documentMemberships.starredAt}`
           : sql<Date>`${documents.updatedAt}`;
@@ -518,6 +521,9 @@ export function companyArtifactsService(db: Db, storage?: StorageService) {
         }
         // Agent filter applies to the listed rows only; the attachment dedupe
         // below stays company-wide so a work product's file never re-lists.
+        if (query.artifactId) {
+          workProductConditions.push(query.artifactId.startsWith("work_product:") ? eq(issueWorkProducts.id, query.artifactId.slice(13)) : sql`false`);
+        }
         if (query.agentId) workProductConditions.push(eq(workProductAgent.id, query.agentId));
         if (q) {
           const searchCondition = sql`(
@@ -639,6 +645,9 @@ export function companyArtifactsService(db: Db, storage?: StorageService) {
         const attachmentCursor = groupBy
           ? undefined
           : cursorCondition(sql<Date>`${issueAttachments.updatedAt}`, attachmentArtifactId, cursor);
+        if (query.artifactId) {
+          attachmentConditions.push(query.artifactId.startsWith("attachment:") ? eq(issueAttachments.id, query.artifactId.slice(11)) : sql`false`);
+        }
         const attachmentKind = contentTypeKindCondition(sql<string>`${assets.contentType}`, query.kind);
         if (attachmentCursor) attachmentConditions.push(attachmentCursor);
         if (groupBy === "task" && query.groupIssueId) attachmentConditions.push(eq(issues.id, query.groupIssueId));

@@ -57,6 +57,8 @@ const AuthPage = lazy(() => import("./pages/Auth").then((module) => ({ default: 
 const BoardClaimPage = lazy(() => import("./pages/BoardClaim").then((module) => ({ default: module.BoardClaimPage })));
 const CliAuthPage = lazy(() => import("./pages/CliAuth").then((module) => ({ default: module.CliAuthPage })));
 const InviteLandingPage = lazy(() => import("./pages/InviteLanding").then((module) => ({ default: module.InviteLandingPage })));
+const Canvases = lazy(() => import("./pages/Canvases"));
+const Canvas = lazy(() => import("./pages/Canvas"));
 const ChatIdentityConfirm = lazy(() => import("./pages/apps/chat/ChatIdentityConfirm").then((module) => ({ default: module.ChatIdentityConfirm })));
 const PaperclipCloudOAuthHandoffPage = lazy(() => import("./pages/apps/PaperclipCloudOAuthHandoff").then((module) => ({ default: module.PaperclipCloudOAuthHandoffPage })));
 const McpConnectPage = lazy(() => import("./pages/McpConnect").then((module) => ({ default: module.McpConnectPage })));
@@ -126,7 +128,6 @@ const CompanyConnections = lazy(() => import("./pages/CompanyConnections").then(
 const SettingsUsage = lazy(() => import("./pages/SettingsUsage").then((module) => ({ default: module.SettingsUsage })));
 const SettingsAppearance = lazy(() => import("./pages/SettingsAppearance").then((module) => ({ default: module.SettingsAppearance })));
 const SettingsSnippets = lazy(() => import("./pages/SettingsSnippets").then((module) => ({ default: module.SettingsSnippets })));
-const SettingsShortcuts = lazy(() => import("./pages/SettingsShortcuts").then((module) => ({ default: module.SettingsShortcuts })));
 const CompanyInstructions = lazy(() => import("./pages/CompanyInstructions").then((module) => ({ default: module.CompanyInstructions })));
 const CompanyLabels = lazy(() => import("./pages/CompanyLabels").then((module) => ({ default: module.CompanyLabels })));
 const CompanyEnvironments = lazy(() => import("./pages/CompanyEnvironments").then((module) => ({ default: module.CompanyEnvironments })));
@@ -157,6 +158,8 @@ const PersonalExperimentalSettings = lazy(() => import("./pages/InstanceExperime
 const InstanceAccess = lazy(() => import("./pages/InstanceAccess").then((module) => ({ default: module.InstanceAccess })));
 const ProfileSettings = lazy(() => import("./pages/ProfileSettings").then((module) => ({ default: module.ProfileSettings })));
 const NotificationSettings = lazy(() => import("./pages/NotificationSettings").then((module) => ({ default: module.NotificationSettings })));
+const PreferencesSettings = lazy(() => import("./pages/PreferencesSettings").then((module) => ({ default: module.PreferencesSettings })));
+const ShortcutsSettings = lazy(() => import("./pages/ShortcutsSettings").then((module) => ({ default: module.ShortcutsSettings })));
 const FinanceSettings = lazy(() => import("./pages/FinanceSettings").then((module) => ({ default: module.FinanceSettings })));
 const PluginManager = lazy(() => import("./pages/PluginManager").then((module) => ({ default: module.PluginManager })));
 const PluginSettings = lazy(() => import("./pages/PluginSettings").then((module) => ({ default: module.PluginSettings })));
@@ -210,12 +213,13 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="company/settings/agents/:providerSlug" element={<AiProviderSettings />} />
       <Route path="company/settings/connections" element={<CompanyConnections />} />
       <Route path="company/settings/notifications" element={<NotificationSettings />} />
+      <Route path="company/settings/preferences" element={<PreferencesSettings />} />
+      <Route path="company/settings/shortcuts" element={<ShortcutsSettings />} />
       <Route path="company/settings/finance" element={<FinanceSettings />} />
       <Route path="company/settings/instructions" element={<CompanyInstructions />} />
       <Route path="company/settings/usage" element={<SettingsUsage />} />
       <Route path="company/settings/appearance" element={<SettingsAppearance />} />
       <Route path="company/settings/snippets" element={<SettingsSnippets />} />
-      <Route path="company/settings/shortcuts" element={<SettingsShortcuts />} />
       <Route path="company/settings/labels" element={<CompanyLabels />} />
       <Route path="company/settings/environments" element={<Navigate to="/company/settings/instance/environments" replace />} />
       <Route path="company/settings/cloud-upstream" element={<Navigate to="/company/export" replace />} />
@@ -430,6 +434,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       </Route>
       <Route path="ideas" element={<Ideas />} />
       <Route path="goals" element={<Goals />} />
+      <Route path="canvases" element={<Canvases />} />
+      <Route path="canvases/:canvasId" element={<Canvas />} />
       <Route path="wiki/:page?" element={<Wiki />} />
       <Route path="retros" element={<Retros />} />
       <Route path="goals/:goalId" element={<GoalDetail />} />
@@ -888,6 +894,8 @@ export function App() {
           <Route path="tasks" element={<UnprefixedBoardRedirect />} />
           <Route path="issues/:issueId" element={<UnprefixedBoardRedirect />} />
           <Route path="approvals/:approvalId" element={<UnprefixedBoardRedirect />} />
+          <Route path="canvases" element={<UnprefixedBoardRedirect />} />
+          <Route path="canvases/:canvasId" element={<UnprefixedBoardRedirect />} />
           <Route path="routines" element={<UnprefixedBoardRedirect />} />
           <Route path="routines/:routineId" element={<UnprefixedBoardRedirect />} />
           <Route path="cases" element={<UnprefixedBoardRedirect />} />

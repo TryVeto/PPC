@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useSessionTabs } from "./session-tabs/SessionTabsContext";
+import { useState, type ReactNode } from "react";
 import { StarToggle } from "./StarToggle";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Bookmark, Compass, Hash, Inbox, Plus, SquarePlus, UsersRound } from "lucide-react";
@@ -69,6 +70,15 @@ function ThreadsInbox({ companyId, selectedId, onNavigate }: { companyId: string
   );
 }
 
+function SidebarPlace({ tabs, to, active, className, navigate, onNavigate, children }: {
+  tabs: boolean; to: string; active: boolean; className: string;
+  navigate: ReturnType<typeof useNavigate>; onNavigate?: () => void; children: ReactNode;
+}) {
+  return tabs ? <Link to={to} aria-current={active} className={className}
+    onClick={(event) => { if (!event.defaultPrevented) onNavigate?.(); }}>{children}</Link>
+    : <button type="button" aria-current={active} onClick={() => { navigate(to); onNavigate?.(); }} className={className}>{children}</button>;
+}
+
 function ChannelRows({ channels, currentChannelId, onNavigate, starsKey }: {
   channels: Channel[];
   currentChannelId: string | null;
@@ -88,6 +98,7 @@ function ChannelRows({ channels, currentChannelId, onNavigate, starsKey }: {
     (starredIds.has(channel.id) ? starred : rest).push(channel);
   }
   const navigate = useNavigate();
+  const tabs = useSessionTabs();
 
   function setStarred(id: string, value: boolean) {
     const next = new Set(starredIds);
@@ -103,12 +114,11 @@ function ChannelRows({ channels, currentChannelId, onNavigate, starsKey }: {
     const unread = channel.unreadThreadCount > 0;
     return (
       <div key={channel.id} className="group flex min-w-0 items-center">
-        <button type="button" aria-current={channel.id === currentChannelId}
-          onClick={() => { navigate(`/channels/c/${channel.id}`); onNavigate?.(); }}
-          className={cn(rowButton, "min-w-0")}>
+        <SidebarPlace tabs={!!tabs} to={`/channels/c/${channel.id}`} active={channel.id === currentChannelId}
+          navigate={navigate} onNavigate={onNavigate} className={cn(rowButton, "min-w-0")}>
           <Hash className="size-4 shrink-0" />
           <span className={cn("truncate", unread && "font-semibold text-foreground")}>{channel.name}</span>
-        </button>
+        </SidebarPlace>
         {starsKey && <StarToggle resourceName={channel.name} starred={starredIds.has(channel.id)}
           onToggle={(value) => setStarred(channel.id, value)} />}
       </div>
@@ -165,6 +175,7 @@ export function ChannelsSidebar({
   conferenceSelected?: boolean;
 }) {
   const navigate = useNavigate();
+  const tabs = useSessionTabs();
   const joined = channels.filter((c) => c.joined);
   const starsKey = channelsFirst && viewerId ? `paperclip:channel-stars:${companyId}:${viewerId}` : null;
   return (
@@ -184,26 +195,26 @@ export function ChannelsSidebar({
           {!channelsFirst && <button
             type="button"
             onClick={() => { onNewThread(); onNavigate?.(); }}
-            className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent active:scale-[0.97]"
+            className="button-press flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent"
           >
             <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"><Plus className="size-[13px]" /></span>
             New thread
             <Kbd reveal keys="N" />
           </button>}
-          <button type="button" aria-current={section === "unread" || section === "chats"} onClick={() => { navigate("/channels/unread"); onNavigate?.(); }} className={cn(rowButton, "mt-2")}>
+          <SidebarPlace tabs={!!tabs} to="/channels/unread" active={section === "unread" || section === "chats"} navigate={navigate} onNavigate={onNavigate} className={cn(rowButton, "mt-2")}>
             <Inbox className="size-[17px]" />Unread
             {unreadCount > 0 ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{unreadCount}</span> : null}
-          </button>
-          <button type="button" aria-current={section === "saved"} onClick={() => { navigate("/channels/saved"); onNavigate?.(); }} className={rowButton}>
+          </SidebarPlace>
+          <SidebarPlace tabs={!!tabs} to="/channels/saved" active={section === "saved"} navigate={navigate} onNavigate={onNavigate} className={rowButton}>
             <Bookmark className="size-[17px]" />Saved
-          </button>
+          </SidebarPlace>
           {!channelsFirst && <span className="mt-6 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Channels</span>}
           <button type="button" onClick={onNewChannel} className={rowButton}>
             <SquarePlus className="size-[17px]" />New channel
           </button>
-          <button type="button" aria-current={section === "browse"} onClick={() => { navigate("/channels/browse"); onNavigate?.(); }} className={rowButton}>
+          <SidebarPlace tabs={!!tabs} to="/channels/browse" active={section === "browse"} navigate={navigate} onNavigate={onNavigate} className={rowButton}>
             <Compass className="size-[17px]" />Browse channels
-          </button>
+          </SidebarPlace>
           {channelsFirst && channelLoading && <ChannelSkeleton label="Loading channels" />}
           {channelsFirst && channelError != null && retryChannels && <ChannelLoadError label="channels" error={channelError} retry={retryChannels} />}
           {channelsFirst && roomsLoading && <ChannelSkeleton label="Loading rooms" />}

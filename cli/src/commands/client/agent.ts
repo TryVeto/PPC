@@ -1,7 +1,8 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import {
   agentSkillSyncSchema,
   createAgentSchema,
+  AGENT_TYPES,
   resetAgentSessionSchema,
   updateAgentInstructionsBundleSchema,
   updateAgentInstructionsPathSchema,
@@ -62,6 +63,7 @@ interface AgentWakeOptions extends BaseClientOptions {
 
 interface AgentJsonPayloadOptions extends BaseClientOptions {
   runner?: "auto" | "paperclip" | "legacy";
+  agentType?: Agent["agentType"];
   companyId?: string;
   payloadJson: string;
 }
@@ -318,6 +320,8 @@ export function registerAgentCommands(program: Command): void {
                 id: row.id,
                 name: row.name,
                 role: row.role,
+                agentType: row.agentType ?? "primary",
+                isDefault: row.isDefault ?? false,
                 status: row.status,
                 reportsTo: row.reportsTo,
                 budgetMonthlyCents: row.budgetMonthlyCents,
@@ -354,11 +358,12 @@ export function registerAgentCommands(program: Command): void {
       .description("Create an agent from a JSON payload")
       .option("-C, --company-id <id>", "Company ID")
       .requiredOption("--payload-json <json>", "CreateAgent JSON payload")
+      .addOption(new Option("--agent-type <type>", "Agent type").choices(AGENT_TYPES))
       .option("--runner <runner>", "Runner: auto (default), paperclip, or legacy")
       .action(async (opts: AgentJsonPayloadOptions) => {
         try {
           const ctx = resolveCommandContext(opts, { requireCompany: true });
-          const payload = createAgentSchema.parse({ ...parseJsonObject(opts.payloadJson), ...(opts.runner ? { runner: opts.runner } : {}) });
+          const payload = createAgentSchema.parse({ ...parseJsonObject(opts.payloadJson), ...(opts.runner ? { runner: opts.runner } : {}), ...(opts.agentType ? { agentType: opts.agentType } : {}) });
           const created = await ctx.api.post<Agent>(apiPath`/api/companies/${ctx.companyId}/agents`, payload);
           printOutput(created, { json: ctx.json });
         } catch (err) {
@@ -374,11 +379,12 @@ export function registerAgentCommands(program: Command): void {
       .description("Create an agent hire request")
       .option("-C, --company-id <id>", "Company ID")
       .requiredOption("--payload-json <json>", "CreateAgentHire JSON payload")
+      .addOption(new Option("--agent-type <type>", "Agent type").choices(AGENT_TYPES))
       .option("--runner <runner>", "Runner: auto (default), paperclip, or legacy")
       .action(async (opts: AgentJsonPayloadOptions) => {
         try {
           const ctx = resolveCommandContext(opts, { requireCompany: true });
-          const result = await ctx.api.post(apiPath`/api/companies/${ctx.companyId}/agent-hires`, { ...parseJsonObject(opts.payloadJson), ...(opts.runner ? { runner: opts.runner } : {}) });
+          const result = await ctx.api.post(apiPath`/api/companies/${ctx.companyId}/agent-hires`, { ...parseJsonObject(opts.payloadJson), ...(opts.runner ? { runner: opts.runner } : {}), ...(opts.agentType ? { agentType: opts.agentType } : {}) });
           printOutput(result, { json: ctx.json });
         } catch (err) {
           handleCommandError(err);
@@ -393,12 +399,30 @@ export function registerAgentCommands(program: Command): void {
       .description("Update an agent from a JSON payload")
       .argument("<agentId>", "Agent ID")
       .requiredOption("--payload-json <json>", "UpdateAgent JSON payload")
+      .addOption(new Option("--agent-type <type>", "Agent type").choices(AGENT_TYPES))
       .action(async (agentId: string, opts: AgentJsonPayloadOptions) => {
         try {
           const ctx = resolveCommandContext(opts);
-          const payload = updateAgentSchema.parse(parseJson(opts.payloadJson));
+          const payload = updateAgentSchema.parse(opts.agentType
+            ? { ...parseJsonObject(opts.payloadJson), agentType: opts.agentType }
+            : parseJson(opts.payloadJson));
           const updated = await ctx.api.patch<Agent>(apiPath`/api/agents/${agentId}`, payload);
           printOutput(updated, { json: ctx.json });
+        } catch (err) {
+          handleCommandError(err);
+        }
+      }),
+  );
+
+  addCommonClientOptions(
+    agent
+      .command("make-default")
+      .description("Set the company default primary agent")
+      .argument("<agentId>", "Agent ID")
+      .action(async (agentId: string, opts: BaseClientOptions) => {
+        try {
+          const ctx = resolveCommandContext(opts);
+          printOutput(await ctx.api.post<Agent>(apiPath`/api/agents/${agentId}/make-default`, {}), { json: ctx.json });
         } catch (err) {
           handleCommandError(err);
         }

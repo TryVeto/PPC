@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { eq } from "drizzle-orm";
 import { companies, type Db } from "@paperclipai/db";
+import { callCanvasTool, canvasToolDefinitions } from "../services/canvas-tools.js";
 import { projectToolContext } from "../services/project-tool-context.js";
 import { callProjectTool, projectToolDefinitions } from "../services/project-tools.js";
 import { assertCompanyAccess } from "./authz.js";
@@ -16,11 +17,17 @@ export function projectToolRoutes(db: Db) {
     const send = (result: unknown) => res.json({ jsonrpc: "2.0", id, result });
     if (method === "initialize") return send({ protocolVersion: "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "paperclip-project-tools", version: "1" } });
     if (method === "notifications/initialized") return res.status(202).end();
-    const definitions = projectToolDefinitions(context.issue.workMode, true);
+    const canvasDefinitions = canvasToolDefinitions(["standard", "skill_test"].includes(context.issue.workMode));
+    const definitions = [...projectToolDefinitions(context.issue.workMode, true), ...canvasDefinitions];
     if (method === "tools/list") return send({ tools: definitions });
     if (method !== "tools/call") return res.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
     try {
       if (!definitions.some(tool => tool.name === params?.name)) throw forbidden("Tool is unavailable in this mode");
+      if (canvasDefinitions.some(tool => tool.name === params.name)) {
+        if (params.name === "canvas_add") await projectToolContext(db, req.actor, true, "Canvas");
+        const result = await callCanvasTool(db, context.run.companyId, context.run.agentId, params.name, params.arguments ?? {});
+        return send({ content: [{ type: "text", text: "text" in result ? result.text : JSON.stringify(result) }], structuredContent: result });
+      }
       const apiUrl = process.env.PAPERCLIP_API_URL;
       if (!apiUrl) throw new Error("Paperclip API origin is unavailable");
       const result = await callProjectTool({

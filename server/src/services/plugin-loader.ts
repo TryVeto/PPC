@@ -1,5 +1,5 @@
 import { resolveBundledPluginRuntimeLoader } from "./bundled-plugin-runtime.js";
-import { finishServiceShutdown } from "../shutdown.js";
+import { runBoundedShutdownStep } from "../shutdown.js";
 /**
  * PluginLoader — discovery, installation, and runtime activation of plugins.
  *
@@ -699,7 +699,7 @@ export interface PluginLoader {
    *
    * **Requires** `PluginRuntimeServices` to have been provided at construction.
    */
-  shutdownAll(): Promise<void>;
+  shutdownAll(signal?: "SIGINT" | "SIGTERM"): Promise<void>;
 
   /**
    * Whether runtime services are available for plugin activation.
@@ -2246,8 +2246,7 @@ export function pluginLoader(
 
     stopActivationTimeoutRecovery,
 
-    async shutdownAll(): Promise<void> {
-      await stopActivationTimeoutRecovery();
+    async shutdownAll(signal = "SIGTERM"): Promise<void> {
       if (!runtimeServices) {
         throw new Error(
           "Cannot shutdownAll: no PluginRuntimeServices provided.",
@@ -2258,7 +2257,13 @@ export function pluginLoader(
 
       const { workerManager, jobScheduler } = runtimeServices;
 
-      await finishServiceShutdown(() => jobScheduler.stop(), () => workerManager.stopAll());
+      // Recovery and scheduled work may be waiting on I/O. Give them a chance
+      // to finish, but still stop the workers if either cannot settle.
+      await runBoundedShutdownStep({
+        step: "plugin_work_drain", signal, timeoutMs: 2_000, log,
+        run: () => Promise.all([stopActivationTimeoutRecovery(), jobScheduler.stop()]),
+      });
+      await workerManager.stopAll();
 
       log.info("plugin-loader: all plugins shut down");
     },
@@ -2468,6 +2473,7 @@ export function pluginLoader(
         workerOptions.execArgv = ["--import", DEV_TSX_LOADER_PATH];
       }
 
+      if (shuttingDown) return { plugin: activePlugin, success: false, error: "Plugin loader is shutting down", registered };
       await workerManager.startWorker(pluginId, workerOptions);
       registered.worker = true;
 

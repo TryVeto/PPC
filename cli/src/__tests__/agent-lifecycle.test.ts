@@ -111,6 +111,22 @@ describe("agent lifecycle commands", () => {
     expect(JSON.parse(fetchMock.mock.calls[2]![1].body).runner).toBe("paperclip");
   });
 
+  it("passes agent types on create, hire and update and calls the company default action", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse()));
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = JSON.stringify({ name: "Researcher", adapterType: "codex_local" });
+    await run(["agent", "create", "-C", COMPANY_ID, "--payload-json", payload, "--agent-type", "subagent"]);
+    await run(["agent", "hire", "-C", COMPANY_ID, "--payload-json", payload, "--agent-type", "subagent"]);
+    await run(["agent", "update", AGENT_ID, "--payload-json", "{}", "--agent-type", "primary"]);
+    await run(["agent", "make-default", AGENT_ID]);
+    expect(fetchMock.mock.calls.slice(0, 3).map(([, init]) => JSON.parse(init.body).agentType))
+      .toEqual(["subagent", "subagent", "primary"]);
+    expect(fetchMock.mock.calls[3]).toEqual([
+      `http://localhost:3100/api/agents/${AGENT_ID}/make-default`,
+      expect.objectContaining({ method: "POST" }),
+    ]);
+  });
+
   it("wraps configuration, runtime, skills, and instructions endpoints", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse()));
     vi.stubGlobal("fetch", fetchMock);

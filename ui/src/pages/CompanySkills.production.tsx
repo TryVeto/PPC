@@ -851,9 +851,7 @@ function SkillCard({
       role="button"
       tabIndex={0}
       className={cn(
-        // Quiet interactive-card affordance (DECISION-SHEET: one recipe for
-        // clickable cards): pointer cursor, border darkens, slight lift.
-        "group flex h-full min-h-(--sz-11_5rem) flex-col rounded-lg border border-border bg-card p-4 text-left cursor-pointer transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "clickable-card group flex h-full min-h-(--sz-11_5rem) flex-col rounded-lg border border-border bg-card p-4 text-left cursor-pointer hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         card.required && "bg-muted/30",
       )}
     >
@@ -3575,8 +3573,8 @@ export function SkillDetailPage({
                   <span className="truncate font-mono text-foreground">{currentPin ?? "untracked"}</span>
                 </div>
                 <Button variant="outline" size="sm" className="w-full" onClick={onCheckUpdates} disabled={checkUpdatesPending || updateStatusLoading}>
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate ? (
                   <Button size="sm" className="w-full" onClick={onInstallUpdate} disabled={installUpdatePending}>
@@ -3872,8 +3870,8 @@ function SkillPane({
                   onClick={onCheckUpdates}
                   disabled={checkUpdatesPending || updateStatusLoading}
                 >
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate && (
                   <Button

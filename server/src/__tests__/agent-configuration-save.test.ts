@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import express from "express";
@@ -17,6 +17,7 @@ import { createLocalDiskStorageProvider } from "../storage/local-disk-provider.j
 import { aiConnectionService } from "../services/ai-connections.js";
 import * as environmentTests from "../services/agent-environment-test.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
+import { routeApp, seedCompanyWithBoardAccess } from "./helpers/route-test-harness.js";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 
 const support = await getEmbeddedPostgresTestSupport();
@@ -75,6 +76,79 @@ describePostgres("agent configuration save latency", () => {
   afterAll(async () => {
     await database?.cleanup(); vi.unstubAllEnvs();
     if (home) await rm(home, { recursive: true, force: true });
+  });
+
+  it("migrates pre-existing agents to primary without selecting a company default", async () => {
+    const migration = await readFile(new URL("../../../packages/db/src/migrations/0532_agent_types.sql", import.meta.url), "utf8");
+    const connection = await db.$client.reserve();
+    try {
+      await connection`create temporary table agents (id integer primary key, company_id integer not null)`;
+      await connection`insert into agents (id, company_id) values (1, 1), (2, 1)`;
+      const statements = migration.split("--> statement-breakpoint");
+      for (let replay = 0; replay < 2; replay++) {
+        for (const statement of statements) await connection.unsafe(statement);
+      }
+      expect(await connection`select agent_type, is_default from agents order by id`)
+        .toMatchObject([{ agent_type: "primary", is_default: false }, { agent_type: "primary", is_default: false }]);
+    } finally {
+      await connection`drop table if exists pg_temp.agents`;
+      connection.release();
+    }
+  });
+
+  it("keeps one primary default per company and refuses subagents", async () => {
+    const owner = await seedCompanyWithBoardAccess(db, "Agent defaults");
+    const other = await seedCompanyWithBoardAccess(db, "Other defaults");
+    const [first, second, worker, otherAgent] = await db.insert(agents).values([
+      { companyId: owner.companyId, name: "First" },
+      { companyId: owner.companyId, name: "Second" },
+      { companyId: owner.companyId, name: "Worker", agentType: "subagent" },
+      { companyId: other.companyId, name: "Other", isDefault: true },
+    ]).returning();
+    expect(first).toMatchObject({ agentType: "primary", isDefault: false });
+    const api = routeApp(db, owner.actor, agentRoutes);
+    const makeDefault = (id: string) => request(api).post(`/api/agents/${id}/make-default`);
+    const [one, two] = await Promise.all([makeDefault(first.id), makeDefault(second.id)]);
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(two.status, JSON.stringify(two.body)).toBe(200);
+    const readDefaults = () => db.select({ id: agents.id }).from(agents)
+      .where(and(eq(agents.companyId, owner.companyId), eq(agents.isDefault, true)));
+    const defaults = await readDefaults();
+    expect(defaults).toHaveLength(1);
+    expect([first.id, second.id]).toContain(defaults[0]!.id);
+    expect(await db.select({ isDefault: agents.isDefault }).from(agents).where(eq(agents.id, otherAgent.id)))
+      .toEqual([{ isDefault: true }]);
+    const blocked = await makeDefault(worker.id);
+    expect(blocked.status).toBe(422);
+    expect(blocked.body.error).toMatch(/subagent cannot be the company default/i);
+    const demotion = await request(api).patch(`/api/agents/${defaults[0]!.id}`).send({ agentType: "subagent" });
+    expect(demotion.status, JSON.stringify(demotion.body)).toBe(409);
+    expect(demotion.body.error).toMatch(/choose another default/i);
+    expect(await readDefaults()).toEqual(defaults);
+    const roster = await request(api).get(`/api/companies/${owner.companyId}/agents`);
+    expect(roster.status).toBe(200);
+    expect(roster.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: defaults[0]!.id, agentType: "primary", isDefault: true }),
+      expect.objectContaining({ id: worker.id, agentType: "subagent", isDefault: false }),
+    ]));
+    expect((await db.select().from(activityLog).where(and(
+      eq(activityLog.companyId, owner.companyId), eq(activityLog.action, "agent.made_default"),
+    )))).toHaveLength(2);
+  });
+
+  it.each(["", "/threads"])("refuses a new human chat with a subagent (%s) and still supports assigning a task to it", async suffix => {
+    await db.update(agents).set({ agentType: "subagent" }).where(eq(agents.id, agent.id));
+    const chats = routeApp(db, {
+      type: "board", source: "local_implicit", userId, companyIds: [agent.companyId], memberships: [], isInstanceAdmin: true,
+    }, () => issueRoutes(db, createStorageService(createLocalDiskStorageProvider(path.join(home, "storage")))));
+    const opened = await request(chats).post(`/api/companies/${agent.companyId}/chats/${agent.id}${suffix}`)
+      .send(suffix ? { requestId: randomUUID(), title: "New thread" } : {});
+    expect(opened.status, JSON.stringify(opened.body)).toBe(422);
+    expect(opened.body.error).toMatch(/choose a primary agent/i);
+    const task = await issueServices.issueService(db).create(agent.companyId, {
+      title: "Research request", status: "todo", assigneeAgentId: agent.id, createdByAgentId: agent.id,
+    });
+    expect(task.assigneeAgentId).toBe(agent.id);
   });
 
   it("saves an installed healthy account without allocating a computer or sending a prompt", async () => {

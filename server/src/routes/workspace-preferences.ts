@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { companies, type Db } from "@paperclipai/db";
 import { eq } from "drizzle-orm";
-import { updateSnippetsSchema, updateWorkspacePreferenceSchema } from "@paperclipai/shared";
+import { updateSnippetsSchema, updateWorkspacePreferenceSchema, type UpdateWorkspacePreference } from "@paperclipai/shared";
 import { forbidden, notFound } from "../errors.js";
 import { validate } from "../middleware/validate.js";
 import { snippetService } from "../services/snippets.js";
@@ -38,9 +38,16 @@ export function workspacePreferenceRoutes(db: Db) {
   router.put(companyPath, validate(updateWorkspacePreferenceSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     await assertAuditCompany(req, companyId);
+    const body = req.body as UpdateWorkspacePreference;
     res.json(await svc.set(companyId, req.actor.userId!, {
-      coordinatorWorkspaceEnabled: req.body.coordinatorWorkspaceEnabled,
-      timeZone: req.body.timeZone,
+      coordinatorWorkspaceEnabled: body.coordinatorWorkspaceEnabled,
+      timeZone: body.timeZone,
+      timeZoneSetByUser: body.timeZoneSetByUser,
+      preferredName: body.preferredName,
+      city: body.city,
+      country: body.country,
+      notes: body.notes,
+      enterWhileWorking: body.enterWhileWorking,
     }));
   });
   router.use([snippetPath, snippetSavePath], (req, _res, next) => {

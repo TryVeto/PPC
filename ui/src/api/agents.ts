@@ -124,6 +124,8 @@ export const agentsApi = {
   adoptAiConnection: (agentId: string, interactionId: string, connectionId: string, companyId: string) =>
     api.post<ConnectionIntentInteraction>(withCompanyScope(`/agents/${agentId}/connection-intents/${interactionId}/adopt`, companyId), { connectionId }),
 
+  makeDefault: (id: string, companyId: string) =>
+    api.post<Agent>(agentPath(id, companyId, "/make-default"), {}),
   list: (companyId: string) => api.get<Agent[]>(`/companies/${companyId}/agents`),
   org: (companyId: string) => api.get<OrgNode[]>(`/companies/${companyId}/org`),
   listConfigurations: (companyId: string) =>
@@ -201,6 +203,10 @@ export const agentsApi = {
   listKeys: (id: string, companyId?: string) => api.get<AgentKey[]>(agentPath(id, companyId, "/keys")),
   skills: (id: string, companyId?: string) =>
     api.get<AgentSkillSnapshot>(agentPath(id, companyId, "/skills")),
+  assignedSkills: (id: string, companyId: string) => {
+    const path = agentPath(id, companyId, "/skills");
+    return api.get<{ desiredSkills: string[] }>(path + (path.includes("?") ? "&" : "?") + "view=assigned");
+  },
   syncSkills: (
     id: string,
     desiredSkills: Array<string | AgentDesiredSkillEntry>,

@@ -785,6 +785,8 @@ export {
 
 export {
   createCostEventSchema, createServiceCostEventSchema,
+  costEventStatusSchema, listCostEventsSchema,
+  type CostEventStatus, type ListCostEvents,
   updateBudgetSchema,
   type CreateCostEvent,
   type UpdateBudget,

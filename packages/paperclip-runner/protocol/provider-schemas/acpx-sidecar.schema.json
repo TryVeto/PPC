@@ -164,7 +164,8 @@
       "type": "object",
       "required": ["readOnly"],
       "properties": {
-        "readOnly": { "type": "boolean" }
+        "readOnly": { "type": "boolean" },
+        "disableCodexProjectInstructions": { "const": true }
       },
       "additionalProperties": false
     },

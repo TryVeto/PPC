@@ -1,7 +1,10 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { ChannelSkeleton } from "@/components/channel-workspace/ChannelStates";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentChatsApi } from "@/api/agentChats";
 import { agentsApi } from "@/api/agents";
 import { authApi } from "@/api/auth";
@@ -113,9 +116,9 @@ export function AgentChat({ embeddedRef, onIssue, onAgent }: {
     creating.current = null;
   }, [selectedCompanyId, userId, agent?.id]);
   useEffect(() => {
-    if (enabled && agent && session.isSuccess && chat.isSuccess)
+    if (enabled && agent && session.isSuccess && chat.isSuccess && (isPrimaryAgent(agent) || chat.data))
       recordAgentChatVisit(agent.companyId, userId, agent.id, chat.data?.id ?? null);
-  }, [enabled, agent?.id, agent?.companyId, userId, session.isSuccess, chat.isSuccess, chat.data?.id]);
+  }, [enabled, agent?.id, agent?.companyId, userId, session.isSuccess, chat.isSuccess, chat.data?.id, agent?.agentType]);
   const ensureIssue = useCallback(async () => {
     if (!agent || !selectedCompanyId) throw new Error("Agent not found");
     if (chat.data) return chat.data;
@@ -151,8 +154,8 @@ export function AgentChat({ embeddedRef, onIssue, onAgent }: {
       </p>
     );
   const failed = [agentsView, chatView, ...(rosterAgent ? [] : [historyView])].find((view) => view.kind === "error");
-  if (failed)
-    return (
+  if (failed) {
+    const fallback = (
       <QueryErrorState
         size="page"
         error={failed.error}
@@ -161,12 +164,18 @@ export function AgentChat({ embeddedRef, onIssue, onAgent }: {
         retrying={failed.isFetching}
       />
     );
-  if (!agent)
-    return <p className="text-sm text-destructive">Agent not found.</p>;
+    return failed !== agentsView && failed.error instanceof ApiError && failed.error.status === 404
+      ? <SessionTabUnavailable label="Agent chat" fallback={fallback} /> : fallback;
+  }
+  if (!agent) return <SessionTabUnavailable label="Agent chat"
+    fallback={<p className="text-sm text-destructive">Agent not found.</p>} />;
   if (chat.isPending)
     return embeddedRef !== undefined ? <ChannelSkeleton /> : (
       <p className="text-sm text-muted-foreground">Loading conversation…</p>
     );
+  if (!chat.data && !isPrimaryAgent(agent)) {
+    return <p className="text-sm text-muted-foreground">Choose a primary agent to start a chat.</p>;
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <AgentChatHeader agent={agent} chatIssueId={chat.data?.id ?? null} />

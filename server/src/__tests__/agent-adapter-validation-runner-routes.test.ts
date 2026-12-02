@@ -449,22 +449,28 @@ describe("agent routes adapter validation: runner rollout and upgrades", () => {
     expect(mockLogActivity).not.toHaveBeenCalled();
   });
 
-  it("upgrades a legacy Claude agent with a turn limit, warning instead of rejecting it", async () => {
+  it("names the saved agent when a Runner migration ignores old Claude settings", async () => {
     const existing = await mockAgentService.getById();
     const env = { ANTHROPIC_API_KEY: { type: "plain", value: "synthetic-fixture" } };
     mockAgentService.getById.mockResolvedValue({ ...existing, adapterType: "claude_local",
-      adapterConfig: { model: "claude-opus-5-5", effort: "high", maxTurnsPerRun: 1000,
+      adapterConfig: { model: "claude-opus-5-5", effort: "high", maxTurnsPerRun: 1000, chrome: true,
         dangerouslySkipPermissions: true, timeoutSec: 0, graceSec: 15, env } });
     const app = await createApp();
     const res = await requestApp(app, baseUrl => request(baseUrl)
-      .patch(`/api/agents/${existing.id}`).send({ runner: "paperclip" }));
+      .patch(`/api/agents/${existing.id}`).send({ runner: "paperclip", name: "Release Engineer" }));
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const patch = mockAgentService.update.mock.calls[0][1];
     expect(patch.adapterType).toBe("paperclip_runner");
     expect(patch.adapterConfig).toMatchObject({ provider: "acpx", acpxAgent: "claude", model: "claude-opus-5-5",
       modelReasoningEffort: "high", acpxPermissionMode: "approve-all", timeoutSec: 0, graceSec: 15, env });
     expect(patch.adapterConfig).not.toHaveProperty("maxTurnsPerRun");
-    expect(res.body.configurationWarnings).toEqual([expect.objectContaining({ field: "maxTurnsPerRun", code: "runner_option_ignored" })]);
+    expect(patch.adapterConfig).not.toHaveProperty("chrome");
+    expect(res.body.configurationWarnings).toEqual([
+      expect.objectContaining({ field: "maxTurnsPerRun", code: "runner_option_ignored",
+        message: expect.stringContaining("Release Engineer: Max turns per run") }),
+      expect.objectContaining({ field: "chrome", code: "runner_option_ignored",
+        message: expect.stringContaining("Release Engineer: Chrome integration") }),
+    ]);
   });
 
   it("normalizes legacy skills and permissions when switching to paperclip_runner", async () => {

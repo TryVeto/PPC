@@ -34,6 +34,8 @@ export {
   type RunnerGoalPendingAction,
   type RunnerGoalCapability,
   type RunnerGoalSnapshot,
+  type RunnerGoalGroup,
+  type RunnerGoalListItem,
   type RunnerGoalProjection,
   type RunnerGoalActionRequest,
   type RunnerGoalActionAccepted,
@@ -443,6 +445,7 @@ export {
   AGENT_STATUSES,
   AGENT_ADAPTER_TYPES,
   AGENT_ROLES,
+  AGENT_TYPES,
   AGENT_ROLE_LABELS,
   AGENT_DEFAULT_MAX_CONCURRENT_RUNS,
   WORKSPACE_BRANCH_ROUTINE_VARIABLE,
@@ -681,6 +684,7 @@ export {
   type AgentStatus,
   type AgentAdapterType,
   type AgentRole,
+  type AgentType,
   type AdapterAgnosticKey,
   type AgentIconName,
   type ProjectIconName,
@@ -1423,6 +1427,8 @@ export type {
   BudgetPolicyUpsertInput,
   BudgetIncidentResolutionInput,
   CostEvent,
+  CostEventRow,
+  CostEventPage,
   CostSummary,
   CostDataQualityItem,
   CostDataQualityReport,
@@ -2601,6 +2607,8 @@ export {
   type RotateRoutineTriggerSecret,
   createCostEventSchema,
   createServiceCostEventSchema,
+  costEventStatusSchema,
+  listCostEventsSchema,
   createFinanceEventSchema,
   updateBudgetSchema,
   ASSET_NAMESPACE_MAX_LENGTH,
@@ -2631,6 +2639,8 @@ export {
   searchAdminUsersQuerySchema,
   updateUserCompanyAccessSchema,
   type CreateCostEvent,
+  type CostEventStatus,
+  type ListCostEvents,
   type CreateFinanceEvent,
   type UpdateBudget,
   type CreateAssetImageMetadata,
@@ -3176,7 +3186,7 @@ export * from "./prompt-injection-prevention.js";
 
 export * from "./workspace-provider.js";
 export * from "./workflows.js";
-export { isValidIanaTimeZone, updateWorkspacePreferenceSchema, WORKSPACE_PREFERENCE_TIME_ZONE_MAX_LENGTH, type UpdateWorkspacePreference, type WorkspacePreference } from "./workspace-preferences.js";
+export { ENTER_WHILE_WORKING_MODES, isValidIanaTimeZone, updateWorkspacePreferenceSchema, WORKSPACE_PREFERENCE_NAME_MAX_LENGTH, WORKSPACE_PREFERENCE_NOTES_MAX_LENGTH, WORKSPACE_PREFERENCE_PLACE_MAX_LENGTH, WORKSPACE_PREFERENCE_TIME_ZONE_MAX_LENGTH, type EnterWhileWorkingMode, type UpdateWorkspacePreference, type WorkspacePreference } from "./workspace-preferences.js";
 export { CHAT_RAIL_PIN_LIMIT, chatRailPinSchema, startChatThreadSchema, type ChatRailPreferences } from "./chat-rail.js";
 export * from "./agent-configuration.js";
 export {
@@ -3210,9 +3220,12 @@ export * from "./agent-setup-progress.js";
 export { antigravitySwarmAvailable, antigravitySwarmWorkModeAllows, isAntigravityAgent, parseLeadingUserCommand, SWARM_REQUEST_MAX_CHARS, type LeadingUserCommand } from "./leading-user-command.js";
 export * from "./cloud-inference.js";
 export * from "./upstream-failure-codes.js";
+export { COMPANY_INSTRUCTIONS_MAX_CHARS, repoInstructionFilesSchema, resolveRepoInstructionFiles, updateCompanyInstructionsSchema, type RepoInstructionFiles, type UpdateCompanyInstructions } from "./company-instructions.js";
 
 export * from "./retros.js";
 export * from "./wiki.js";
 export * from "./company-guardrails.js";
 export * from "./job-type-models.js";
 export { SNIPPET_COUNT_MAX, SNIPPET_NAME_MAX, SNIPPET_TEXT_MAX, snippetSchema, updateSnippetsSchema, type PersonalSnippets, type Snippet, type UpdateSnippets } from "./snippets.js";
+
+export * from "./canvas.js";

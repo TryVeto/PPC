@@ -403,9 +403,9 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
     if (!routineTitle) return;
     setBreadcrumbs(
       view === "routine"
-        ? [{ label: "Loops", href: "/routines" }, { label: routineTitle }]
+        ? [{ label: "Routines", href: "/routines" }, { label: routineTitle }]
         : [
-            { label: "Loops", href: "/routines" },
+            { label: "Routines", href: "/routines" },
             { label: routineTitle, href: routinePath(routineId) },
             { label: view === "history" ? "Version history" : "Audit log" },
           ],

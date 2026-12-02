@@ -1,5 +1,6 @@
 import type { AgentAppearance } from "../agent-appearance.js";
 import type { BillingType, CostStatus } from "../constants.js";
+import type { CostEventStatus } from "../validators/cost.js";
 
 export interface CostEvent {
   subscriptionId?: string | null;
@@ -28,6 +29,23 @@ export interface CostEvent {
   reportedUsageJson?: Record<string, unknown> | null;
   occurredAt: Date;
   createdAt: Date;
+}
+
+export interface CostEventRow extends Pick<CostEvent,
+  "id" | "provider" | "model" | "inputTokens" | "outputTokens" | "cachedInputTokens" | "heartbeatRunId"
+> {
+  occurredAt: string;
+  agent: { id: string; name: string } | null;
+  issue: { id: string; identifier: string | null; title: string } | null;
+  project: { id: string; name: string } | null;
+  runAgentId: string | null;
+  status: CostEventStatus;
+  costCents: number | null;
+}
+
+export interface CostEventPage {
+  rows: CostEventRow[];
+  nextOffset: number | null;
 }
 
 export interface CostSummary {

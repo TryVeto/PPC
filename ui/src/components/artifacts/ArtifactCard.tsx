@@ -201,9 +201,11 @@ export function ArtifactCard({ artifact }: ArtifactCardProps) {
       disableIssueQuicklook
       data-testid="artifact-card"
       data-media-kind={artifact.mediaKind}
-      className="group flex flex-col overflow-hidden rounded-lg border border-border bg-card cursor-pointer transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="clickable-card group flex flex-col rounded-lg border border-border bg-card cursor-pointer hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <ArtifactPreview artifact={artifact} />
+      <div className="overflow-hidden rounded-t-lg">
+        <ArtifactPreview artifact={artifact} />
+      </div>
 
       <div className="flex flex-1 flex-col gap-1 p-3">
         <div className="flex h-7 items-start justify-between gap-2">

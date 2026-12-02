@@ -4,7 +4,7 @@ import { useWorkspaceIsolationControls } from "@/hooks/useWorkspaceIsolationCont
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccountBoundMutation } from "@/hooks/useAccountBoundMutation";
-import type { AgentEnvConfig, EnvBinding, IssueWorkMode } from "@paperclipai/shared";
+import type { Agent, AgentEnvConfig, EnvBinding, IssueWorkMode } from "@paperclipai/shared";
 import { useDialog } from "../context/DialogContext";
 import { useCompany } from "../context/CompanyContext";
 import { executionWorkspacesApi } from "../api/execution-workspaces";
@@ -14,6 +14,7 @@ import { instanceSettingsApi } from "../api/instanceSettings";
 import { agentsApi } from "../api/agents";
 import { accessApi } from "../api/access";
 import { authApi } from "../api/auth";
+import { companyDefaultAgent, isPrimaryAgent } from "../lib/agent-chat-targets";
 import { buildCompanyUserInlineOptions, buildMarkdownMentionOptions, isAgentTaskTarget } from "../lib/company-members";
 import { queryKeys } from "../lib/queryKeys";
 import { useNavigate } from "../lib/router";
@@ -605,13 +606,15 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
     || orderedProjects.some(project => project.id === projectId && project.visibility === "private");
 
   const selectedAssignee = useMemo(() => parseAssigneeValue(assigneeValue), [assigneeValue]);
-  const selectedAssigneeAgentId = selectedAssignee.assigneeAgentId;
-  const selectedAssigneeUserId = selectedAssignee.assigneeUserId;
-
-  const selectedAssigneeAgent = useMemo(
-    () => (agents ?? []).find((agent) => agent.id === selectedAssigneeAgentId) ?? null,
-    [agents, selectedAssigneeAgentId],
+  const selectedAgent = useMemo(
+    () => (agents ?? []).find(agent => agent.id === selectedAssignee.assigneeAgentId) ?? null,
+    [agents, selectedAssignee.assigneeAgentId],
   );
+  const subagentSelected = newIssueDefaults.session && selectedAgent && !isPrimaryAgent(selectedAgent);
+  const sessionDefault = subagentSelected ? companyDefaultAgent(agents ?? []) : undefined;
+  const selectedAssigneeAgentId = subagentSelected ? sessionDefault?.id : selectedAssignee.assigneeAgentId;
+  const selectedAssigneeUserId = selectedAssignee.assigneeUserId;
+  const selectedAssigneeAgent = subagentSelected ? sessionDefault ?? null : selectedAgent;
   const assigneeAdapterType = selectedAssigneeAgent?.adapterType ?? null;
   const mentionOptions = useMemo<MentionOption[]>(() => {
     return buildMarkdownMentionOptions({
@@ -1446,7 +1449,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
     setStagedFiles((current) => current.filter((file) => file.id !== id));
   }
 
-  const currentAssignee = selectedAssigneeAgentId ? (agents ?? []).find((a) => a.id === selectedAssigneeAgentId) : null;
+  const currentAssignee = selectedAssigneeAgent;
   const currentAssigneeLowTrust = getTrustPreset(currentAssignee?.permissions) === "low_trust_review";
   const neededUserSecretKeys = useMemo(() => {
     if (!shouldWarnAboutRunUserSecrets(status, selectedAssigneeAgentId)) return [];
@@ -1461,17 +1464,20 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
     && (worktreesLoading || worktreesError || !selectedReusableWorktree);
   const recentAssigneeIds = useMemo(() => getRecentAssigneeIds(), [newIssueOpen]);
   const recentProjectIds = useMemo(() => getRecentProjectIds(), [newIssueOpen]);
+  const sessionTargetsOnly = newIssueDefaults.session === true;
+  const assigneeTargets = useMemo(() => (agents ?? []).filter(agent =>
+    isAgentTaskTarget(agent) && (!sessionTargetsOnly || isPrimaryAgent(agent))), [agents, sessionTargetsOnly]);
   const assigneeOptions = useMemo<InlineEntityOption[]>(
     () => [
       ...currentUserAssigneeOption(currentUserId),
       ...buildCompanyUserInlineOptions(companyMembers?.users, { excludeUserIds: [currentUserId] }),
-      ...sortAgentsByRecency((agents ?? []).filter(isAgentTaskTarget), recentAssigneeIds).map((agent) => ({
+      ...sortAgentsByRecency(assigneeTargets, recentAssigneeIds).map((agent) => ({
         id: assigneeValueFromSelection({ assigneeAgentId: agent.id }),
         label: agent.name,
         searchText: `${agent.name} ${agent.role} ${agent.title ?? ""}`,
       })),
     ],
-    [agents, companyMembers?.users, currentUserId, recentAssigneeIds],
+    [assigneeTargets, companyMembers?.users, currentUserId, recentAssigneeIds],
   );
   // Resolve once after the directory loads, without resetting text typed while
   // the queries were in flight or replacing an explicit/restored assignee.
@@ -1486,11 +1492,12 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
     const recents = scopedRecents.length ? scopedRecents
       : getRecentAssigneeSelectionIds().filter((value) => value.startsWith("agent:"));
     const recent = recents.find((value) => available.has(value));
-    const targets = agents.filter(isAgentTaskTarget);
-    const fallback = targets.find((agent) => agent.id === primaryAgent?.primaryAgentId)
-      ?? targets.find((agent) => agent.role === "ceo") ?? targets[0];
-    setAssigneeValue(recent ?? (fallback ? assigneeValueFromSelection({ assigneeAgentId: fallback.id }) : ""));
-  }, [newIssueOpen, effectiveCompanyId, agents, assigneeOptions, sessionFetched, membersFetched, primaryAgent?.loading, primaryAgent?.primaryAgentId]);
+    const companyDefault = sessionTargetsOnly ? companyDefaultAgent(assigneeTargets) : undefined;
+    const fallback = assigneeTargets.find((agent) => agent.id === primaryAgent?.primaryAgentId)
+      ?? assigneeTargets.find((agent) => agent.role === "ceo") ?? assigneeTargets[0];
+    const defaultValue = (agent: Agent | undefined) => agent ? assigneeValueFromSelection({ assigneeAgentId: agent.id }) : "";
+    setAssigneeValue(companyDefault ? defaultValue(companyDefault) : recent ?? defaultValue(fallback));
+  }, [newIssueOpen, effectiveCompanyId, agents, assigneeOptions, assigneeTargets, sessionTargetsOnly, sessionFetched, membersFetched, primaryAgent?.loading, primaryAgent?.primaryAgentId]);
   useEffect(() => {
     if (!newIssueOpen || !effectiveCompanyId || !defaultProjectPendingRef.current || !projects) return;
     defaultProjectPendingRef.current = false;
@@ -1680,7 +1687,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
               reassignOptions={assigneeOptions}
               modelAgents={modelAgents}
               agentMap={modelAgents}
-              currentAssigneeValue={assigneeValue}
+              currentAssigneeValue={subagentSelected ? assigneeValueFromSelection({ assigneeAgentId: selectedAssigneeAgentId }) : assigneeValue}
               assigneeAdapterOverrides={inheritedOverrides}
               onPendingAssigneeChange={(value) => {
                 if (value === null) return;

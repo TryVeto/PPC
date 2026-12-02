@@ -1,6 +1,6 @@
 import type { Agent, AttentionItem } from "@paperclipai/shared";
 import type { LiveRunForIssue } from "../api/heartbeats";
-import { isAttentionObligationEvidence } from "../lib/attention-obligations";
+import { foldAttentionObligations } from "../lib/attention-obligations";
 
 export type PausedAgentBanner =
   | { kind: "imported"; pausedImportedAgentIds: string[] }
@@ -37,7 +37,8 @@ export function workingRuns(runs: readonly LiveRunForIssue[]): LiveRunForIssue[]
 
 /** The cards that need the viewer: one per obligation, hidden ones left out. */
 export function needsYouItems(items: readonly AttentionItem[] | undefined): AttentionItem[] {
-  return (items ?? []).filter((item) => !item.dismissal?.isActive && !isAttentionObligationEvidence(item));
+  const active = (items ?? []).filter((item) => !item.dismissal?.isActive);
+  return foldAttentionObligations(active).cards;
 }
 
 /** The run's latest status line or assistant output, if it has one. */

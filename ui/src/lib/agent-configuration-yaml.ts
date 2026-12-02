@@ -56,12 +56,13 @@ export function parseAgentConfigurationYaml(source: string): AgentConfigurationI
 }
 
 export function agentConfigurationPatch(document: AgentConfigurationInput, saved: AgentConfigurationSource) {
-  const before = agentConfigurationSpec(saved);
+  // The spec omits the default primary type, so compare the saved type explicitly.
+  const before: Record<string, unknown> = { ...agentConfigurationSpec(saved), agentType: saved.agentType ?? "primary" };
   const patch: Record<string, unknown> = {};
-  for (const key of Object.keys(before) as Array<keyof typeof before>) {
+  for (const key of Object.keys(before)) {
     if (!Object.hasOwn(document.spec, key)) continue;
-    const value = document.spec[key];
-    if (canonicalAgentConfiguration(value) !== canonicalAgentConfiguration(before[key as keyof typeof before])) {
+    const value = document.spec[key as keyof typeof document.spec];
+    if (canonicalAgentConfiguration(value) !== canonicalAgentConfiguration(before[key])) {
       patch[key] = value;
     }
   }

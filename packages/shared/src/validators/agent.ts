@@ -5,6 +5,7 @@ import { BLOCKED_AGENT_MODEL_MESSAGE, isBlockedAgentModel } from "../default-mod
 import {
   AGENT_ICON_NAMES,
   AGENT_ROLES,
+  AGENT_TYPES,
   INBOX_MINE_ISSUE_STATUS_FILTER,
 } from "../constants.js";
 import { agentAdapterTypeSchema } from "../adapter-type.js";
@@ -95,6 +96,7 @@ export const createAgentSchema = z.object({
   setupId: z.string().guid().optional(),
   name: z.string().min(1),
   role: z.enum(AGENT_ROLES).optional().default("general"),
+  agentType: z.enum(AGENT_TYPES).optional(),
   title: z.string().optional().nullable(),
   icon: z.enum(AGENT_ICON_NAMES).optional().nullable(),
   appearance: agentAppearanceSchema.optional(),

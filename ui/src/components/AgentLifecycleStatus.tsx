@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { agentsApi } from "../api/agents";
 import { queryKeys } from "../lib/queryKeys";
 import type { Agent, AgentLifecycleState } from "@paperclipai/shared";
-import { Loader2 } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -53,7 +52,6 @@ export function AgentLifecycleStatus({ agent, onRetry, retryPending, refreshErro
     {refreshError && <p className="text-destructive">Could not refresh agent lifecycle status.</p>}
     {phase && <div className="flex flex-wrap items-center gap-2">
       <Badge variant={agent.lifecycleError ? "destructive" : "secondary"}>
-        {!agent.lifecycleError && <Loader2 aria-hidden="true" className="mr-1 size-3 animate-spin motion-reduce:animate-none" />}
         {agent.lifecycleError ? failedPhases[agent.lifecycleState as keyof typeof failedPhases] : phase[0]}
       </Badge>
       {!agent.lifecycleError && <span className="text-muted-foreground">{phase[1]}</span>}

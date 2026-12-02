@@ -1,5 +1,8 @@
+import { matchSessionStripPath } from "@/lib/session-strip-url";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { OpenChannelPaneContext } from "@/components/channel-workspace/ChannelPaneContext";
 import { agentChatUnavailableReason } from "../lib/agent-chat-availability";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { createUuid } from "@/lib/uuid";
 import { invalidateInteractionRecordViews } from "@/lib/attention-record-views";
@@ -231,7 +234,7 @@ import {
   visibleRunCostUsd,
   visibleRunTokenTotal,
 } from "../lib/utils";
-import { liveBlueBadge } from "../lib/status-colors";
+import { RunningStatus } from "../components/StatusBadge";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { ProjectTile } from "../components/ProjectTile";
 import { InlineEditor } from "../components/InlineEditor";
@@ -765,12 +768,7 @@ export type AttributionActor = {
   avatarUrl?: string | null;
 };
 
-function attributionInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2)
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as attributionInitials } from "@/lib/initials";
 
 function AttributionAvatar({
   label,
@@ -5197,7 +5195,10 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
     onMutate: ({ approvalId, action }) => {
       setPendingApprovalAction({ approvalId, action });
     },
-    onSuccess: (_approval, variables) => {
+    onSuccess: (approval, variables) => {
+      queryClient.setQueryData(queryKeys.approvals.detail(approval.id), approval);
+      queryClient.setQueryData<(typeof approval)[]>(queryKeys.issues.approvals(issueId!), (rows) =>
+        rows?.map((row) => row.id === approval.id ? approval : row));
       invalidateIssueDetail();
       queryClient.invalidateQueries({
         queryKey: queryKeys.issues.approvals(issueId!),
@@ -6950,7 +6951,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
         }
         return;
       }
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
       element.classList.add("ring-2", "ring-primary/50", "transition-shadow");
       timer = setTimeout(
         () =>
@@ -7669,7 +7670,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
   }, [activePauseHold, issue]);
 
   if (paneActive !== undefined && (outsidePaneCompany || (accessError instanceof ApiError && accessError.status === 404))) {
-    return <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">{paneKind === "task" ? "Task unavailable" : "Session unavailable"}</p>;
+    const fallback = <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">{paneKind === "task" ? "Task unavailable" : "Session unavailable"}</p>;
+    return paneActive && matchSessionStripPath(routeLocation.pathname)?.ref?.toLowerCase() === issueId?.toLowerCase()
+      ? <SessionTabUnavailable fallback={fallback} /> : fallback;
   }
 
   // The loaded task stays on screen while a refetch fails (the connection
@@ -7683,7 +7686,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
   if (!issue || (issueView.kind === "error" && isPlaceholderData && !coreIssueQuery.data)) {
     const pageError = accessError ?? error ?? coreIssueQuery.error;
     if (pageError) {
-      return (
+      const errorView = (
         <QueryErrorState
           size={paneActive === undefined ? "page" : "panel"}
           error={pageError}
@@ -7692,6 +7695,8 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
           retrying={issueView.isFetching || coreIssueView.isFetching}
         />
       );
+      return paneActive === undefined && pageError instanceof ApiError && pageError.status === 404
+        ? <SessionTabUnavailable fallback={errorView} /> : errorView;
     }
   }
   if (!issue) return null;
@@ -7801,7 +7806,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
   const previewAffectedAgentCount =
     treeControlPreview?.totals.affectedAgents ?? 0;
   const reopenComposerHint = closedIsolatedWorkspaceReopenPending
-    ? "This issue's isolated workspace was archived. Your next comment or resume reopens it and rebuilds the worktree."
+    ? "This task's isolated workspace was archived. Your next comment or resume reopens it and rebuilds the worktree."
     : null;
   const composerHint = activePauseHold ? null : reopenComposerHint;
   const queuedCommentReason: "hold" | "active_run" | "other" = activePauseHold
@@ -7993,13 +7998,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
         ) : hasLiveRuns && (
           <Badge
             variant="outline"
-            className={cn("gap-1.5 text-(length:--text-nano)", liveBlueBadge)}
+            className="border-(--status-agent-running)/30 bg-(--status-running-background)"
           >
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-(--rf-live)" />
-            </span>
-            Live
+            <RunningStatus />
           </Badge>
         )}
 
@@ -8175,7 +8176,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
               size="icon-xs"
               onClick={() => setFileViewerPromptOpen(true)}
               title="Open file... (g f)"
-              aria-label="Open file in this issue"
+              aria-label="Open file in this task"
             >
               <FileCode2 className="h-4 w-4" />
             </Button>
