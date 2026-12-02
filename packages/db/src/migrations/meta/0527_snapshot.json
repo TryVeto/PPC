@@ -1,5 +1,5 @@
 {
-  "id": "f87abd66-ca0e-460f-bcff-6b3c7867d4e6",
+  "id": "df48fa9d-4caf-4da2-8844-6752c719332d",
   "prevId": "aef18a76-f571-45f3-be38-7588d7de1f11",
   "version": "7",
   "dialect": "postgresql",
@@ -18395,6 +18395,67 @@
           "value": "\"company_default_models\".\"category\" in ('everyday', 'light')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.company_job_type_models": {
+      "name": "company_job_type_models",
+      "schema": "",
+      "columns": {
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "job_types": {
+          "name": "job_types",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "fallback_settings": {
+          "name": "fallback_settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "company_job_type_models_company_id_companies_id_fk": {
+          "name": "company_job_type_models_company_id_companies_id_fk",
+          "tableFrom": "company_job_type_models",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.company_logos": {
@@ -71673,12 +71734,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "snippets": {
-          "name": "snippets",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
