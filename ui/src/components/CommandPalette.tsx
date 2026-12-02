@@ -1,3 +1,5 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { closeSessionStripPane, matchSessionStripPath, newSessionDraftId, openSessionStripPane, readSessionStrip, sessionStripHref } from "@/lib/session-strip-url";
 import { closePane, openFreshPane, sessionPanesStore } from "@/lib/session-panes";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -259,6 +261,10 @@ export function CommandPalette() {
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
+  const channelsFirst = useChannelsFirstLayout();
+  const sessionRoute = channelsFirst ? matchSessionStripPath(location.pathname) : null;
+  const sessionRef = sessionRoute?.ref ?? null;
+  const sessionsSearch = sessionRoute ? location.search : "";
   const queryClient = useQueryClient();
   const toast = useOptionalToastActions();
   const { selectedCompanyId, selectedCompany } = useCompany();
@@ -602,7 +608,31 @@ export function CommandPalette() {
         openFeedbackDialog();
       },
     });
-    if (!isMobile) {
+    if (channelsFirst) {
+      const current = readSessionStrip(sessionsSearch, sessionRef);
+      entries.push({
+        id: "action:new-session-pane",
+        group: "actions",
+        title: "New session pane",
+        keywords: ["sessions", "pane", "new chat"],
+        icon: MessagesSquare,
+        kind: "Action",
+        run: () => go(sessionStripHref(sessionsSearch, openSessionStripPane(current, newSessionDraftId()))),
+      });
+      const active = current.active;
+      if (active) entries.push({
+        id: "action:close-session-pane",
+        group: "actions",
+        title: "Close session pane",
+        keywords: ["sessions", "pane", "close"],
+        icon: MessagesSquare,
+        keys: [modKeyLabel(), "W"],
+        kind: "Action",
+        searchOnly: true,
+        run: () => go(sessionStripHref(sessionsSearch, closeSessionStripPane(current, active))),
+      });
+    }
+    if (!isMobile && !channelsFirst) {
       entries.push({
         id: "action:new-session-pane",
         group: "actions",
@@ -636,6 +666,8 @@ export function CommandPalette() {
           go(ref ? `/sessions/${encodeURIComponent(ref)}` : "/sessions");
         },
       });
+    }
+    if (!isMobile) {
       entries.push({
         id: "action:toggle-sidebar",
         group: "actions",
@@ -818,6 +850,9 @@ export function CommandPalette() {
   }, [
     agents,
     close,
+    channelsFirst,
+    sessionRef,
+    sessionsSearch,
     combinedInboxTasksEnabled,
     fileViewerEnabled,
     go,

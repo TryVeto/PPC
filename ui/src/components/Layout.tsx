@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { WorkStatusProvider } from "@/context/WorkStatusContext";
 import { ChatHistory } from "./ChatHistory";
 import { WorkspaceWallpaper } from "./wallpaper/WorkspaceWallpaper";
@@ -155,6 +156,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   );
   // Sessions keeps its filters and list beside the reading pane, like Chat.
   const isSessionsRoute = companyPathSegments[0]?.toLowerCase() === "sessions";
+  const channelsFirstSessions = useChannelsFirstLayout() && isSessionsRoute;
   const desktopAgentChat = !isMobile && isAgentChatRoute;
   const measureChatSpace = desktopAgentChat && panelVisible && panelContent != null && panelShowsArtifact;
   const chatAreaRef = useRef<HTMLDivElement>(null);
@@ -662,7 +664,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
                 {secondarySidebar}
               </SecondarySidebar>
             ) : null}
-            {!isMobile && isSessionsRoute ? (
+            {!isMobile && isSessionsRoute && !channelsFirstSessions ? (
               <div data-sessions-sidebar="" className="h-full shrink-0 bg-background">
                 <SessionsSidebar />
               </div>
@@ -684,6 +686,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
               ) : null}
               <main
               id="main-content"
+              data-session-strip-main={channelsFirstSessions || undefined}
               ref={mainContentRef}
               tabIndex={-1}
               // Publish the pinned-composer bottom offset to descendants

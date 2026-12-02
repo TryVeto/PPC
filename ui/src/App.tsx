@@ -935,7 +935,7 @@ export function App() {
           <Route path="apps" element={<UnprefixedBoardRedirect />} />
           <Route path="apps/connect" element={<UnprefixedBoardRedirect />} />
           <Route path="chats" element={<UnprefixedBoardRedirect />} />
-          <Route path="sessions" element={<UnprefixedBoardRedirect />} />
+          <Route path="sessions/:issueId?" element={<UnprefixedBoardRedirect />} />
           <Route path="inbox" element={<UnprefixedBoardRedirect />} />
           <Route path="execution-workspaces/:workspaceId" element={<UnprefixedExecutionWorkspaceRedirect />} />
           <Route path="execution-workspaces/:workspaceId/services" element={<UnprefixedExecutionWorkspaceRedirect />} />

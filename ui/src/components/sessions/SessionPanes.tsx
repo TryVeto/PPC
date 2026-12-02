@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CircleAlert, Inbox, PenLine, Plus, X } from "lucide-react";
 import type { Agent } from "@paperclipai/shared";
@@ -27,9 +27,25 @@ import { PaperclipLoading } from "@/components/AnimatedPaperclipIcon";
 
 const TaskDetailSurface = lazy(() => import("@/pages/IssueDetail").then((module) => ({ default: module.TaskDetailSurface })));
 
-export function SessionTaskDetail(props: ComponentProps<typeof TaskDetailSurface>) {
-  return <Suspense fallback={<PaperclipLoading />}><TaskDetailSurface {...props} /></Suspense>;
+export function SessionPaneLoading() {
+  return <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">Loading session…</p>;
 }
+
+function ReportSessionMounted({ issueRef, onMounted }: { issueRef: string; onMounted: (ref: string) => void }) {
+  useEffect(() => onMounted(issueRef), [issueRef, onMounted]);
+  return null;
+}
+
+export const SessionTaskDetail = memo(function SessionTaskDetail({ onMounted, ...props }: ComponentProps<typeof TaskDetailSurface> & {
+  onMounted?: (ref: string) => void;
+}) {
+  return (
+    <Suspense fallback={props.paneActive === undefined ? <PaperclipLoading /> : <SessionPaneLoading />}>
+      <TaskDetailSurface {...props} />
+      {onMounted && props.issueRef && <ReportSessionMounted issueRef={props.issueRef} onMounted={onMounted} />}
+    </Suspense>
+  );
+});
 
 type SessionsState = ReturnType<typeof useSessions>;
 
@@ -229,14 +245,14 @@ export function SessionPanes({ routeRef, state, emptyState }: { routeRef: string
 }
 
 /** Header control: open another pane (shows the ⌘T hint). */
-export function NewPaneButton({ className }: { className?: string }) {
+export function NewPaneButton({ className, onOpen }: { className?: string; onOpen?: () => void }) {
   const panes = useSessionPanes();
   const navigate = useNavigate();
   return (
-    <HotkeyTooltip label="New session pane" keys={NEW_SESSION_PANE_KEYS()} side="bottom">
+    <HotkeyTooltip label="New session pane" keys={onOpen ? undefined : NEW_SESSION_PANE_KEYS()} side="bottom">
         <Button variant="ghost" size="icon-sm" aria-label="New session pane" className={cn("size-8", className)}
-          disabled={panes.panes.length >= MAX_SESSION_PANES}
-          onClick={() => { sessionPanesStore.update(openFreshPane); navigate("/sessions"); }}>
+          disabled={!onOpen && panes.panes.length >= MAX_SESSION_PANES}
+          onClick={onOpen ?? (() => { sessionPanesStore.update(openFreshPane); navigate("/sessions"); })}>
           <Plus aria-hidden />
         </Button>
     </HotkeyTooltip>

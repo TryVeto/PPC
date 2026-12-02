@@ -19,8 +19,9 @@ import { queryKeys } from "../lib/queryKeys";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SettingsGroup, SettingsPage, SettingsPageHeader } from "@/components/settings/SettingsGroup";
+import { SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow } from "@/components/settings/SettingsGroup";
 import { ClassicWorkspaceSetting } from "@/components/ClassicWorkspaceSetting";
+import { setChannelsFirstLayout, useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { describeError } from "@/api/errors";
 
 type WorktreeRunExecutionDisplayState =
@@ -159,11 +160,15 @@ function FeatureFlagsHeader() {
   );
 }
 
-/** Your own workspace choice; the only flag here that is per person, not per instance. */
 function PersonalWorkspaceGroup() {
+  const channelsFirst = useChannelsFirstLayout();
   return (
     <SettingsGroup title="Just for you" testId="feature-flags-personal">
       <ClassicWorkspaceSetting key="personal-workspace" />
+      <SettingsRow label="Channels-first layout" htmlFor="channels-first-layout"
+        description="Try the Channels-first pane layout in Sessions. This browser only · Default off">
+        <ToggleSwitch id="channels-first-layout" checked={channelsFirst} onCheckedChange={setChannelsFirstLayout} />
+      </SettingsRow>
     </SettingsGroup>
   );
 }
