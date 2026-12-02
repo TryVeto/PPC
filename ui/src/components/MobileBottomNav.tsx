@@ -49,11 +49,11 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
   // Home is the company home: the greeting and task composer.
   const { path: homePath } = useCompanyHomePath();
 
-  // Needs you stays reachable on mobile even when Tasks has its own Inbox view.
+  // The thread Inbox stays reachable on mobile.
   const items = useMemo<MobileNavItem[]>(
     () => coordinatorWorkspaceEnabled ? [
       { type: "link", to: homePath, label: "Home", icon: House },
-      { type: "link", to: "/home#needs-you", label: "Needs you", icon: Inbox, badge: attentionCount },
+      { type: "link", to: "/inbox", label: "Inbox", icon: Inbox, badge: attentionCount },
       { type: "link", to: "/issues", label: "Tasks", icon: CircleCheck },
       { type: "link", to: "/chats", label: "Chat", icon: MessageCircle },
       { type: "action", label: "New task", icon: SquarePen, onClick: () => openNewIssue() },
@@ -64,8 +64,8 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
       { type: "link", to: "/agents/all", label: "Agents", icon: Users },
       {
         type: "link",
-        to: "/home#needs-you",
-        label: "Needs you",
+        to: "/inbox",
+        label: "Inbox",
         icon: Inbox,
         badge: attentionCount,
       },
@@ -79,7 +79,7 @@ export function MobileBottomNav({ visible }: MobileBottomNavProps) {
         label: "Tasks",
         icon: CircleCheck,
       },
-      { type: "link", to: "/home#needs-you", label: "Needs you", icon: Inbox, badge: attentionCount },
+      { type: "link", to: "/inbox", label: "Inbox", icon: Inbox, badge: attentionCount },
     ],
     [openNewIssue, agentChatEnabled, coordinatorWorkspaceEnabled, attentionCount, homePath],
   );

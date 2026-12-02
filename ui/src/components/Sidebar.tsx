@@ -186,7 +186,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           </button>
           {/* Your day: where you start, what needs you, what's on the list. */}
           {homeItem}
-          <SidebarNavItem to="/home#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
+          <SidebarNavItem to="/inbox" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
           {tasksItem}
         </div>
 
