@@ -10,6 +10,16 @@ The built-in TypeScript implementation constructs the provider descriptor in
 By default, the SDK prepares local files. It stages remote files through the
 existing execution driver.
 
+## Claude subagent model
+
+An agent running Claude Code through Paperclip Runner on a direct Anthropic AI
+connection can choose a **Subagent model** in its configuration. The choice
+sets the default for Claude Code subagents without their own model selection.
+It does not change the main model or force a model onto built-in subagents.
+Clearing it restores Claude's default. Routed and host-authenticated connections
+keep their existing behavior. A new run uses the saved choice; recovery keeps
+the choice recorded for the run it is resuming.
+
 ## Skill selection
 
 A fresh native Runner turn with more than 20 assigned skills uses the company

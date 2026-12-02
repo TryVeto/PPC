@@ -5,6 +5,13 @@ import {
   type AiProviderRouting,
 } from "@paperclipai/shared";
 
+export const CLAUDE_SUBAGENT_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL";
+
+export function isDirectClaudeSubagentModel(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 128 && value === value.trim()
+    && /^claude-[a-z0-9]+(?:-[a-z0-9]+)+$/.test(value);
+}
+
 /** Projects one authoritative connection into an isolated harness environment. */
 export function managedProviderRouting(
   route: AiProviderRouting,
@@ -40,7 +47,7 @@ export function managedProviderRouting(
       env.ANTHROPIC_DEFAULT_OPUS_MODEL = model;
       env.ANTHROPIC_DEFAULT_SONNET_MODEL = model;
       env.ANTHROPIC_DEFAULT_HAIKU_MODEL = model;
-      env.CLAUDE_CODE_SUBAGENT_MODEL = model;
+      env[CLAUDE_SUBAGENT_MODEL_ENV] = model;
     }
   } else if (harness === "pi_local" && route.kind === "openrouter") {
     env.OPENROUTER_API_KEY = credential;

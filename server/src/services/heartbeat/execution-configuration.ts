@@ -1,6 +1,6 @@
 import { MAX_SELECTED_SKILLS } from "../skill-selector.js";
 import { supportsPaperclipRunnerPreconfiguredHome } from "../native-runtime/provider-profile.js";
-import { agentHarnessType } from "@paperclipai/shared";
+import { agentHarnessType, aiConnectionBindingSchema } from "@paperclipai/shared";
 import { observabilitySecretValues } from "@paperclipai/adapter-utils/agent-observability";
 import { agentObservabilityService, unavailableAgentObservability, type ResolvedAgentObservability } from "../agent-observability.js";
 import { agentObservabilityLaunch } from "../agent-observability-launch.js";
@@ -18,6 +18,7 @@ import { createAgentIdentityRedactor, secretEnvironmentValues } from "../agent-i
 import { agentIdentityService, supportsManagedAgentIdentity } from "../agent-identity.js";
 import { readAiConnectionConfigurationFailure, readAiCredentialAccessFailure } from "../ai-connection-configuration-failure.js";
 import { AI_AUTH_ENV_KEYS, isAiConnectionBusy, prepareManagedAiRuntime, stripAiAuthBindings } from "../ai-connection-runtime.js";
+import { CLAUDE_SUBAGENT_MODEL_ENV } from "../ai-provider-routing.js";
 import { getDefaultCloudTrialInferenceController } from "../cloud-trial-inference.js";
 import { isAgentUsingCloudTrialInference } from "@paperclipai/shared";
 import { managedAiSessionIdentityCompatible } from "../ai-connection-session.js";
@@ -232,8 +233,17 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
   onFailureSecretsResolved(() => collectRunFailureSecretValues(resolvedConfig.env, secretKeys));
   identityRedactor.addSecretValues(secretEnvironmentValues(resolvedConfig.env, secretKeys));
   if (aiBinding) {
+    const savedAiAccount = parseObject(run.contextSnapshot?.aiConnection);
+    const agentBinding = aiConnectionBindingSchema.safeParse(parseObject(agent.runtimeConfig).aiConnection).data;
+    // Read this setting from the agent, not task overrides. Recovery keeps the
+    // model recorded when the existing native run was prepared.
+    const claudeSubagentModel = persistedNativeExecutionInput ? savedAiAccount.claudeSubagentModel
+      : agentBinding?.provider === "anthropic" ? parseObject(agent.adapterConfig).claudeSubagentModel : undefined;
     try {
-      managedAiRuntime = await time("configuration_ai_runtime", () => prepareManagedAiRuntime(db, { companyId: agent.companyId, agentId: agent.id, responsibleUserId, adapterType: agent.adapterType, binding: aiBinding, config: resolvedConfig }));
+      managedAiRuntime = await time("configuration_ai_runtime", () => prepareManagedAiRuntime(db, {
+        companyId: agent.companyId, agentId: agent.id, responsibleUserId, adapterType: agent.adapterType,
+        binding: aiBinding, config: resolvedConfig, claudeSubagentModel,
+      }));
       onManagedAiRuntimeAcquired(managedAiRuntime);
     } catch (error) {
       // Only fresh executions can receive a pre-provider wait receipt. A
@@ -263,7 +273,6 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
           fingerprint: `ai:${agent.id}:${responsibleUserId}:${JSON.stringify(aiBinding)}` },
       });
     }
-    const savedAiAccount = parseObject(run.contextSnapshot?.aiConnection);
     if (persistedNativeExecutionInput && !managedAiSessionIdentityCompatible(
       savedAiAccount.sessionIdentity ?? savedAiAccount.identity,
       managedAiRuntime.sessionIdentity,
@@ -273,7 +282,17 @@ export async function prepareHeartbeatExecutionConfiguration(db: Db, input: Hear
     }
     Object.assign(resolvedConfig, managedAiRuntime.config);
     for (const key of AI_AUTH_ENV_KEYS) secretKeys.add(key);
-    context.aiConnection = { ...managedAiRuntime.attribution, accountName: managedAiRuntime.accountName, identity: managedAiRuntime.identity, sessionIdentity: managedAiRuntime.sessionIdentity };
+    if (managedAiRuntime.claudeSubagentModel) {
+      // The authenticated override is a model ID, not a credential. Including it
+      // in the task projection also invalidates reuse of a stale warm process.
+      secretKeys.delete(CLAUDE_SUBAGENT_MODEL_ENV);
+      configuredTaskEnvironment[CLAUDE_SUBAGENT_MODEL_ENV] = managedAiRuntime.claudeSubagentModel;
+    }
+    context.aiConnection = {
+      ...managedAiRuntime.attribution, accountName: managedAiRuntime.accountName, identity: managedAiRuntime.identity,
+      sessionIdentity: managedAiRuntime.sessionIdentity,
+      ...(managedAiRuntime.claudeSubagentModel ? { claudeSubagentModel: managedAiRuntime.claudeSubagentModel } : {}),
+    };
     await db.update(heartbeatRuns).set({ contextSnapshot: sql`coalesce(${heartbeatRuns.contextSnapshot}, '{}'::jsonb) || ${JSON.stringify({ aiConnection: context.aiConnection, ...(context.aiRouterTaskKey ? { aiRouterTaskKey: context.aiRouterTaskKey } : {}), ...(context.aiRouterSelection ? { aiRouterSelection: context.aiRouterSelection } : {}) })}::jsonb` }).where(eq(heartbeatRuns.id, run.id));
   } else if (isAgentUsingCloudTrialInference(agent.runtimeConfig)) {
     const cloudTrialRuntime = await time("configuration_ai_runtime", () =>
