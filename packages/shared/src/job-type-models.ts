@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { agentHarnessType } from "./agent-runner.js";
-import { currentAgentModel } from "./default-models.js";
+import { currentAgentModel, currentAgentModelEfforts as jobTypeEfforts } from "./default-models.js";
 import type { DefaultModelConnectionChoice } from "./default-models.js";
 import type { DecisionAnswer, DecisionAvailability, DecisionRequest } from "./decision-models.js";
 import type { ModelRouterTaskInput } from "./model-router.js";
@@ -11,16 +11,8 @@ const DECISION_REQUEST_MAX_BYTES = 32_000;
 const CRITERIA_MAX_BYTES = 20_000;
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-const CODEX_EFFORTS = [...CLAUDE_EFFORTS, "ultra"] as const;
 export const DEFAULT_JOB_TYPE_CONFIDENCE_BAR = 0.8;
-
-export function jobTypeEfforts(id: string): readonly string[] {
-  const model = currentAgentModel(id);
-  if (!model) return [];
-  if (model.runner.provider === "codex") return CODEX_EFFORTS;
-  return model.id.startsWith("claude-haiku-") ? [] : CLAUDE_EFFORTS;
-}
+export { jobTypeEfforts };
 
 const jobTypeTargetFields = z.object({
   connectionId: z.string().uuid(),

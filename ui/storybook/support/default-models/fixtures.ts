@@ -8,8 +8,8 @@ export const defaultModelsView: CompanyDefaultModelsView = {
   canManage: true,
   models: [...CURRENT_AGENT_MODELS],
   defaults: [
-    { category: "everyday", ...OPENAI, aiProvider: "openai", model: "gpt-6.2-sol", configured: true },
-    { category: "light", ...CLAUDE, aiProvider: "anthropic", model: "claude-haiku-5-5", configured: true },
+    { category: "everyday", ...OPENAI, aiProvider: "openai", model: "gpt-6.2-sol", effort: "medium", configured: true },
+    { category: "light", ...CLAUDE, aiProvider: "anthropic", model: "claude-haiku-5-5", effort: null, configured: true },
   ],
   connections: [
     { ...OPENAI, name: "Company ChatGPT", aiProvider: "openai", method: "subscription", status: "connected", models: ["gpt-6.2-sol"] },
@@ -28,8 +28,8 @@ export const defaultModelsView: CompanyDefaultModelsView = {
 export const unconfiguredDefaultModelsView: CompanyDefaultModelsView = {
   ...defaultModelsView,
   defaults: [
-    { category: "everyday", connectionId: null, grantId: null, aiProvider: null, model: "gpt-6.2-sol", configured: false },
-    { category: "light", connectionId: null, grantId: null, aiProvider: null, model: "claude-haiku-5-5", configured: false },
+    { category: "everyday", connectionId: null, grantId: null, aiProvider: null, model: "gpt-6.2-sol", effort: null, configured: false },
+    { category: "light", connectionId: null, grantId: null, aiProvider: null, model: "claude-haiku-5-5", effort: null, configured: false },
   ],
   agents: defaultModelsView.agents.map((agent) => ({ ...agent, category: null })),
 };

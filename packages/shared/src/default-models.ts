@@ -47,6 +47,16 @@ export function currentAgentModel(model: unknown): CurrentAgentModel | null {
   return CURRENT_AGENT_MODELS.find((candidate) => candidate.id === id) ?? null;
 }
 
+const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+const CODEX_EFFORTS = [...CLAUDE_EFFORTS, "ultra"] as const;
+
+export function currentAgentModelEfforts(id: string): readonly string[] {
+  const model = currentAgentModel(id);
+  if (!model) return [];
+  if (model.runner.provider === "codex") return CODEX_EFFORTS;
+  return model.id.startsWith("claude-haiku-") ? [] : CLAUDE_EFFORTS;
+}
+
 export function isBlockedAgentModel(model: unknown): boolean {
   const id = normalizeAgentModelId(model);
   return (BLOCKED_AGENT_MODELS as readonly string[]).includes(id);
@@ -86,9 +96,13 @@ export const updateCompanyDefaultModelSchema = z.object({
   connectionId: z.string().uuid(),
   grantId: z.string().uuid(),
   model: z.string().trim().min(1).max(256),
+  effort: z.string().nullable().optional(),
 }).strict().superRefine((value, ctx) => {
   if (!currentAgentModel(value.model) || value.model !== normalizeAgentModelId(value.model)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["model"], message: "Choose one of the current models" });
+  }
+  if (value.effort != null && !currentAgentModelEfforts(value.model).includes(value.effort)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["effort"], message: "Choose an effort supported by this model" });
   }
 });
 export type UpdateCompanyDefaultModel = z.infer<typeof updateCompanyDefaultModelSchema>;
@@ -100,6 +114,7 @@ export interface CompanyDefaultModel {
   grantId: string | null;
   aiProvider: AiProvider | null;
   model: string;
+  effort: string | null;
   configured: boolean;
 }
 
@@ -136,6 +151,7 @@ export interface CompanyDefaultModelsView {
 export interface ResolvedDefaultModel {
   category: DefaultModelCategory;
   model: string;
+  effort?: string | null;
   binding: Extract<AiConnectionBinding, { mode: "shared" }> | null;
 }
 
@@ -150,8 +166,8 @@ function harnessForModel(model: CurrentAgentModel) {
 /**
  * Applies a company default to a new agent's requested configuration. The
  * default never overrides an explicit model, and never switches the harness
- * the caller picked: it only fills the model (and the shared connection, when
- * none was given) for a matching harness. Returns null when it does not apply.
+ * the caller picked: it fills the model and any unset connection or thinking
+ * effort for a matching harness. Returns null when it does not apply.
  */
 export function applyDefaultModelToNewAgent(
   input: { adapterType: string; adapterConfig?: Record<string, unknown> | null; runtimeConfig?: Record<string, unknown> | null },
@@ -170,5 +186,10 @@ export function applyDefaultModelToNewAgent(
   const requestedBinding = runtimeConfig.aiConnection as { provider?: unknown } | undefined;
   if (requestedBinding && requestedBinding.provider !== model.aiProvider) return null;
   if (!requestedBinding && resolved.binding) runtimeConfig.aiConnection = { ...resolved.binding };
+  if (resolved.effort && currentAgentModelEfforts(model.id).includes(resolved.effort)
+    && ![adapterConfig.modelReasoningEffort, adapterConfig.reasoningEffort, adapterConfig.effort].some(nonEmpty)) {
+    const effortKey = input.adapterType === "claude_local" ? "effort" : "modelReasoningEffort";
+    adapterConfig[effortKey] = resolved.effort;
+  }
   return { adapterType: input.adapterType, adapterConfig, runtimeConfig };
 }

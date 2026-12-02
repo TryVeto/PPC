@@ -14,6 +14,7 @@ export const companyDefaultModels = pgTable("company_default_models", {
   connectionId: uuid("connection_id").notNull(),
   grantId: uuid("grant_id").notNull(),
   model: text("model").notNull(),
+  effort: text("effort"),
   updatedByUserId: text("updated_by_user_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => ({

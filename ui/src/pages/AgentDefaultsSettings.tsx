@@ -31,7 +31,7 @@ export function AgentDefaultsSettings() {
           <h1 className="text-lg font-semibold">Agent defaults</h1>
         </div>
         <p className="text-sm text-muted-foreground">
-          The connection and model new agents start on, company-wide. Agents can still override them in Configuration.
+          The company-wide connection, model, and thinking settings for new agents. Agents can still override them in Configuration.
           Accounts are managed in <Link to={AI_ACCOUNTS_SETTINGS_PATH} className="underline">AI accounts</Link>.
         </p>
       </div>

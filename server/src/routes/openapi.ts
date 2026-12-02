@@ -13350,7 +13350,7 @@ registerCurrentRoute({
 registerCurrentRoute({
   method: "put", path: "/api/companies/{companyId}/default-models", tags: ["default-models"],
   description: "Settings → Agents → Default models.",
-  summary: "Set one default model row (connection and current model) as a connection manager", body: updateCompanyDefaultModelSchema,
+  summary: "Set one default model row (connection, current model, and optional thinking effort) as a connection manager", body: updateCompanyDefaultModelSchema,
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
 });
 registerCurrentRoute({

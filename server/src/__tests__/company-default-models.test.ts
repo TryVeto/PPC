@@ -6,7 +6,7 @@ import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import express from "express";
 import request from "supertest";
-import { agents, companies, companyMemberships, createDb, heartbeatRuns } from "@paperclipai/db";
+import { agents, authUsers, companies, companyMemberships, createDb, heartbeatRuns, principalPermissionGrants } from "@paperclipai/db";
 import { startEmbeddedPostgresTestDatabase } from "@paperclipai/db/test-embedded-postgres";
 import {
   agentRuntimeSettingsPatchSchema, aiConnectionPoolMemberSchema, applyDefaultModelToNewAgent, isOutdatedAgentModel,
@@ -66,6 +66,70 @@ describe("company default models", () => {
     // A different harness the caller picked is never switched either.
     const claude = { adapterType: "claude_local", adapterConfig: {}, runtimeConfig: {} };
     expect(await f.service.applyToNewAgent(f.companyId, "everyday", claude)).toBe(claude);
+  });
+
+  it("saves and applies default thinking without replacing an explicit effort", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const { agentRoutes } = await import("../routes/agents.js");
+    const companyIds = [f.companyId, other.companyId];
+    await db.insert(authUsers).values({
+      id: "alice", email: "alice@example.test", name: "Alice", createdAt: new Date(), updatedAt: new Date(),
+    });
+    await db.insert(principalPermissionGrants).values(companyIds.map(companyId => ({
+      companyId, principalType: "user", principalId: "alice", permissionKey: "agents:create",
+    })));
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.actor = {
+        type: "board", userId: "alice", source: "session", companyIds,
+        memberships: companyIds.map(companyId => ({ companyId, status: "active", membershipRole: "owner" })),
+      };
+      next();
+    });
+    app.use("/api", defaultModelRoutes(db));
+    app.use("/api", agentRoutes(db));
+    app.use(errorHandler);
+    const url = `/api/companies/${f.companyId}/default-models`;
+    const everyday = { category: "everyday", connectionId: f.openai.connectionId, grantId: f.openai.grantId, model: "gpt-6.2-sol" };
+    expect((await request(app).put(url).send({ ...everyday, effort: "high" })).status).toBe(200);
+    expect((await request(app).get(url)).body.defaults).toContainEqual(expect.objectContaining({ ...everyday, effort: "high" }));
+
+    async function createAgent(companyId: string, name: string, adapterConfig: Record<string, unknown> = {}) {
+      const result = await request(app).post(`/api/companies/${companyId}/agents`).send({
+        setupId: randomUUID(), name, role: "engineer", adapterType: "codex_local", runner: "legacy", adapterConfig,
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(201);
+      const [saved] = await db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, result.body.id)));
+      return saved!;
+    }
+    const inherited = await createAgent(f.companyId, "Inherits thinking");
+    expect(inherited.adapterConfig).toMatchObject({ model: everyday.model, modelReasoningEffort: "high" });
+    expect(inherited.runtimeConfig).toMatchObject({ aiConnection: { connectionId: everyday.connectionId } });
+    const overridden = await createAgent(f.companyId, "Overrides thinking", { modelReasoningEffort: "low" });
+    expect(overridden.adapterConfig).toMatchObject({ model: everyday.model, modelReasoningEffort: "low" });
+    const isolated = await createAgent(other.companyId, "Other company agent");
+    expect(isolated.adapterConfig).not.toHaveProperty("modelReasoningEffort");
+    expect(isolated.runtimeConfig).toMatchObject({ aiConnection: { connectionId: other.openai.connectionId } });
+    expect(await f.service.applyToNewAgent(f.companyId, "everyday", { adapterType: "paperclip_runner", adapterConfig: {} })).toMatchObject({
+      adapterConfig: { model: everyday.model, modelReasoningEffort: "high" },
+    });
+    expect(await f.service.applyToNewAgent(f.companyId, "everyday", { adapterType: "codex_local", adapterConfig: { modelReasoningEffort: "low" } })).toMatchObject({
+      adapterConfig: { model: everyday.model, modelReasoningEffort: "low" },
+    });
+    expect((await request(app).put(url).send({ ...everyday, effort: null })).body).toMatchObject({ effort: null });
+    const [unchanged] = await db.select().from(agents).where(eq(agents.id, inherited.id));
+    expect(unchanged?.adapterConfig).toMatchObject({ modelReasoningEffort: "high" });
+    const afterClear = await f.service.applyToNewAgent(f.companyId, "everyday", { adapterType: "codex_local", adapterConfig: {} });
+    expect(afterClear.adapterConfig).toEqual({ model: everyday.model });
+
+    const light = { category: "light", connectionId: f.anthropic.connectionId, grantId: f.anthropic.grantId, model: "claude-sonnet-5-5", effort: "low" };
+    expect((await request(app).put(url).send({ ...light, model: "claude-haiku-5-5" })).status).toBe(400);
+    expect((await request(app).put(url).send(light)).status).toBe(200);
+    expect(await f.service.applyToNewAgent(f.companyId, "light", { adapterType: "claude_local", adapterConfig: {} })).toMatchObject({
+      adapterConfig: { model: light.model, effort: "low" },
+    });
   });
 
   it("gives built-in helpers the light default", async () => {
