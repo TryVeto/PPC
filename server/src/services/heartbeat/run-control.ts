@@ -40,6 +40,7 @@ import {
   requestedRunCancellation,
   userStopBoundaryAt,
 } from "../run-cancellation.js";
+import { settleConversationTurnForRun } from "../agent-conversations.js";
 import { settleSlackConversation } from "../slack-conversation-lifecycle.js";
 import { readQueuedInteractionResponse } from "../queued-interaction-response.js";
 import {
@@ -1022,6 +1023,8 @@ export function createHeartbeatRunControl(db: Db, dependencies: HeartbeatRunCont
   ) {
     try {
       const [source] = await db.select({
+        status: heartbeatRuns.status,
+        conversationPrepared: sql<boolean>`jsonb_typeof(${heartbeatRuns.contextSnapshot}->'conversationSessionGeneration') = 'number'`,
         errorCode: heartbeatRuns.errorCode,
         livenessState: heartbeatRuns.livenessState,
         resultJson: sql<Record<string, unknown>>`jsonb_build_object(
@@ -1030,6 +1033,11 @@ export function createHeartbeatRunControl(db: Db, dependencies: HeartbeatRunCont
       }).from(heartbeatRuns).where(and(
         eq(heartbeatRuns.id, run.id), eq(heartbeatRuns.companyId, run.companyId),
       ));
+      if (source?.status === "cancelled" && source.conversationPrepared) {
+        await settleConversationTurnForRun(db, run.companyId, run.id).catch(error => {
+          logger.warn({ err: error, runId: run.id }, "Could not clear the cancelled conversation receipt");
+        });
+      }
       const sourceHandoff = await pendingCaseHandoffForRun(db, run.id, run.companyId);
       const { postCommitEffects } = await wakeQueue.releaseIssueExecution({
         companyId: run.companyId,

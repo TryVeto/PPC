@@ -15,7 +15,9 @@ import { TaskDetailSurface } from "./IssueDetail";
 import { isUuidLike, type Issue } from "@paperclipai/shared";
 import { afterVisibleConversationPaint, OnboardingWelcomeContext, rememberOnboardingWelcome, seenOnboardingWelcome } from "@/lib/onboarding-chat";
 import { captureOnboardingStepFailed } from "@/lib/analytics/onboarding-analytics";
+import { useSuppressConnectionBanner } from "@/components/ConnectionStatusBanner";
 import { Button } from "@/components/ui/button";
+import { AgentChatHeader } from "@/components/chat/AgentChatHeader";
 
 export function AgentChat() {
   const { agentRef = "" } = useParams<{ agentRef: string }>();
@@ -59,6 +61,7 @@ export function AgentChat() {
     },
     enabled: enabled && !!agent && session.isFetched,
   });
+  useSuppressConnectionBanner(enabled && !!agent && chat.data !== undefined);
   const sessionView = useQueryView(session);
   useRecordRecentlyViewed(enabled && agent && chat.data ? { kind: "Chat", id: chat.data.id, title: agent.name,
     to: `/chats/${encodeURIComponent(agent.status === "terminated" ? agent.id : agentRouteRef(agent))}` } : null, agent?.companyId);
@@ -159,7 +162,8 @@ export function AgentChat() {
       <p className="text-sm text-muted-foreground">Loading conversation…</p>
     );
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col">
+      <AgentChatHeader agent={agent} chatIssueId={chat.data?.id ?? null} />
       {greetingError && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
         <span>{greetingError}</span>
         <Button variant="outline" size="sm" onClick={() => setGreetingAttempt(attempt => attempt + 1)}>Retry welcome</Button>
@@ -172,11 +176,13 @@ export function AgentChat() {
         revealingChoices: revealingChoicesFor === welcomeIssueId,
         completeChoices,
       } : null}>
-        <TaskDetailSurface
-          key={`${agent.id}:${userId}`}
-          conversation={{ agent, issue: chat.data ?? null, ensureIssue, onReady }}
-        />
+        <div className="min-h-0 flex-1">
+          <TaskDetailSurface
+            key={`${agent.id}:${userId}`}
+            conversation={{ agent, issue: chat.data ?? null, ensureIssue, onReady }}
+          />
+        </div>
       </OnboardingWelcomeContext.Provider>
-    </>
+    </div>
   );
 }

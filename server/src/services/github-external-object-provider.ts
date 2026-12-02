@@ -347,6 +347,7 @@ function pullRequestSnapshot(identity: GitHubObjectIdentity, body: Record<string
       draft,
       title,
       mergeable: asBoolean(body.mergeable),
+      mergeStateStatus: asString(body.mergeable_state),
       ...(authorLogin ? { authorLogin } : {}),
       ...(headRef ? { headRef } : {}),
       ...(headSha ? { headSha } : {}),

@@ -285,10 +285,12 @@ export type PaperclipWakeTaskWatchdogContext = {
 export interface PaperclipSkillEntry {
   key: string;
   runtimeName: string;
+  description?: string | null;
   source: string;
   versionId?: string | null;
   currentVersionId?: string | null;
   sourceStatus?: "available" | "missing";
+  sourceDeferred?: boolean;
   missingDetail?: string | null;
 }
 

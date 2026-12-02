@@ -7,6 +7,7 @@ import { logger } from "../middleware/logger.js";
 export function workspacePreferenceService(db: Db) {
   async function get(userId: string): Promise<WorkspacePreference> {
     const row = await db.query.userWorkspacePreferences.findFirst({
+      columns: { classicWorkspaceEnabled: true, timeZone: true, updatedAt: true },
       where: eq(userWorkspacePreferences.userId, userId),
     });
     return {

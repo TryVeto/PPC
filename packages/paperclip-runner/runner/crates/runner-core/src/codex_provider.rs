@@ -6320,7 +6320,13 @@ done
             .join(",");
         let profile = format!("permissions.paperclip.filesystem={{{rules}}}");
         assert!(profile.len() > 4096);
-        config.args = vec!["-c".to_owned(), profile.clone(), "-c".to_owned(), profile, "app-server".to_owned()];
+        config.args = vec![
+            "-c".to_owned(),
+            profile.clone(),
+            "-c".to_owned(),
+            profile,
+            "app-server".to_owned(),
+        ];
         config.validate().unwrap();
 
         config.args = vec!["x".repeat(MAX_CODEX_ARGUMENT_BYTES + 1)];

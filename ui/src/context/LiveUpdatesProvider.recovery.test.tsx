@@ -16,7 +16,7 @@ vi.mock("../api/auth", () => ({
   authApi: { getSession: sessionRead },
 }));
 vi.mock("../api/health", () => ({ healthApi: { get: healthRead } }));
-import { LiveUpdatesProvider, useHasCompanyLiveConnection, useTaskRunLiveUpdates } from "./LiveUpdatesProvider";
+import { LiveUpdatesProvider, useHasCompanyLiveConnection, useRepeatedCompanyLiveFailure, useTaskRunLiveUpdates } from "./LiveUpdatesProvider";
 import { CONNECTED_ACTIVE_RUN_REFETCH_MS, liveRunRefetchInterval } from "../lib/live-runs-cache";
 import { taskBrowsersQueryKey } from "../lib/task-browsers-refresh";
 import { taskBrowsersRefetchInterval } from "../hooks/useTaskBrowsers";
@@ -578,6 +578,28 @@ describe("LiveUpdatesProvider connection recovery", () => {
     pollRead.mockClear();
     await advancePolls(2);
     expect(pollRead.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("reports degraded live updates after three consecutive failures and clears on reconnect", async () => {
+    vi.stubGlobal("WebSocket", Socket);
+    function Status() {
+      return <span>{useRepeatedCompanyLiveFailure("company-1") ? "degraded" : "quiet"}</span>;
+    }
+    await act(async () => root.render(
+      <QueryClientProvider client={client}><LiveUpdatesProvider><Status /></LiveUpdatesProvider></QueryClientProvider>,
+    ));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => Socket.instances[0].onclose?.());
+    expect(container.textContent).toBe("quiet");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    await act(async () => Socket.instances[1].onclose?.());
+    expect(container.textContent).toBe("quiet");
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await act(async () => Socket.instances[2].onclose?.());
+    expect(container.textContent).toBe("degraded");
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    await act(async () => Socket.instances[3].onopen?.());
+    expect(container.textContent).toBe("quiet");
   });
 
   it("drops readiness while hidden and does not poll or retry after unmount", async () => {

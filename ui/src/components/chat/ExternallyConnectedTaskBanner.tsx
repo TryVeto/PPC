@@ -15,7 +15,7 @@ import {
 } from "@/api/chatEndpoints";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
+import { SnippetTextarea } from "./SnippetTextarea";
 import { useToast } from "@/context/ToastContext";
 import { Link } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -596,7 +596,12 @@ function ConnectedTaskComposer({
           >
             Board update
           </label>
-          <Textarea
+          <SnippetTextarea
+            onInsertSnippet={(value) => {
+              setBody(value);
+              idempotencyKey.current = null;
+              publish.reset();
+            }}
             id="external-board-update"
             value={body}
             disabled={

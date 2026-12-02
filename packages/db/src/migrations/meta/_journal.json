@@ -3676,6 +3676,27 @@
       "when": 1796175890485,
       "tag": "0526_chat_rail",
       "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1796179007035,
+      "tag": "0527_company_job_type_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1796179007036,
+      "tag": "0528_smart_lord_hawal",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1796179007037,
+      "tag": "0529_personal_snippets",
+      "breakpoints": true
     }
   ]
 }

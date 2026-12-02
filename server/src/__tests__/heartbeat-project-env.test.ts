@@ -30,7 +30,7 @@ describe("resolveExecutionRunAdapterConfig", () => {
       projectEnv,
       executionRunConfig: {},
       secretsSvc: {
-        resolveAdapterConfigForRuntime: vi.fn(async (_companyId, config) => ({ config, secretKeys: new Set(), manifest: [] })),
+        resolveAdapterConfigForRuntime: vi.fn(async (_companyId, config) => ({ config, secretKeys: new Set<string>(), manifest: [] })),
         resolveEnvBindings: vi.fn().mockResolvedValue({ env: projectEnv, secretKeys: new Set(), manifest: [] }),
         collectMissingRuntimeBindings: vi.fn().mockResolvedValue([]),
         collectMissingAdapterConfigRuntimeBindings: vi.fn().mockResolvedValue([]),
