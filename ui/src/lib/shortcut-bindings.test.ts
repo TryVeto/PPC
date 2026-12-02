@@ -56,7 +56,7 @@ describe("shortcut bindings", () => {
     expect(checkBinding("search", key("n"))).toMatchObject({ ok: false });
     expect(checkBinding("search", key("g"))).toMatchObject({ ok: false });
     expect(checkBinding("search", key("Escape"))).toMatchObject({ ok: false });
-    expect(checkBinding("goto.tasks", key("i"))).toMatchObject({ ok: false, reason: expect.stringContaining("Inbox") });
+    expect(checkBinding("goto.tasks", key("i"))).toMatchObject({ ok: false, reason: expect.stringContaining("Needs you") });
     expect(checkBinding("goto.tasks", key("c"))).toMatchObject({ ok: false });
     expect(checkBinding("goto.tasks", key("k", { metaKey: true }))).toMatchObject({ ok: false });
   });
