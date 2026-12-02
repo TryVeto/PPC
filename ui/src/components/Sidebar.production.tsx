@@ -2,6 +2,7 @@ import { isWaitingToStart } from "../lib/agent-queue-wait";
 import {
   Inbox,
   BookOpen,
+  PanelsTopLeft,
   ShieldCheck,
   ListChecks,
   CircleDot,
@@ -200,6 +201,7 @@ export function Sidebar() {
               aria-hidden="true"
             />
           ) : null}
+          <SidebarNavItem to="/canvases" label="Canvas" icon={PanelsTopLeft} />
           <SidebarNavItem to="/wiki" label="Wiki" icon={BookOpen} />
           <SidebarNavItem to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />

@@ -55,6 +55,8 @@ const AuthPage = lazy(() => import("./pages/Auth").then((module) => ({ default: 
 const BoardClaimPage = lazy(() => import("./pages/BoardClaim").then((module) => ({ default: module.BoardClaimPage })));
 const CliAuthPage = lazy(() => import("./pages/CliAuth").then((module) => ({ default: module.CliAuthPage })));
 const InviteLandingPage = lazy(() => import("./pages/InviteLanding").then((module) => ({ default: module.InviteLandingPage })));
+const Canvases = lazy(() => import("./pages/Canvases"));
+const Canvas = lazy(() => import("./pages/Canvas"));
 const ChatIdentityConfirm = lazy(() => import("./pages/apps/chat/ChatIdentityConfirm").then((module) => ({ default: module.ChatIdentityConfirm })));
 const PaperclipCloudOAuthHandoffPage = lazy(() => import("./pages/apps/PaperclipCloudOAuthHandoff").then((module) => ({ default: module.PaperclipCloudOAuthHandoffPage })));
 const McpConnectPage = lazy(() => import("./pages/McpConnect").then((module) => ({ default: module.McpConnectPage })));
@@ -422,6 +424,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       </Route>
       <Route path="ideas" element={<Ideas />} />
       <Route path="goals" element={<Goals />} />
+      <Route path="canvases" element={<Canvases />} />
+      <Route path="canvases/:canvasId" element={<Canvas />} />
       <Route path="wiki/:page?" element={<Wiki />} />
       <Route path="retros" element={<Retros />} />
       <Route path="goals/:goalId" element={<GoalDetail />} />
@@ -874,6 +878,8 @@ export function App() {
           <Route path="tasks" element={<UnprefixedBoardRedirect />} />
           <Route path="issues/:issueId" element={<UnprefixedBoardRedirect />} />
           <Route path="approvals/:approvalId" element={<UnprefixedBoardRedirect />} />
+          <Route path="canvases" element={<UnprefixedBoardRedirect />} />
+          <Route path="canvases/:canvasId" element={<UnprefixedBoardRedirect />} />
           <Route path="routines" element={<UnprefixedBoardRedirect />} />
           <Route path="routines/:routineId" element={<UnprefixedBoardRedirect />} />
           <Route path="cases" element={<UnprefixedBoardRedirect />} />

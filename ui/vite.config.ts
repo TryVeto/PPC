@@ -8,6 +8,8 @@ import { serviceWorkerBuildIdPlugin } from "./src/lib/vite-sw-build-id";
 import { readBrowserBuildCommit } from "./src/lib/vite-build-commit";
 import { preloadIssueDetail } from "./src/lib/vite-issue-detail-preload";
 
+import { excalidrawFonts } from "./src/lib/vite-excalidraw-fonts";
+
 const apiProxy = createApiProxy();
 
 export default defineConfig(({ mode }) => ({
@@ -16,7 +18,7 @@ export default defineConfig(({ mode }) => ({
       readBrowserBuildCommit(__dirname),
     ),
   },
-  plugins: [react(), tailwindcss(), serviceWorkerBuildIdPlugin(), preloadIssueDetail()],
+  plugins: [react(), tailwindcss(), serviceWorkerBuildIdPlugin(), preloadIssueDetail(), excalidrawFonts()],
   build: {
     minify: "esbuild",
     rolldownOptions: {

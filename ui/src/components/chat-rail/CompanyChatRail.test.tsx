@@ -141,4 +141,25 @@ describe("company chat rail", () => {
     expect(api.put).toHaveBeenCalledWith("/companies/company-id/chat-rail", { issueId: "fresh", pinned: true });
     expect(host.querySelectorAll("nav button[aria-label^=Unpin]")).toHaveLength(3);
   });
+
+  it("starts a chat with the selected Canvas elements as context", async () => {
+    const opener = document.createElement("button");
+    await render(<CompanyChatRail companyId="company-id" userId="board-id" selectionRequest={{
+      companyId: "company-id", opener,
+      selection: { canvasId: "canvas-id", title: "Launch plan", text: "[note] Note: Confirm the brief" },
+    }} />);
+    const dialog = host.querySelector("[role=dialog]")!;
+    expect(dialog.textContent).toContain("Selection · Launch plan");
+    const input = dialog.querySelector("textarea")!;
+    await act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "What changed?");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Send message");
+    await vi.waitFor(() => expect(issuesApi.addComment).toHaveBeenCalledWith(
+      "fresh", "Canvas selection from Launch plan (ID: canvas-id):\n[note] Note: Confirm the brief\n\nWhat changed?",
+      undefined, undefined, undefined, expect.any(String),
+    ));
+  });
+
 });

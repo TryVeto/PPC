@@ -3211,3 +3211,5 @@ export * from "./retros.js";
 export * from "./wiki.js";
 export * from "./job-type-models.js";
 export { SNIPPET_COUNT_MAX, SNIPPET_NAME_MAX, SNIPPET_TEXT_MAX, snippetSchema, updateSnippetsSchema, type PersonalSnippets, type Snippet, type UpdateSnippets } from "./snippets.js";
+
+export * from "./canvas.js";

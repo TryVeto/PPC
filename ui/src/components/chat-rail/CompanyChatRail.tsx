@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { History, MessageCircle, X } from "lucide-react";
 import { CHAT_RAIL_PIN_LIMIT, type Issue } from "@paperclipai/shared";
@@ -16,9 +16,11 @@ import { useParams } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ChatRailComposer } from "./ChatRailComposer";
 import { ChatRailConversation } from "./ChatRailConversation";
+import { ChatRailSelectionContext, type ChatRailSelection } from "./selectionContext";
 import { useChatRailPins } from "./useChatRailPins";
 
-type OpenPanel = { kind: "agent" | "history" } | { kind: "chat"; issueId: string };
+type OpenPanel = { kind: "agent"; selection?: ChatRailSelection } | { kind: "history" } | { kind: "chat"; issueId: string };
+type SelectionRequest = { selection: ChatRailSelection; opener: HTMLButtonElement; companyId: string };
 const emptyIds: string[] = [];
 
 export function CompanyChatRailLayout({ children }: { children: ReactNode }) {
@@ -29,22 +31,41 @@ export function CompanyChatRailLayout({ children }: { children: ReactNode }) {
   const { enabled } = useAgentChatEnabled();
   const companyId = selectedCompany?.issuePrefix.toUpperCase() === companyPrefix?.toUpperCase() ? selectedCompany?.id : null;
   const showRail = !!companyId && current && enabled && !isMobile;
+  const [request, setRequest] = useState<SelectionRequest | null>(null);
+  const openSelection = useCallback((selection: ChatRailSelection, opener: HTMLButtonElement) => {
+    if (companyId) setRequest({ selection, opener, companyId });
+  }, [companyId]);
+  const consumeSelection = useCallback((consumed: SelectionRequest) => {
+    setRequest(current => current === consumed ? null : current);
+  }, []);
   return (
+    <ChatRailSelectionContext.Provider value={showRail ? openSelection : null}>
     <div className={showRail ? "flex h-dvh flex-col [&_[data-floating-chat-history]]:hidden" : "contents"}>
       <div className={showRail ? "min-h-0 flex-1 [&>.paperclip-app-shell]:h-full" : "contents"}>{children}</div>
-      {showRail && <CompanyChatRail key={`${companyId}:${userId}`} companyId={companyId} userId={userId} historyFooter={<ChatHistory inline />} />}
+      {showRail && <CompanyChatRail key={`${companyId}:${userId}`} companyId={companyId} userId={userId} historyFooter={<ChatHistory inline />}
+        selectionRequest={request?.companyId === companyId ? request : null} onConsumeSelection={consumeSelection} />}
     </div>
+    </ChatRailSelectionContext.Provider>
   );
 }
 
-export function CompanyChatRail({ companyId, userId, historyFooter }: {
+export function CompanyChatRail({ companyId, userId, historyFooter, selectionRequest, onConsumeSelection }: {
   companyId: string; userId: string | null; historyFooter?: ReactNode;
+  selectionRequest?: SelectionRequest | null; onConsumeSelection?: (request: SelectionRequest) => void;
 }) {
   const [open, setOpen] = useState<OpenPanel | null>(null);
   const panelId = useId();
   const panel = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const agentButton = useRef<HTMLButtonElement>(null);
+  const [composerKey, setComposerKey] = useState(0);
+  useEffect(() => {
+    if (!selectionRequest) return;
+    opener.current = selectionRequest.opener;
+    setComposerKey(value => value + 1);
+    setOpen({ kind: "agent", selection: selectionRequest.selection });
+    onConsumeSelection?.(selectionRequest);
+  }, [selectionRequest, onConsumeSelection]);
   const { preferences, pin } = useChatRailPins(companyId, userId);
   const pinnedIds = preferences.data?.pinnedIds ?? emptyIds;
   const history = useQuery({
@@ -135,7 +156,7 @@ export function CompanyChatRail({ companyId, userId, historyFooter }: {
               (opener.current?.isConnected ? opener.current : agentButton.current)?.focus();
             }}><X aria-hidden /></Button>
           </header>
-          {open.kind === "agent" && <ChatRailComposer companyId={companyId} userId={userId}
+          {open.kind === "agent" && <ChatRailComposer key={composerKey} companyId={companyId} userId={userId} selection={open.selection}
             onPin={issueId => pin.mutateAsync({ issueId, pinned: true })}
             onStarted={chat => setOpen(current => current === open ? { kind: "chat", issueId: chat.id } : current)} />}
           {open.kind === "chat" && (activeChat

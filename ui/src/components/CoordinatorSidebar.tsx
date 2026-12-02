@@ -2,7 +2,7 @@ import { rollUpWorkStatus, useWorkStatus } from "@/context/WorkStatusContext";
 import { WorkStatusIndicator } from "./WorkStatusIndicator";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Inbox, BookOpen, Boxes, ChartNoAxesColumn, CircleCheck, Compass, Folder, History, House, MessageCircle, MessagesSquare, MoreHorizontal, Network, Plus, Repeat, RotateCcw, Search, Settings, ShieldCheck, SquarePen, Unplug, UsersRound, type LucideIcon } from "lucide-react";
+import { Inbox, BookOpen, Boxes, ChartNoAxesColumn, CircleCheck, Compass, Folder, History, House, MessageCircle, MessagesSquare, MoreHorizontal, Network, PanelsTopLeft, Plus, Repeat, RotateCcw, Search, Settings, ShieldCheck, SquarePen, Unplug, UsersRound, type LucideIcon } from "lucide-react";
 import type { Agent, IssueSummary, Project } from "@paperclipai/shared";
 import { useApprovalQueue } from "@/hooks/useApprovalQueue";
 import { useCoordinatorAttentionCount } from "@/hooks/useCoordinatorAttentionCount";
@@ -217,6 +217,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     { to: "/chats", label: "Agents", shortcut: "chats", icon: MessageCircle, group: "main", badge: work.agentTotal.needsAttention, badgeLabel: "need attention" },
     { to: "/sessions", label: "Sessions", shortcut: "sessions", icon: MessagesSquare, group: "main", badge: work.sessionTotal.needsAttention, badgeLabel: "need attention" },
     ...(showResponsibilities ? [{ to: "/responsibilities", label: "Responsibilities", icon: Compass, group: "main" as const }] : []),
+    { to: "/canvases", label: "Canvas", icon: PanelsTopLeft, group: "main" },
     { to: "/wiki", label: "Wiki", icon: BookOpen, group: "main" },
     { to: "/overview", label: "Overview", shortcut: "overview", icon: ChartNoAxesColumn, group: "main" },
     ...destinations.map(item => item.to === "/retros" ? { ...item, badge: pendingRetros, badgeLabel: "to review" } : item),
