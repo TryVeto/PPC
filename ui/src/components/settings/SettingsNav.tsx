@@ -2,7 +2,7 @@ import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { SNIPPETS_SETTINGS_PATH } from "@/api/snippets";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Bell, BookOpen, Bot, ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Globe, History, KeyRound, MessageSquareText, Keyboard, Landmark, Monitor, Palette, Plug, Repeat, Search, Settings, ShieldCheck, Upload, UserRound, UsersRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, Bot, ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Globe, History, KeyRound, MessageSquareText, Keyboard, Landmark, Monitor, Palette, Plug, Repeat, Search, Settings, ShieldCheck, Upload, UserRound, UserRoundCog, UsersRound, type LucideIcon } from "lucide-react";
 import type { PluginRecord } from "@paperclipai/shared";
 import { sidebarBadgesApi } from "@/api/sidebarBadges";
 import { pluginsApi } from "@/api/plugins";
@@ -71,6 +71,7 @@ export function buildSettingsNavGroups({
       label: "Personal",
       items: items(
         showPage("instance.profile") && { key: "profile", label: "Profile", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`, end: true, keywords: "name photo avatar account" },
+        { key: "preferences", label: "Preferences", to: "/company/settings/preferences", end: true, keywords: "name time zone city country location notes about me send messages enter steer queue" },
         { key: "appearance", label: "Appearance", to: "/company/settings/appearance", end: true, keywords: "theme dark light mode" },
         { key: "snippets", label: "Snippets", to: SNIPPETS_SETTINGS_PATH, end: true, keywords: "saved prompts messages text" },
         { key: "shortcuts", label: "Shortcuts", to: "/company/settings/shortcuts", end: true, keywords: "keyboard keys hotkeys" },
@@ -158,7 +159,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 const settingsIcons: Record<string, LucideIcon> = {
-  profile: UserRound, appearance: Palette, shortcuts: Keyboard, notifications: Bell,
+  profile: UserRound, preferences: UserRoundCog, appearance: Palette, shortcuts: Keyboard, notifications: Bell,
   "agent-defaults": Bot, "ai-accounts": KeyRound, instructions: BookOpen, adapters: Monitor,
   general: Settings, triggers: Repeat, members: UsersRound, connections: Plug, finance: Landmark, secrets: KeyRound,
   environments: Globe, access: ShieldCheck, "feature-flags": FlaskConical, plugins: Plug,
