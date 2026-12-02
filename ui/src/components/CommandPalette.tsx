@@ -58,6 +58,7 @@ import {
   Target,
   Timer,
   Upload,
+  UserRoundCog,
   UserRoundPen,
   Users,
   UsersRound,
@@ -133,12 +134,13 @@ function isOnIssueDetail(pathname: string): boolean {
   return ISSUE_DETAIL_PATH_RE.test(pathname);
 }
 
-type GroupKey = "recent" | "actions" | "goto" | "agents" | "agentPages" | "projects" | "tasks";
+type GroupKey = "recent" | "actions" | "goto" | "settings" | "agents" | "agentPages" | "projects" | "tasks";
 
 const GROUP_LABEL: Record<GroupKey, string> = {
   recent: "Recent",
   actions: "Actions",
   goto: "Go to",
+  settings: "Settings",
   agents: "Agents",
   agentPages: "Agent pages",
   projects: "Projects",
@@ -150,6 +152,7 @@ const SEARCH_GROUP_CAP: Record<GroupKey, number> = {
   recent: 0,
   actions: 4,
   goto: 6,
+  settings: 6,
   agents: 5,
   agentPages: 6,
   projects: 4,
@@ -161,6 +164,7 @@ const GROUP_BOOST: Record<GroupKey, number> = {
   recent: 0,
   actions: 4,
   goto: 8,
+  settings: 8,
   agents: 6,
   agentPages: 0,
   projects: 2,
@@ -279,7 +283,9 @@ export function CommandPalette() {
   const location = useLocation();
   const channelsFirst = useChannelsFirstLayout();
   const companyPrefix = useActiveCompanyPrefix();
-  const channelSection = channelsFirst ? channelsFirstSection(classifyShellRoute(location.pathname, companyPrefix ?? undefined).companySegments) : null;
+  const shellRoute = classifyShellRoute(location.pathname, companyPrefix ?? undefined);
+  const settingsMenu = !placePicker && shellRoute.builtInContextualSurface === "settings";
+  const channelSection = channelsFirst ? channelsFirstSection(shellRoute.companySegments) : null;
   const sessionRoute = channelsFirst ? matchSessionStripPath(location.pathname) : null;
   const sessionRef = sessionRoute?.ref ?? null;
   const sessionsSearch = sessionRoute ? location.search : "";
@@ -503,7 +509,7 @@ export function CommandPalette() {
     ) => {
       entries.push({
         id: `setting:${id}`,
-        group: "goto",
+        group: "settings",
         title,
         context: "Settings",
         keywords: ["settings", "preferences", ...keywords],
@@ -797,6 +803,7 @@ export function CommandPalette() {
       keys: navShortcutKeys("settings"),
       keywords: ["preferences", "general", "config", "configuration", "options", "company settings"],
     });
+    setting("preferences", "Preferences", "/company/settings/preferences", UserRoundCog, ["time zone", "location", "about me", "send messages"], "Your personal preferences.");
     if (showSetting("instance.profile")) {
       setting("profile", "Profile", `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`, UserRoundPen, ["my profile", "account", "name", "avatar"], "Your own name and picture.");
     }
@@ -977,6 +984,9 @@ export function CommandPalette() {
   const groups = useMemo<RankedGroup[]>(() => {
     const available = placePicker ? staticEntries.filter((entry) => entry.place) : staticEntries;
     if (!searching) {
+      if (settingsMenu) {
+        return [{ key: "settings", rows: available.filter((entry) => entry.group === "settings").map(unranked) }];
+      }
       const byId = new Map(available.map((entry) => [entry.id, entry]));
       const recentRows: RankedEntry[] = [];
       for (const id of recentIds) {
@@ -994,6 +1004,7 @@ export function CommandPalette() {
       return [
         { key: "recent", rows: recentRows },
         { key: "actions", rows: pick("actions", 7) },
+        { key: "settings", rows: pick("settings", 1) },
         { key: "goto", rows: pick("goto", 10) },
         { key: "agents", rows: pick("agents", 8) },
       ] satisfies RankedGroup[];
@@ -1052,7 +1063,7 @@ export function CommandPalette() {
       }))
       .filter((group) => group.rows.length > 0)
       .sort((a, b) => b.rows[0]!.score - a.rows[0]!.score);
-  }, [debouncedTaskSearch, placePicker, recentIds, recentTasks, searchQuery, searchedIssues, searching, staticEntries, taskEntry]);
+  }, [debouncedTaskSearch, placePicker, recentIds, recentTasks, searchQuery, searchedIssues, searching, settingsMenu, staticEntries, taskEntry]);
 
   const visibleRows = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
   const firstValue = visibleRows[0]?.entry.id ?? (searching && !placePicker ? SEARCH_ALL_VALUE : "");
