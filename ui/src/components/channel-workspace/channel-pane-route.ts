@@ -21,7 +21,7 @@ export function readChannelPanes(search: URLSearchParams) {
     const ref = decode(encodedRef);
     if (!ref || !/^[\w:-]+$/.test(ref) || (kind !== "file" && ref.includes(":"))) continue;
     const detail = encodedDetail ? decode(encodedDetail) : undefined;
-    const pane = { kind, ref, detail };
+    const pane: ChannelPane = { kind, ref, detail };
     const key = channelPaneKey(pane);
     if (!panes.has(key)) panes.set(key, pane);
   }

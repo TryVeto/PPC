@@ -12,6 +12,12 @@ test("Sessions use an opt-in, URL-backed strip with independent panes", async ({
   const company = await json<{ id: string; issuePrefix: string }>(await request.post("/api/companies", {
     data: { name: "Sessions fixture" },
   }));
+  // The release gate also creates other organizations on this test server.
+  await context.route("**/api/companies?scope=accessible", async (route) => {
+    const response = await route.fetch();
+    const companies = (await response.json()) as Array<{ id: string }>;
+    await route.fulfill({ response, json: companies.filter(({ id }) => id === company.id) });
+  });
   const agent = await json<{ id: string }>(await request.post(`/api/companies/${company.id}/agents`, {
     data: {
       name: "Fixture assistant",

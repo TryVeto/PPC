@@ -50,6 +50,14 @@ test("Channels-first switches the shell in place and keeps old navigation addres
   const active = await json<{ id: string }>(await request.post(`${api}/routines`, { data: { title: "Fixture active loop", assigneeAgentId: agent.id } }));
   await json(await request.post(`${api}/routines`, { data: { title: "Fixture paused loop", status: "paused", assigneeAgentId: agent.id } }));
 
+  // Other specs share this test server, so scope this browser's company
+  // chooser to the fixture whose unprefixed redirects we assert.
+  await context.route("**/api/companies?scope=accessible", async (route) => {
+    const response = await route.fetch();
+    const companies = (await response.json()) as Array<{ id: string }>;
+    await route.fulfill({ response, json: companies.filter(({ id }) => id === company.id) });
+  });
+
   // Enable existing experimental destinations in this browser fixture without altering the instance.
   await context.route("**/api/instance/settings/experimental", async (route) => {
     const response = await route.fetch();
@@ -79,8 +87,6 @@ test("Channels-first switches the shell in place and keeps old navigation addres
   page.on("pageerror", (error) => problems.push(error.message));
 
   await test.step("Default off and representative legacy routes", async () => {
-    // Explicitly select this fixture before checking the unprefixed landing
-    // route. Other specs may already have created companies on this server.
     await visit(page, base, base + "/home");
     for (const [input, target] of [
       ["/", base + "/home"],

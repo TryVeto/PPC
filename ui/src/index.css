@@ -6130,6 +6130,8 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   --artifact-pill: var(--channels-first-line);
   --artifact-pill-hover: var(--channels-first-ground);
   --artifact-pill-ink: var(--channels-first-text);
+  --artifact-row: var(--channels-first-line);
+  --artifact-row-hover: var(--channels-first-ground);
   --primary: var(--channels-first-text);
   --primary-foreground: var(--channels-first-ground);
   --accent: var(--channels-first-line);
@@ -6138,6 +6140,11 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   --input: var(--channels-first-line);
   --ring: var(--channels-first-running);
   background: var(--channels-first-ground);
+  color: var(--channels-first-text);
+}
+
+.paperclip-app-shell[data-channels-first="true"] .coordinator-workspace [data-conversation-text="human"] {
+  background: var(--channels-first-line);
   color: var(--channels-first-text);
 }
 
