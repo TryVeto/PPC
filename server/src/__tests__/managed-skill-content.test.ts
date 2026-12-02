@@ -340,6 +340,14 @@ describe.skipIf(!support.supported)("managed skills use committed versions", () 
     const skill = await service.createLocalSkill(companyId, { name: "Pinned", markdown: "# pinned bytes" });
     const [agent] = await db.insert(agents).values({ companyId, name: "Runner" }).returning();
     const [run] = await db.insert(heartbeatRuns).values({ companyId, agentId: agent!.id, status: "running" }).returning();
+    const deferred = await service.withRuntimeSkillEntries(companyId, {
+      onlyKeys: new Set([skill.key]), snapshotLatest: true, deferVersionSourcesAbove: 0,
+    }, entries => entries);
+    expect(deferred).toEqual([expect.objectContaining({
+      key: skill.key, versionId: skill.currentVersionId, sourceStatus: "available", sourceDeferred: true,
+    })]);
+    await expect(fs.stat(deferred[0]!.source)).rejects.toMatchObject({ code: "ENOENT" });
+
     let persisted = false;
     const entries = await service.withRuntimeSkillEntries(companyId, {
       onlyKeys: new Set([skill.key]), snapshotLatest: true,
