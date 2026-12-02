@@ -143,9 +143,10 @@ export function publicMcpIngressRoutes(oauth: PublicMcpOAuth, execute: ReturnTyp
       if (!req.is("application/json")) { fail(-32600, "Use application/json."); return; }
       try {
         let result: Record<string, unknown>;
+        const cacheHints = { ttlMs: 0, cacheScope: "private" };
         switch (method) {
-          case "server/discover": result = { supportedVersions: ["2026-07-28"], capabilities: { tools: {}, ...(events ? { events: {} } : {}) } }; break;
-          case "tools/list": result = await listTools(); break;
+          case "server/discover": result = { ...cacheHints, supportedVersions: ["2026-07-28"], capabilities: { tools: {}, ...(events ? { events: {} } : {}) } }; break;
+          case "tools/list": result = { ...await listTools(), ...cacheHints }; break;
           case "tools/call": result = await callTool(CallToolRequestSchema.parse(envelope.data)); break;
           case "events/list":
             if (!events) { fail(-32601, "Events are unavailable."); return; }

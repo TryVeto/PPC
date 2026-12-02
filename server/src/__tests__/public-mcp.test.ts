@@ -1271,9 +1271,15 @@ describe.skipIf(!support.supported)("public MCP OAuth and tool boundary", () => 
     const rpc = (method: string, extra = {}, headers: Record<string, string> = {}) => request(app).post("/mcp/paperclip")
       .set({ Authorization: `Bearer ${f.tokens.access_token}`, "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method, ...headers })
       .send({ jsonrpc: "2.0", id: 1, method, params: { ...params, ...extra } });
-    expect((await rpc("server/discover")).body.result).toMatchObject({ resultType: "complete", supportedVersions: ["2026-07-28"], capabilities: { tools: {}, events: {} } });
+    const toolList = await rpc("tools/list");
+    expect(toolList.status).toBe(200);
+    expect(toolList.body.result).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private" });
+    expect(toolList.body.result.tools).toHaveLength(publicMcpCapabilities.length);
+    expect((await rpc("server/discover")).body.result).toMatchObject({
+      resultType: "complete", ttlMs: 0, cacheScope: "private",
+      supportedVersions: ["2026-07-28"], capabilities: { tools: {}, events: {} },
+    });
     expect((await rpc("events/list")).body.result.events.map((e: { name: string }) => e.name)).toEqual(publicMcpEventDefinitions.map(e => e.name));
-    expect((await rpc("tools/list")).body.result.tools).toHaveLength(publicMcpCapabilities.length);
     expect((await rpc("tools/call", { name: "paperclip_connection", arguments: {} }, { "Mcp-Name": "=?base64?cGFwZXJjbGlwX2Nvbm5lY3Rpb24=?=" })).body.result.structuredContent.companyId).toBe(f.company.id);
     expect((await rpc("events/list", {}, { "Mcp-Method": "tools/list" })).body.error.code).toBe(-32020);
     expect((await rpc("events/list", { _meta: {} })).body.error.code).toBe(-32602);
