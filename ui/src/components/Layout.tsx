@@ -18,11 +18,12 @@ import { BoardDialogs } from "./BoardDialogs";
 import { CloudTrialGate } from "./CloudTrialGate";
 import { ChatSetupSidebarProvider } from "@/context/ChatSetupSidebarContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate, useNavigationType, useParams } from "@/lib/router";
 import { Sidebar } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
+import { SidebarNavItem } from "./SidebarNavItem";
 import { CompanySettingsSidebar } from "./CompanySettingsSidebar";
 import { CompanySettingsNav } from "./access/CompanySettingsNav";
 import { AppsMobileNav, AppsSidebar, appsRouteHasMobileNav, useAppsDeveloperTabs } from "./AppsSidebar";
@@ -57,7 +58,7 @@ import { useSidebar } from "../context/SidebarContext";
 import { useNewSession } from "@/hooks/useNewSession";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { SidebarRailProvider, useSidebarRailState, type SidebarRailValue } from "../hooks/useSidebarRail";
-import { resolveNavShortcutPath, type NavShortcutId, OPEN_SHORTCUTS_EVENT } from "../lib/nav-shortcuts";
+import { navShortcutKeys, resolveNavShortcutPath, type NavShortcutId, OPEN_SHORTCUTS_EVENT } from "../lib/nav-shortcuts";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { useCompanyPageMemory } from "../hooks/useCompanyPageMemory";
 import { useMobileNavVisibility } from "../hooks/useMobileNavVisibility";
@@ -666,6 +667,7 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
                 )}
               </div>
               <AnnouncementWell health={health} placement="sidebar" />
+              {!railCollapsed && <SidebarNavItem to="/company/settings" label="Settings" icon={Settings} shortcut={navShortcutKeys("settings")} />}
               <SidebarAccountMenu deploymentMode={health?.deploymentMode} />
             </>}
           </SidebarShell>

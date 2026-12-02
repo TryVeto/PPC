@@ -25,6 +25,8 @@ import {
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
+import { NavLink } from "@/lib/router";
+import { SIDEBAR_SCROLL_RESET_STATE } from "@/lib/navigation-scroll";
 import {
   sidebarToggleKeys,
   commandMenuKeys,
@@ -221,6 +223,12 @@ function LegacySidebarRail() {
 
       <div className="flex shrink-0 flex-col items-center gap-1 pb-2">
         <NotificationsBell placement="beside" className="size-10" />
+        <HotkeyTooltip label="Settings" keys={navShortcutKeys("settings")}>
+          <NavLink to="/company/settings" state={SIDEBAR_SCROLL_RESET_STATE} aria-label="Settings"
+            className={cn(railButtonClass, "aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground")}>
+            <Settings className="size-4" aria-hidden />
+          </NavLink>
+        </HotkeyTooltip>
         <SidebarCollapseToggle />
       </div>
     </aside>
