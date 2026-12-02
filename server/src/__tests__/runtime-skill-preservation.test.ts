@@ -257,7 +257,7 @@ describe("admitted unversioned runtime skill preservation", () => {
       .toHaveLength(1);
   });
 
-  it.each(["raw", "legacy", "legacy-multi-file", "current"] as const)(
+  it.each(["raw", "legacy", "legacy-multi-file", "current", "custom"] as const)(
     "rebuilds an admitted %s instruction bundle that is missing on a new controller host",
     async (format) => {
       const companyId = randomUUID(), agentId = randomUUID();
@@ -301,10 +301,12 @@ describe("admitted unversioned runtime skill preservation", () => {
         "",
         "",
       ].join("\n");
+      if (format === "custom") await updateCompanyInstructions(companyId, { writingGuide: "A pinned custom guide." }, null);
       const text = admitted.toString("utf8");
       const pinnedContent = format === "legacy" || multiFile ? legacyLayer + text
-        : format === "current" ? await withCompanyInstructions(companyId, text)
+        : format === "current" || format === "custom" ? await withCompanyInstructions(companyId, text)
         : text;
+      await updateCompanyInstructions(companyId, { writingGuide: "A newer guide.", instructions: "A newer company note." }, null);
       const bundle = await materializeAsset([
         { path: "AGENTS.md", content: Buffer.from(pinnedContent), mode: 0o444 },
         ...(multiFile ? [sibling] : []),

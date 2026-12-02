@@ -104,6 +104,7 @@ export interface BuildNativeExecutionInput {
   codexApprovalPolicy?: NativeCodexApprovalPolicy;
   codexReasoningEffort?: string;
   codexWebSearch?: "disabled";
+  disableCodexProjectInstructions?: boolean;
   opencodePermissionMode?: NativeOpenCodePermissionMode;
   acpxPermissionMode?: NativeAcpxPermissionMode;
   acpxSessionMode?: "agent" | "plan" | "ask";
@@ -350,6 +351,7 @@ export function buildNativeExecutionInput(input: BuildNativeExecutionInput): Nat
       ? {
           kind: "acpx",
           agent: acpxProfile!.agent,
+          ...(acpxProfile!.agent === "codex" && input.disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
           model: input.model,
           permissionMode: input.acpxPermissionMode ?? "approve-all",
           ...(mode === undefined ? {} : { mode }),
@@ -363,6 +365,7 @@ export function buildNativeExecutionInput(input: BuildNativeExecutionInput): Nat
             protocolVersion: acpxProfile!.protocolVersion,
             acpxVersion: acpxProfile!.acpxVersion,
             agent: acpxProfile!.agent,
+          ...(acpxProfile!.agent === "codex" && input.disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
             agentProfileVersion: acpxProfile!.agentProfileVersion,
             agentServerPackage: acpxProfile!.agentServerPackage,
             agentServerVersion: acpxProfile!.agentServerVersion,
@@ -383,6 +386,7 @@ export function buildNativeExecutionInput(input: BuildNativeExecutionInput): Nat
             approvalPolicy: input.codexApprovalPolicy ?? "never",
             ...(input.codexReasoningEffort ? { reasoningEffort: input.codexReasoningEffort } : {}),
             ...(input.codexWebSearch ? { webSearch: input.codexWebSearch } : {}),
+            ...(input.disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
           },
     completionContract: {
       id: input.completionContract.id,

@@ -1982,6 +1982,28 @@ describe("rebindNativeSessionCheckpoint", () => {
     expect(prior).toEqual(before);
   });
 
+  it("starts a fresh durable Codex session when repo instruction loading changes", () => {
+    const prior = previousRun();
+    (prior.runnerProfileJson as Record<string, unknown>).nativeExecutionInput = {
+      ...execution(previousRunId), schema: "paperclip.native-execution-input.v4",
+    };
+    const result = buildNativeExecutionWithCheckpoint({
+      previousRun: prior,
+      normalizedSessionId,
+      buildExecution: ({ normalizedSessionId: sessionId }) => {
+        const current = execution(currentRunId);
+        return parseNativeExecutionInput({
+          ...current, schema: "paperclip.native-execution-input.v5",
+          provider: { ...current.provider, disableCodexProjectInstructions: true },
+          session: { ...current.session, normalizedSessionId: sessionId },
+        });
+      },
+    });
+    expect(result.checkpoint).toBeNull();
+    expect(result.normalizedSessionId).not.toBe(normalizedSessionId);
+    expect(result.execution.provider).toHaveProperty("disableCodexProjectInstructions", true);
+  });
+
   it("keeps a valid checkpoint and does not rebuild the resumed task", () => {
     const calls: boolean[] = [];
     const result = buildNativeExecutionWithCheckpoint({

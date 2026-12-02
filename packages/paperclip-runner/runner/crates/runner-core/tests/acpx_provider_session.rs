@@ -211,7 +211,10 @@ fn bootstraps_unlisted_models_confirmed_by_the_sidecar_for_every_agent() {
         } else {
             None
         };
-        selected.provider_policy = Some(AcpxProviderRuntimePolicy { read_only: false });
+        selected.provider_policy = Some(AcpxProviderRuntimePolicy {
+            read_only: false,
+            disable_codex_project_instructions: None,
+        });
         let mut session = AcpxProviderSession::start(&selected).unwrap();
         assert_eq!(session.identity().requested_model, selected.model);
         assert_eq!(session.identity().effective_model, selected.model);
@@ -456,7 +459,10 @@ fn pi_thinking_effective_identity_is_admitted_before_any_turn() {
     cfg.agent = "pi".to_owned();
     cfg.model = "openrouter/deepseek/deepseek-v4-flash-0731".to_owned();
     cfg.pi_thinking_level = Some(PiThinkingLevel::Low);
-    cfg.provider_policy = Some(AcpxProviderRuntimePolicy { read_only: false });
+    cfg.provider_policy = Some(AcpxProviderRuntimePolicy {
+        read_only: false,
+        disable_codex_project_instructions: None,
+    });
     let mut session = AcpxProviderSession::start(&cfg).unwrap();
     assert_eq!(
         session.identity().pi_thinking_level,

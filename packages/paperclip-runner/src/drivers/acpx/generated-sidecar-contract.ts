@@ -66,6 +66,7 @@ export const GENERATED_ACPX_SIDECAR_OPEN_PARAMS = [
 
 export const GENERATED_ACPX_SIDECAR_PROVIDER_POLICY_FIELDS = [
   "readOnly",
+  "disableCodexProjectInstructions",
 ] as const;
 
 export const GENERATED_ACPX_BACKGROUND_TASKS_MAX_LIVE = 9007199254740991;

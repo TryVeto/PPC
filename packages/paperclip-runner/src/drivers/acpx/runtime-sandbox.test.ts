@@ -40,6 +40,16 @@ afterEach(async () => {
 });
 
 describe("ACPX runtime sandbox", () => {
+  it.each([false, true])("applies the project instruction policy to the Codex ACP launch (%s)", async disabled => {
+    const fixture = await sandboxFixture("codex");
+    const { launchEnvironment } = await prepareAcpxRuntimeSandbox({
+      binding: fixture.binding,
+      agent: "codex",
+      providerPolicy: { readOnly: false, ...(disabled ? { disableCodexProjectInstructions: true } : {}) },
+    });
+    expect(launchEnvironment.CODEX_CONFIG).toBe(disabled ? '{"project_doc_max_bytes":0}' : undefined);
+  });
+
   it.each([false, true])("allows selected task secrets in Codex shells (agent identity: %s)", async identity => {
     const fixture = await sandboxFixture("codex");
     const pages = { PAPERCLIP_PAGE_AWS_SECRET_ACCESS_KEY: "task-pages-secret", CUSTOM_TOKEN: "task-service-secret" };

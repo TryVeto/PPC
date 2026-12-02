@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { resolveRepoInstructionFiles, updateCompanyInstructionsSchema } from "@paperclipai/shared";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 const root = mkdtempSync(path.join(os.tmpdir(), "company-instructions-"));
@@ -10,6 +11,7 @@ const {
   ADHD_MODE_RULES,
   HOW_TO_WRITE_SECTION,
   composeCompanyInstructionsLayer,
+  disableCodexProjectInstructionsForAgent,
   readCompanyInstructions,
   updateCompanyInstructions,
   withCompanyInstructions,
@@ -54,6 +56,55 @@ describe("company instructions", () => {
     expect(entry).toContain(HOW_TO_WRITE_SECTION);
     expect(entry).not.toContain("Never force-push.");
     expect(entry).not.toContain("Extra rules (ADHD mode)");
+  });
+
+  it("saves a custom guide and restores the built-in text when cleared", async () => {
+    const guide = "## Writing guide\n\nLead with the result.";
+    await updateCompanyInstructions(companyId, { writingGuide: `  ${guide.replaceAll("\n", "\r\n")}  ` }, null);
+    expect((await readCompanyInstructions(companyId)).writingGuide).toBe(guide);
+    const entry = await withCompanyInstructions(companyId, "# Agent");
+    expect(entry).toContain(guide);
+    expect(entry).not.toContain(HOW_TO_WRITE_SECTION);
+    await updateCompanyInstructions(companyId, { writingGuide: "   " }, null);
+    expect((await readCompanyInstructions(companyId)).writingGuide).toBe("");
+    expect(await withCompanyInstructions(companyId, "# Agent")).toContain(HOW_TO_WRITE_SECTION);
+  });
+
+  it.each([
+    ["engineer", "off", "off", "off", "override"],
+    ["qa", "off", undefined, "on", "role"],
+    ["cto", "off", undefined, "on", "role"],
+    ["devops", "off", undefined, "on", "role"],
+    ["general", "off", "on", "on", "override"],
+    ["general", "on", "off", "off", "override"],
+    ["general", "on", undefined, "on", "company"],
+    ["general", "off", undefined, "off", "company"],
+  ] as const)("resolves %s with company default %s and override %s", (role, companyDefault, override, value, source) => {
+    const agent = { id: "agent", role };
+    expect(resolveRepoInstructionFiles({
+      default: companyDefault,
+      agentOverrides: override === undefined ? {} : { [agent.id]: override },
+    }, agent)).toEqual({ value, source });
+  });
+
+  it("applies saved repo settings while preserving concurrent company settings edits", async () => {
+    const agent = { companyId, role: "qa", id: "2d635e52-cc3c-4c71-908f-2ae8cd985239" };
+    expect(await disableCodexProjectInstructionsForAgent(agent)).toBe(false);
+    await Promise.all([
+      updateCompanyInstructions(companyId, { repoInstructionFiles: { default: "off", agentOverrides: { [agent.id]: "off" } } }, null),
+      updateCompanyInstructions(companyId, { writingGuide: "Keep it short." }, null),
+    ]);
+    expect(await disableCodexProjectInstructionsForAgent(agent)).toBe(true);
+    expect((await readCompanyInstructions(companyId)).writingGuide).toBe("Keep it short.");
+  });
+
+  it("rejects malformed repo settings and oversized guides", () => {
+    for (const input of [
+      { writingGuide: "x".repeat(20_001) },
+      { repoInstructionFiles: { default: true, agentOverrides: {} } },
+      { repoInstructionFiles: { default: "on", agentOverrides: { "not-an-agent-id": "off" } } },
+      { repoInstructionFiles: { default: "off", agentOverrides: { "2d635e52-cc3c-4c71-908f-2ae8cd985239": false } } },
+    ]) expect(updateCompanyInstructionsSchema.safeParse(input).success).toBe(false);
   });
 
   it("delivers the company layer to a custom process through a private run file", async () => {

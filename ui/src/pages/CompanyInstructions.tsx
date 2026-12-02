@@ -1,3 +1,6 @@
+import { resolveRepoInstructionFiles } from "@paperclipai/shared";
+import { agentsApi } from "@/api/agents";
+import { queryKeys } from "@/lib/queryKeys";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Loader2 } from "lucide-react";
@@ -22,14 +25,26 @@ function savedLabel(iso: string | null) {
 
 export interface CompanyInstructionsViewProps {
   data: CompanyInstructionsData;
+  agents?: ReadonlyArray<{ id: string; name: string; role: string }>;
+  agentsStatus?: "loading" | "error";
   saving?: boolean;
   onSave: (input: UpdateCompanyInstructions) => void;
 }
 
 /** The page body, kept free of data fetching so Storybook can render it. */
-export function CompanyInstructionsView({ data, saving = false, onSave }: CompanyInstructionsViewProps) {
+export function CompanyInstructionsView({ data, agents = [], agentsStatus, saving = false, onSave }: CompanyInstructionsViewProps) {
   const [draft, setDraft] = useState(data.instructions);
-  const [showPrompt, setShowPrompt] = useState(false);
+  const [writingGuide, setWritingGuide] = useState(data.writingGuide || data.defaultWritingGuide);
+  useEffect(() => setWritingGuide(data.writingGuide || data.defaultWritingGuide), [data.writingGuide, data.defaultWritingGuide]);
+  const writingGuideChanged = writingGuide.trim() !== (data.writingGuide || data.defaultWritingGuide).trim();
+  const repoFiles = data.repoInstructionFiles;
+
+  function saveAgentOverride(agentId: string, value?: "on" | "off") {
+    const agentOverrides = { ...repoFiles.agentOverrides };
+    if (value === undefined) delete agentOverrides[agentId];
+    else agentOverrides[agentId] = value;
+    onSave({ repoInstructionFiles: { ...repoFiles, agentOverrides } });
+  }
   useEffect(() => setDraft(data.instructions), [data.instructions]);
   const clean = draft.trim() === data.instructions.trim();
   const tooLong = draft.length > data.maxChars;
@@ -41,7 +56,6 @@ export function CompanyInstructionsView({ data, saving = false, onSave }: Compan
         <p className="text-sm text-muted-foreground">
           Write it once here and every agent in this company follows it, on every run.
         </p>
-        <p className="text-sm text-muted-foreground">Every run includes the “How to write to people” section.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
@@ -121,21 +135,104 @@ export function CompanyInstructionsView({ data, saving = false, onSave }: Compan
       </section>
 
       <section className="flex flex-col rounded-xl border border-border">
-        <div className="flex items-center gap-3 px-5 pt-5">
-          <h2 className="flex-1 text-[15px] font-medium">System prompt</h2>
-          <Button variant="ghost" size="sm" onClick={() => setShowPrompt((value) => !value)}>
-            {showPrompt ? "Hide" : "Show"}
-          </Button>
+        <h2 className="px-5 pt-5 text-[15px] font-medium">System prompt</h2>
+
+        <div className="space-y-3 px-5 py-4">
+          <div className="space-y-1">
+            <label htmlFor="writing-guide" className="text-sm font-medium">Writing guide</label>
+            <p className="text-sm text-muted-foreground">Agents use this when writing to people. An empty guide uses the built-in text.</p>
+          </div>
+          <textarea
+            id="writing-guide"
+            value={writingGuide}
+            onChange={(event) => setWritingGuide(event.target.value)}
+            rows={8}
+            spellCheck={false}
+            className="w-full resize-y rounded-lg bg-muted/60 p-4 font-mono text-sm leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          />
+          <div className="flex items-center justify-between gap-3">
+            <span className={writingGuide.length > data.maxChars ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+              {writingGuide.length.toLocaleString()} / {data.maxChars.toLocaleString()}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" disabled={saving || (!data.writingGuide && !writingGuideChanged)} onClick={() => {
+                if (data.writingGuide) onSave({ writingGuide: "" });
+                else setWritingGuide(data.defaultWritingGuide);
+              }}>
+                Reset to default
+              </Button>
+              <Button size="sm" disabled={saving || !writingGuideChanged || writingGuide.length > data.maxChars} onClick={() => {
+                const guide = writingGuide.trim() === data.defaultWritingGuide.trim() ? "" : writingGuide;
+                if (!data.writingGuide && !guide.trim()) setWritingGuide(data.defaultWritingGuide);
+                else onSave({ writingGuide: guide });
+              }}>
+                Save guide
+              </Button>
+            </div>
+          </div>
         </div>
-        <p className="px-5 pb-5 pt-2 text-[13px] leading-[1.5] text-muted-foreground">
-          Paperclip’s own prompt: what it tells every agent on every run, before the instructions above. It carries the task
-          protocol, so it’s read-only here.
-        </p>
-        {showPrompt && (
-          <pre className="mx-5 mb-5 max-h-[480px] overflow-auto whitespace-pre-wrap rounded-lg bg-muted/60 p-4 font-mono text-[12px] leading-[1.7] text-muted-foreground">
-            {data.systemPrompt.text}
-          </pre>
-        )}
+
+        <div className="space-y-3 border-t border-border px-5 py-4">
+          <div className="flex items-center gap-4">
+            <div className="flex-1 space-y-1">
+              <h3 className="text-sm font-medium">Repo instruction files (AGENTS.md / CLAUDE.md)</h3>
+              <p className="text-sm text-muted-foreground">Codex uses this company default unless the agent has a role default or an override. Claude keeps its own file-loading behavior.</p>
+            </div>
+            <ToggleSwitch
+              checked={repoFiles.default === "on"}
+              disabled={saving}
+              onCheckedChange={(checked) => onSave({ repoInstructionFiles: { ...repoFiles, default: checked ? "on" : "off" } })}
+              aria-label="Load repo instruction files by company default"
+            />
+          </div>
+          {agentsStatus && <p className="text-sm text-muted-foreground" role="status">{agentsStatus === "loading" ? "Loading agents…" : "Couldn’t load agents."}</p>}
+          {agents.length > 0 && (
+            <ul className="divide-y divide-border">
+              {agents.map((agent) => {
+                const { value, source } = resolveRepoInstructionFiles(repoFiles, agent);
+                const label = source === "override" ? "Override" : source === "role" ? "Role default" : "Company default";
+                return (
+                  <li key={agent.id} className="flex items-center gap-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm">{agent.name}</p>
+                      <p className="text-xs text-muted-foreground">{label}{source === "role" ? " is on for engineering and QA" : ""}</p>
+                    </div>
+                    {source === "override" && (
+                      <Button variant="ghost" size="sm" disabled={saving} aria-label={`Clear override for ${agent.name}`} onClick={() => saveAgentOverride(agent.id)}>
+                        Clear override
+                      </Button>
+                    )}
+                    <ToggleSwitch
+                      aria-label={`Load repo instruction files for ${agent.name}`}
+                      checked={value === "on"}
+                      disabled={saving}
+                      onCheckedChange={(checked) => saveAgentOverride(agent.id, checked ? "on" : "off")}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="border-t border-border px-5 py-4">
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">Built-in harness text</summary>
+            <div className="mt-3 space-y-3">
+              {[
+                ["Runner execution prompt", data.systemPrompt.text],
+                ["Runner turn guidance", data.nativeTurnGuidance],
+                ["Default adapter prompt", data.defaultAdapterPromptTemplate],
+              ].map(([title, prompt]) => (
+                <div key={title} className="space-y-2">
+                  <h3 className="text-sm font-medium">{title}</h3>
+                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/60 p-4 font-mono text-xs leading-relaxed text-muted-foreground">{prompt}</pre>
+                </div>
+              ))}
+            </div>
+          </details>
+          <p className="mt-1 text-sm text-muted-foreground">These sections are read-only for now.</p>
+        </div>
       </section>
     </div>
   );
@@ -155,6 +252,12 @@ export function CompanyInstructions() {
   const query = useQuery({
     queryKey,
     queryFn: () => companyInstructionsApi.get(selectedCompanyId!),
+    enabled: !!selectedCompanyId,
+  });
+
+  const agentsQuery = useQuery({
+    queryKey: queryKeys.agents.list(selectedCompanyId!),
+    queryFn: () => agentsApi.list(selectedCompanyId!),
     enabled: !!selectedCompanyId,
   });
 
@@ -181,5 +284,14 @@ export function CompanyInstructions() {
     );
   }
 
-  return <CompanyInstructionsView data={query.data} saving={mutation.isPending} onSave={(input) => mutation.mutate(input)} />;
+  return (
+    <CompanyInstructionsView
+      key={query.data.companyId}
+      data={query.data}
+      agents={agentsQuery.data}
+      agentsStatus={agentsQuery.isLoading ? "loading" : agentsQuery.isError ? "error" : undefined}
+      saving={mutation.isPending}
+      onSave={(input) => mutation.mutate(input)}
+    />
+  );
 }

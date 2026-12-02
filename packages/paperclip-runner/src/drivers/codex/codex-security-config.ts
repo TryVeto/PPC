@@ -266,6 +266,7 @@ export function createIsolatedCodexAppServerArgs(
   instructionWorkingCopyRoot?: string,
   protectedPaths: string[] = [],
   disableWebSearch = false,
+  disableProjectInstructions = false,
 ): string[] {
   const explicitSource = source;
   source ??= process.env;
@@ -392,6 +393,7 @@ export function createIsolatedCodexAppServerArgs(
     ...(externalRunnerSandbox
       ? ["--dangerously-bypass-approvals-and-sandbox"]
       : []),
+    ...(disableProjectInstructions ? ["-c", "project_doc_max_bytes=0"] : []),
     ...(disableWebSearch ? ["-c", 'web_search="disabled"'] : []),
     "app-server",
   ];

@@ -71,7 +71,7 @@ export async function createAcpxRecoveryBinding(input: {
   grokDisableWebSearch?: boolean;
   providerConfigurationDigest?: string;
   homeBinding?: Readonly<Record<string, string>>;
-  providerPolicy?: { readOnly: boolean; readRoots?: readonly string[]; protectedPaths?: readonly string[] };
+  providerPolicy?: { readOnly: boolean; disableCodexProjectInstructions?: true; readRoots?: readonly string[]; protectedPaths?: readonly string[] };
 }): Promise<AcpxRecoveryBinding> {
   validateIdentity(input.normalizedSessionId, "normalized session");
   const mode = parseProviderMode(input.mode);
@@ -112,6 +112,7 @@ export async function createAcpxRecoveryBinding(input: {
       ...(input.providerConfigurationDigest === undefined ? {} : { providerConfigurationDigest: input.providerConfigurationDigest }),
       ...(input.providerPolicy === undefined ? {} : { executionPolicy: {
         readOnly: input.providerPolicy.readOnly,
+        ...(input.providerPolicy.disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
         readRoots: input.providerPolicy.readRoots ?? [],
         protectedPaths: input.providerPolicy.protectedPaths ?? [],
       } }),

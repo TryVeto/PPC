@@ -17284,6 +17284,7 @@ async function createRunnerdBackendWithinSessionClaim(
           if (!current || current.runId !== call.correlation.runId) throw new Error("native_tool_authority_epoch_revoked");
           return current.recover({ tool: call.operationId, callId: call.callId, arguments: call.input }, call.admission);
         } : undefined,
+        ...("disableCodexProjectInstructions" in provider ? { disableCodexProjectInstructions: provider.disableCodexProjectInstructions } : {}),
         ...(provider.kind === "codex" ? { disableCodexWebSearch: "webSearch" in provider && provider.webSearch === "disabled" } : {}),
         ...(provider.kind === "acpx" ? { acpxAgent: provider.agent,
           acpxCandidateProfile: provider.agent === "pi" ? undefined : resolveAcpxQualification(provider, process.env),
@@ -19135,6 +19136,8 @@ async function createRunnerdBackendWithinSessionClaim(
         onStartupStep: (step: Parameters<typeof recordNativeRunnerStartupStep>[1]) =>
           recordNativeRunnerStartupStep(input.trace, step, remoteTarget ? "remote" : "local"),
         onSpawn: input.onSpawn,
+        ...("disableCodexProjectInstructions" in input.execution.provider
+          ? { disableCodexProjectInstructions: input.execution.provider.disableCodexProjectInstructions } : {}),
         ...(input.execution.provider.kind === "codex" ? { disableCodexWebSearch: "webSearch" in input.execution.provider && input.execution.provider.webSearch === "disabled" } : {}),
         homeMode: preconfiguredHome ? "preconfigured" : "isolated",
         ...accountingTransportOptions,

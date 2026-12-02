@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import {
+  COMPANY_INSTRUCTIONS_MAX_CHARS,
+  repoInstructionFilesSchema,
+  resolveRepoInstructionFiles,
+  type RepoInstructionFiles,
+  type UpdateCompanyInstructions,
+} from "@paperclipai/shared";
 import { resolvePaperclipInstanceRoot } from "../home-paths.js";
 
 /**
@@ -11,8 +18,8 @@ import { resolvePaperclipInstanceRoot } from "../home-paths.js";
  * written to; the layer is added only to the read-only copy a run receives.
  */
 
-export const COMPANY_INSTRUCTIONS_MAX_CHARS = 20_000;
 const HISTORY_LIMIT = 50;
+const pendingWrites = new Map<string, Promise<unknown>>();
 
 export const HOW_TO_WRITE_SECTION = `## How to write to people
 
@@ -58,13 +65,10 @@ export interface CompanyInstructions {
   companyId: string;
   instructions: string;
   adhdMode: boolean;
+  writingGuide: string;
+  repoInstructionFiles: RepoInstructionFiles;
   updatedAt: string | null;
   updatedByUserId: string | null;
-}
-
-export interface CompanyInstructionsUpdate {
-  instructions?: string;
-  adhdMode?: boolean;
 }
 
 function companyDir(companyId: string) {
@@ -73,7 +77,11 @@ function companyDir(companyId: string) {
 }
 
 function empty(companyId: string): CompanyInstructions {
-  return { companyId, instructions: "", adhdMode: false, updatedAt: null, updatedByUserId: null };
+  return {
+    companyId, instructions: "", adhdMode: false, writingGuide: "",
+    repoInstructionFiles: { default: "off", agentOverrides: {} },
+    updatedAt: null, updatedByUserId: null,
+  };
 }
 
 function normalize(text: string) {
@@ -88,7 +96,11 @@ async function writeAtomic(file: string, body: string) {
 }
 
 export async function readCompanyInstructions(companyId: string): Promise<CompanyInstructions> {
-  const raw = await fs.readFile(path.join(companyDir(companyId), "settings.json"), "utf8").catch(() => null);
+  return readSettingsFile(companyId, path.join(companyDir(companyId), "settings.json"));
+}
+
+async function readSettingsFile(companyId: string, file: string): Promise<CompanyInstructions> {
+  const raw = await fs.readFile(file, "utf8").catch(() => null);
   if (raw === null) return empty(companyId);
   try {
     const parsed = JSON.parse(raw) as Partial<CompanyInstructions>;
@@ -96,6 +108,8 @@ export async function readCompanyInstructions(companyId: string): Promise<Compan
       companyId,
       instructions: typeof parsed.instructions === "string" ? parsed.instructions : "",
       adhdMode: parsed.adhdMode === true,
+      writingGuide: typeof parsed.writingGuide === "string" ? parsed.writingGuide : "",
+      repoInstructionFiles: repoInstructionFilesSchema.safeParse(parsed.repoInstructionFiles).data ?? empty(companyId).repoInstructionFiles,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
       updatedByUserId: typeof parsed.updatedByUserId === "string" ? parsed.updatedByUserId : null,
     };
@@ -104,21 +118,49 @@ export async function readCompanyInstructions(companyId: string): Promise<Compan
   }
 }
 
+export async function disableCodexProjectInstructionsForAgent(agent: { companyId: string; id: string; role: string }) {
+  const settings = await readCompanyInstructions(agent.companyId);
+  return resolveRepoInstructionFiles(settings.repoInstructionFiles, agent).value === "off";
+}
+
+export async function readCompanyInstructionHistory(companyId: string) {
+  const dir = path.join(companyDir(companyId), "history");
+  const files = await fs.readdir(dir).catch(() => [] as string[]);
+  return Promise.all(files.filter(name => name.endsWith(".json")).map(name => readSettingsFile(companyId, path.join(dir, name))));
+}
+
 export async function updateCompanyInstructions(
   companyId: string,
-  patch: CompanyInstructionsUpdate,
+  patch: UpdateCompanyInstructions,
   userId: string | null,
 ): Promise<{ previous: CompanyInstructions; next: CompanyInstructions }> {
+  const previousWrite = pendingWrites.get(companyId);
+  const write = (previousWrite ?? Promise.resolve()).catch(() => undefined)
+    .then(() => writeCompanyInstructions(companyId, patch, userId));
+  pendingWrites.set(companyId, write);
+  try {
+    return await write;
+  } finally {
+    if (pendingWrites.get(companyId) === write) pendingWrites.delete(companyId);
+  }
+}
+
+async function writeCompanyInstructions(companyId: string, patch: UpdateCompanyInstructions, userId: string | null) {
   const previous = await readCompanyInstructions(companyId);
   const instructions = patch.instructions === undefined ? previous.instructions : normalize(patch.instructions);
-  if (instructions.length > COMPANY_INSTRUCTIONS_MAX_CHARS) {
-    throw new Error(`Company instructions are limited to ${COMPANY_INSTRUCTIONS_MAX_CHARS} characters`);
+  const writingGuide = patch.writingGuide === undefined ? previous.writingGuide : normalize(patch.writingGuide);
+  if (instructions.length > COMPANY_INSTRUCTIONS_MAX_CHARS || writingGuide.length > COMPANY_INSTRUCTIONS_MAX_CHARS) {
+    throw new Error(`Instructions and writing guides are each limited to ${COMPANY_INSTRUCTIONS_MAX_CHARS} characters`);
   }
+  // History filenames use the timestamp, including when saves share a clock tick.
+  const previousTimestamp = Date.parse(previous.updatedAt ?? "") || 0;
   const next: CompanyInstructions = {
     companyId,
     instructions,
+    writingGuide,
+    repoInstructionFiles: patch.repoInstructionFiles ?? previous.repoInstructionFiles,
     adhdMode: patch.adhdMode === undefined ? previous.adhdMode : patch.adhdMode,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(Math.max(Date.now(), previousTimestamp + 1)).toISOString(),
     updatedByUserId: userId,
   };
   const dir = companyDir(companyId);
@@ -135,13 +177,13 @@ export async function updateCompanyInstructions(
   return { previous, next };
 }
 
-type LayerSettings = Pick<CompanyInstructions, "instructions" | "adhdMode">;
+type LayerSettings = Pick<CompanyInstructions, "instructions" | "adhdMode"> & { writingGuide?: string };
 const NO_COMPANY_SETTINGS: LayerSettings = { instructions: "", adhdMode: false };
 const numberedAdhdRules = ADHD_MODE_RULES.map((rule, i) => `${i + 1}. ${rule}`);
 
 /** The text every agent reads ahead of its own instructions. */
 export function composeCompanyInstructionsLayer(settings: LayerSettings) {
-  const parts = [settings.instructions.trim(), HOW_TO_WRITE_SECTION];
+  const parts = [settings.instructions.trim(), settings.writingGuide?.trim() || HOW_TO_WRITE_SECTION];
   if (settings.adhdMode) {
     parts.push(["### Extra rules (ADHD mode)", "", ...numberedAdhdRules].join("\n"));
   }

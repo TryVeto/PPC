@@ -449,6 +449,7 @@ export interface SessionFingerprintIdentity {
   readonly requestedModel: string;
   readonly requestedThinkingEffort: string;
   readonly fastMode: boolean;
+  readonly disableCodexProjectInstructions?: true;
   readonly remoteExecutionIdentity: Record<string, unknown> | null;
   readonly additionalSourcesIdentity: Record<string, unknown>;
   readonly skillsIdentity: Record<string, unknown>;

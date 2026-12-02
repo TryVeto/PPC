@@ -1,5 +1,5 @@
 import { skillExecutionContent } from "../skill-execution-content.js";
-import { composeCompanyInstructionsLayer, composeLegacyCompanyInstructionsLayer, readCompanyInstructions, withCompanyInstructions } from "../company-instructions.js";
+import { composeCompanyInstructionsLayer, composeLegacyCompanyInstructionsLayer, readCompanyInstructionHistory, readCompanyInstructions, withCompanyInstructions } from "../company-instructions.js";
 import { withRuntimeAssetUse, removeRuntimeAssetTree } from "./runtime-asset-retention.js";
 import { cachedSkillAsset, rememberSkillAsset } from "./skill-asset-cache.js";
 import { verifyFileManifest, type FileManifestEntry } from "../file-manifest-cache.js";
@@ -229,7 +229,15 @@ export async function rehydratePinnedInstructionAsset(
   const matches = (bundle: NativeRuntimeAssetReference) => bundle.digest === pinned.digest
     && bundle.manifestDigest === pinned.manifestDigest && bundle.fileCount === pinned.fileCount && bundle.totalBytes === pinned.totalBytes;
   const settings = await readCompanyInstructions(binding.companyId).catch(() => ({ instructions: "", adhdMode: false }));
-  const layers = [composeCompanyInstructionsLayer(settings), composeLegacyCompanyInstructionsLayer(settings), ""];
+  const history = await readCompanyInstructionHistory(binding.companyId).catch(() => []);
+  // Recreate the admitted bytes from the retained settings and both older
+  // layouts. Never substitute a newer guide into a pinned asset.
+  const layers = [""];
+  for (const version of [settings, ...history]) {
+    layers.push(composeCompanyInstructionsLayer(version),
+      composeCompanyInstructionsLayer({ ...version, writingGuide: "" }),
+      composeLegacyCompanyInstructionsLayer(version));
+  }
   const prefixes = [...new Set(layers)].map(layer => Buffer.from(layer, "utf8"));
   if (pinned.fileCount === 1) {
     const rows = await db.select({ contentBase64: agentInstructionRevisions.contentBase64 }).from(agentInstructionRevisions)
