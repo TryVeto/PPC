@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow,
   type Connection, type Edge, type Node, type NodeChange, type NodeProps,
@@ -52,16 +52,28 @@ export function WorkflowCanvas({ graph, agentNames, phase, selection, onSelect, 
   onConnect?: (connection: Connection) => void;
 }) {
   const readOnly = !onSelect;
+  const [measurements, setMeasurements] = useState<Record<string, CanvasNode["measured"]>>({});
+  const handleNodesChange = (changes: NodeChange<CanvasNode>[]) => {
+    const dimensions = changes.flatMap(change => change.type === "dimensions" && change.dimensions
+      ? [[change.id, change.dimensions] as const] : []);
+    if (dimensions.length) setMeasurements(previous => {
+      const updated = dimensions.filter(([id, size]) => previous[id]?.width !== size.width || previous[id]?.height !== size.height);
+      if (!updated.length) return previous;
+      // React Flow needs its measurements on controlled nodes when their positions change.
+      return Object.fromEntries([...graph.nodes.map(node => [node.id, previous[node.id]] as const), ...updated]);
+    });
+    onNodesChange?.(changes);
+  };
   const nodes = useMemo<CanvasNode[]>(() => graph.nodes.map((node, index) => ({
-    id: node.id, type: "phase", position: workflowNodePosition(node, index),
+    id: node.id, type: "phase", position: workflowNodePosition(node, index), measured: measurements[node.id],
     selected: selection?.type === "node" && selection.id === node.id,
     ariaLabel: `${node.label}, ${workflowNodeLabels[node.type]}`,
     data: { phase: node, readOnly, current: phase === node.id,
       detail: node.type === "step" ? (agentNames.get(node.agentId) ?? "Choose an agent")
         : node.type === "gate" ? (node.label === workflowGateLabels[node.kind] ? "Board confirmation" : workflowGateLabels[node.kind]) : node.type === "decision" ? node.question : "" },
-  })), [graph.nodes, phase, selection, readOnly, agentNames]);
+  })), [graph.nodes, phase, selection, readOnly, agentNames, measurements]);
   const edges = useMemo<Edge[]>(() => {
-    const positions = new Map(nodes.map(node => [node.id, node.position]));
+    const positions = new Map(graph.nodes.map((node, index) => [node.id, workflowNodePosition(node, index)]));
     return graph.edges.flatMap(edge => {
       const from = positions.get(edge.from);
       const to = positions.get(edge.to);
@@ -80,12 +92,12 @@ export function WorkflowCanvas({ graph, agentNames, phase, selection, onSelect, 
         style: { strokeDasharray: edge.kind === "agent_decides" ? "5 4" : undefined },
       }];
     });
-  }, [graph.edges, nodes, selection]);
+  }, [graph.edges, graph.nodes, selection]);
 
   return <div className={cn("workflow-canvas h-full w-full bg-muted/30", readOnly && "workflow-canvas-readonly")} aria-label={readOnly ? "Case workflow diagram" : "Workflow diagram editor"}>
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
       minZoom={0.15} maxZoom={2} nodesDraggable={!readOnly} nodesConnectable={!readOnly} elementsSelectable={!readOnly}
-      deleteKeyCode={null} onNodesChange={onNodesChange} onConnect={onConnect}
+      deleteKeyCode={null} onNodesChange={handleNodesChange} onConnect={onConnect}
       onNodeClick={(_event, node) => onSelect?.({ type: "node", id: node.id })}
       onEdgeClick={(_event, edge) => onSelect?.({ type: "edge", id: edge.id })}
       onPaneClick={() => onSelect?.(null)}>
