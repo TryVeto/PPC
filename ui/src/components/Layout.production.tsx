@@ -127,6 +127,7 @@ export function Layout() {
   const {
     companies,
     loading: companiesLoading,
+    companyListUnavailable,
     selectedCompany,
     selectedCompanyId,
     selectionSource,
@@ -236,7 +237,7 @@ export function Layout() {
   });
 
   useEffect(() => {
-    if (companiesLoading || onboardingTriggered.current) return;
+    if (companiesLoading || companyListUnavailable || onboardingTriggered.current) return;
     if (health?.deploymentMode === "authenticated") return;
     // Cloud provisions the single company for a stack, and POST /companies is a
     // 403 floor there — auto-opening the wizard could only dead-end.
@@ -248,6 +249,7 @@ export function Layout() {
   }, [
     companies,
     companiesLoading,
+    companyListUnavailable,
     openOnboarding,
     health?.cloud,
     health?.deploymentMode,

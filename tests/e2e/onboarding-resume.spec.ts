@@ -10,6 +10,46 @@ import { mockOnboardingLocalAiConnection } from "./helpers/onboarding-ai-connect
 const COMPANY_NAME = `E2E-Test-${Date.now()}`;
 
 test.describe("Onboarding wizard", () => {
+  test("a failed organization lookup preserves the draft and retry resumes it", async ({ page }) => {
+    const response = await page.request.post("/api/companies", {
+      data: { name: `${COMPANY_NAME}-lookup-retry` },
+    });
+    expect(response.ok()).toBe(true);
+    const company = await response.json();
+    const draft = {
+      step: 3,
+      companyName: company.name,
+      agentName: "Saved demo agent",
+      createdCompanyId: company.id,
+      createdCompanyPrefix: company.issuePrefix,
+    };
+    await page.addInitScript((saved) => {
+      localStorage.setItem("paperclip-onboarding-state", JSON.stringify(saved));
+    }, draft);
+
+    let lookupAvailable = false;
+    let createRequests = 0;
+    await page.route("**/api/companies", (route) => {
+      if (route.request().method() === "POST") createRequests += 1;
+      if (route.request().method() === "GET" && !lookupAvailable) {
+        return route.fulfill({ status: 500, json: { error: "Organization list unavailable" } });
+      }
+      return route.continue();
+    });
+
+    await page.goto(`/${company.issuePrefix}/onboarding`);
+    const retry = page.getByRole("dialog").getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    const readDraft = () => page.evaluate(() => JSON.parse(localStorage.getItem("paperclip-onboarding-state") ?? "null"));
+    expect(await readDraft()).toEqual(draft);
+
+    lookupAvailable = true;
+    await retry.click();
+    await expect(page.locator("#onboarding-agent-name")).toHaveValue(draft.agentName);
+    await expect.poll(readDraft).toMatchObject(draft);
+    expect(createRequests).toBe(0);
+  });
+
   test("a reload during a login resumes the same session", async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));

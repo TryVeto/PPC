@@ -137,6 +137,7 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
   const {
     companies,
     loading: companiesLoading,
+    companyListUnavailable,
     selectedCompany,
     selectedCompanyId,
     selectionSource,
@@ -376,7 +377,7 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
   }, [companyPrefix, contextualSurface, location.pathname]);
 
   useEffect(() => {
-    if (companiesLoading || onboardingTriggered.current) return;
+    if (companiesLoading || companyListUnavailable || onboardingTriggered.current) return;
     if (health?.deploymentMode === "authenticated") return;
     // Cloud provisions the single company for a stack, and POST /companies is a
     // 403 floor there — auto-opening the wizard could only dead-end.
@@ -385,7 +386,7 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
       onboardingTriggered.current = true;
       openOnboarding();
     }
-  }, [companies, companiesLoading, openOnboarding, health?.cloud, health?.deploymentMode]);
+  }, [companies, companiesLoading, companyListUnavailable, openOnboarding, health?.cloud, health?.deploymentMode]);
 
   useEffect(() => {
     if (!companyPrefix || companiesLoading || companies.length === 0) return;

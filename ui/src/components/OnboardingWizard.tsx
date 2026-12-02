@@ -138,7 +138,7 @@ import {
   resolveManagedSandboxEnvironmentId,
 } from "../lib/adapter-test-environment";
 import { queryKeys } from "../lib/queryKeys";
-import { Dialog, DialogPortal } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import {
   Popover,
   PopoverContent,
@@ -170,6 +170,7 @@ import {
   canGoBackFromOnboardingStep,
   canJumpToOnboardingStep,
   companyPrefixFromOnboardingPath,
+  isOnboardingPath,
   resolveRouteOnboardingOptions,
 } from "../lib/onboarding-route";
 import { useCloudInstance } from "../hooks/useCloudInstance";
@@ -325,17 +326,16 @@ const INCOMPLETE_ONBOARDING_STATE_MESSAGE =
   "Onboarding state is incomplete. Please restart onboarding and try again.";
 
 /**
- * Thin gate in front of {@link OnboardingWizardInner}. The inner component's
- * ~20 `useState(saved?.x ?? default)` initializers only read `saved` on their
- * very first render, so it must never mount before the restored draft is
- * final, otherwise every field locks to its default and the draft is lost
- * for good. restoreOnboardingState requires the SETTLED companies list (see
- * its JSDoc), so when a saved blob exists we wait for `companiesLoading` to
- * clear before computing `saved` and mounting the inner component at all.
+ * The inner wizard reads the restored draft only on mount. Wait for the
+ * organization lookup to settle so a failed lookup cannot open a blank
+ * wizard and overwrite recoverable progress.
  */
 export function OnboardingWizard() {
-  // Deliberately does not call `useCompany()`. The list it exposes is the
-  // shared cache, which is what this gate must not trust - see below.
+  const { companyListUnavailable, loading, retryCompanies } = useCompany();
+  const { pathname } = useLocation();
+  const { onboardingOpen, onboardingRouteDismissed, closeOnboarding, setOnboardingRouteDismissed } = useDialog();
+  const onOnboardingRoute = isOnboardingPath(pathname);
+  const requested = onboardingOpen || (onOnboardingRoute && !onboardingRouteDismissed);
 
   // Parsed once (not re-parsed by the cleanup effect below) so the restored
   // value and the "should we wipe the blob" decision always agree.
@@ -348,19 +348,8 @@ export function OnboardingWizard() {
       return null; // malformed: treated as stale below
     }
   }, []);
-  // The ownership gate is closed after the initial validation succeeds, or
-  // when no validation is needed. A later company-list invalidation is
-  // ordinary background work. If it unmounted the inner wizard then, all of
-  // its live useState values would be reconstructed from `rawBlob` above —
-  // the value from page load, not the draft the customer just typed — and a
-  // successful organization submission would appear to do nothing.
-  //
-  // A failed validation must remain retryable. A later successful fetch needs
-  // to remount the wizard with the now-authorized draft, rather than keeping
-  // the defaults it showed while ownership was unknown.
-  const [initialDraftValidationComplete, setInitialDraftValidationComplete] = useState(
-    rawBlob === undefined || rawBlob === null,
-  );
+  const hasDraft = rawBlob !== undefined && rawBlob !== null;
+  const [initialCompanyCheckComplete, setInitialCompanyCheckComplete] = useState(false);
 
   // Whether this account owns the company the draft names is an authorization
   // question, and the answer has to be about the account asking now.
@@ -382,7 +371,7 @@ export function OnboardingWizard() {
     // nothing to authorize, and this must not add a request to every wizard
     // mount - nor make the cleanup of unreadable junk wait on an endpoint that
     // has no bearing on whether it is junk.
-    enabled: rawBlob !== undefined && rawBlob !== null,
+    enabled: hasDraft,
   });
 
   // Decidable only with a list that succeeded, actually arrived, and that the
@@ -433,42 +422,44 @@ export function OnboardingWizard() {
     onboardingDraftStorage.clear();
   }, [staleStateDetected]);
 
-  // A saved blob exists and its *initial* verification fetch is still in
-  // flight: wait, rather than mount the inner wizard with a premature and
-  // unrecoverable guess at the draft. Its ~20 `useState(saved?.x ?? default)`
-  // initializers only read `saved` once. After that first mount this is a
-  // background refetch, which must not tear down the customer's live state.
-  //
-  // `isFetching`, not `isLoading`. `isLoading` is false whenever the cache
-  // holds retained data, so a refetch over a warm cache would mount the wizard
-  // while ownership was still undecidable - and with the wizard open, the
-  // persist effect would overwrite the customer's own draft with defaults
-  // before the answer arrived. `isFetching` covers the refetch too.
-  //
-  // While in flight, not on failure. The companies query sets `retry: false`,
-  // so a failed fetch stays failed; and with no companies the dashboard offers
-  // a "Get Started" button wired to onboarding, which a gate that returned null
-  // here would make do nothing at all.
-  //
-  // Mounting does not cost the draft. The persist effect that would overwrite
-  // it is itself gated on `effectiveOnboardingOpen`, so a mounted-but-closed
-  // wizard writes nothing. If the wizard is open the customer is onboarding
-  // right now, which supersedes the draft anyway.
-  const waitForInitialDraftValidation =
-    !initialDraftValidationComplete && rawBlob !== undefined && companiesQuery.isFetching;
+  // Cached data can make isLoading false during draft verification. Wait for
+  // that fetch too. Once setup starts, background refreshes must keep the
+  // user's live wizard state mounted.
+  const checkingCompanies = hasDraft ? companiesQuery.isFetching : loading;
+  const companyCheckReady = !checkingCompanies && !companyListUnavailable &&
+    (hasDraft ? ownershipDecidable : !companiesQuery.data?.unauthorized);
 
   useEffect(() => {
-    if (
-      !initialDraftValidationComplete &&
-      ownershipDecidable &&
-      !companiesQuery.isFetching
-    ) {
-      setInitialDraftValidationComplete(true);
-    }
-  }, [initialDraftValidationComplete, ownershipDecidable, companiesQuery.isFetching]);
+    if (!initialCompanyCheckComplete && companyCheckReady) setInitialCompanyCheckComplete(true);
+  }, [initialCompanyCheckComplete, companyCheckReady]);
 
-  if (waitForInitialDraftValidation) {
-    return null;
+  if (!initialCompanyCheckComplete && !companyCheckReady) {
+    if (!requested) return null;
+    const unavailable = companyListUnavailable || companiesQuery.isError || companiesQuery.data?.unauthorized;
+    function close() {
+      closeOnboarding();
+      if (onOnboardingRoute) setOnboardingRouteDismissed(true);
+    }
+    return (
+      <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+        <DialogContent showCloseButton={false}>
+          <DialogTitle>{unavailable ? "Couldn’t load organizations" : "Loading organizations…"}</DialogTitle>
+          <DialogDescription>
+            {unavailable
+              ? "Try again to continue setup. Any saved progress is still on this device."
+              : "Setup will continue once your organizations load."}
+          </DialogDescription>
+          <DialogFooter className="sm:justify-between">
+            <Button variant="outline" onClick={close}>Close</Button>
+            {unavailable && (
+              <Button disabled={checkingCompanies} onClick={() => void retryCompanies()}>
+                {checkingCompanies ? "Retrying…" : "Retry"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
   }
 
   return <OnboardingWizardInner saved={saved} />;
