@@ -1,4 +1,10 @@
 export const INSTANCE_SETTINGS_PATH_PREFIX = "/company/settings/instance";
+export const INSTANCE_EXPERIMENTAL_SETTINGS_PATH = `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`;
+export const PERSONAL_EXPERIMENTAL_SETTINGS_PATH = "/company/settings/experimental";
+
+export function experimentalSettingsPath(instancePageVisible: boolean): string {
+  return instancePageVisible ? INSTANCE_EXPERIMENTAL_SETTINGS_PATH : PERSONAL_EXPERIMENTAL_SETTINGS_PATH;
+}
 export const DEFAULT_INSTANCE_SETTINGS_PATH = `${INSTANCE_SETTINGS_PATH_PREFIX}/general`;
 
 const LEGACY_INSTANCE_SETTINGS_PATH_PREFIX = "/instance/settings";

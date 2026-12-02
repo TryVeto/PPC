@@ -75,7 +75,7 @@ import {
 import { accessService } from "../services/access.js";
 import { emailConnectionService } from "../services/email-connections.js";
 import { toolAccessService } from "../services/tool-access.js";
-import { emailSendSchema } from "@paperclipai/shared";
+import { emailSendSchema, initialCompanyGuardrails } from "@paperclipai/shared";
 import { chatChannelService } from "../services/chat-channels.js";
 
 const externalTestDatabaseUrl = resolveExternalTestDatabaseUrl("PAPERCLIP_EMAIL_TEST_DATABASE_URL");
@@ -1128,6 +1128,25 @@ describe("AgentMail durable email pipeline", () => {
     expect(await db.select().from(issueThreadInteractions)
       .where(eq(issueThreadInteractions.idempotencyKey, `email-outside-recipients:${allowed.idempotencyKey}`))).toHaveLength(0);
     expect((await teammate.send(teammate.reply("Internal again"))).outcome).toBe("queued");
+
+    await db.update(companies).set({ guardrails: {
+      ...initialCompanyGuardrails,
+      askPerson: "never",
+      peopleIKnow: ["customer@example.test"],
+    } }).where(eq(companies.id, f.companyId));
+    const denied = outsider.reply("Guarded note");
+    await expect(outsider.send(denied)).rejects.toMatchObject({ status: 403,
+      details: { code: "guardrail_denied", guardrail: "send", blockedRecipients: [
+        { address: "customer@example.test", reason: "known to the owner" },
+      ] } });
+    await expect(db.select().from(issueThreadInteractions)
+      .where(eq(issueThreadInteractions.idempotencyKey, `email-outside-recipients:${denied.idempotencyKey}`))).resolves.toHaveLength(0);
+    const internal = teammate.reply("Internal with sign-off");
+    expect((await teammate.send(internal)).outcome).toBe("queued");
+    await f.service.tick();
+    const [sender] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, f.agentId));
+    expect(f.sends.find(send => send.key === internal.idempotencyKey)?.body.text)
+      .toBe(`Internal with sign-off\n\n${sender.name}\nan AI agent at Veto`);
   });
   it("allows a bound normal agent to queue email, preserves budget limits, and rejects generic chat publication", async () => {
     const f = await fixture();

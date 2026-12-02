@@ -237,6 +237,8 @@ import {
   finalizeServerShutdown,
   loadWithoutCoordinatedShutdownSignalHooks,
   runBoundedShutdownStep,
+  runWithShutdownDeadline,
+  type TrackShutdownStep,
 } from "./shutdown.js";
 import {
   releaseOwnedSettledNativeRunProcessesAtShutdown,
@@ -1597,7 +1599,7 @@ async function startServerWithDatabaseTeardown(
   server.on("close", stopFinanceSync);
   // Linked Linear projects poll every few minutes; nothing runs until a project is linked by hand.
   const isProjectSyncPaused = () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped;
-  const linearBridge = linearBridgeService(db);
+  const linearBridge = linearBridgeService(db, { heartbeat: accountingHeartbeat });
   const stopLinearBridgeSync = startLinearBridgeSync(db, { isPaused: isProjectSyncPaused, service: linearBridge });
   server.on("close", stopLinearBridgeSync);
   server.on("close", startRunFailureTickets(db, {
@@ -2286,8 +2288,10 @@ async function startServerWithDatabaseTeardown(
 
   const performShutdown = async (
     signal: "SIGINT" | "SIGTERM",
-    exitProcess: boolean,
+    track: TrackShutdownStep,
   ) => {
+    const bounded = <T,>(step: string, timeoutMs: number, run: () => Promise<T>) =>
+      track(step, () => runBoundedShutdownStep({ step, timeoutMs, run, signal, log: logger }));
     const shutdownStartedAt = Date.now();
     logger.info({ signal }, "shutdown signal received; starting ordered shutdown");
     eventLoopStallMonitor.stop();
@@ -2306,12 +2310,12 @@ async function startServerWithDatabaseTeardown(
     // An older server still serving (rollback, failed deploy) starts runs again at once:
     // the release starts when run admission closes, and shutdown waits for it below.
     let runStartRelease: Promise<void> | undefined;
-    await closeHttpListenerForShutdown({ server, signal, timeoutMs: 30_000, log: logger, closeRunAdmission: () => {
+    await track("http_request_drain", () => closeHttpListenerForShutdown({ server, signal, timeoutMs: 30_000, log: logger, closeRunAdmission: () => {
       closeProcessRunAdmission();
       runStartRelease = runStartHandover?.release();
     },
-      drainRequests: abort => drainHttpRequestWork(app, abort) });
-    const preDrain = createPreDrainShutdownBudget({ signal, log: logger });
+      drainRequests: abort => drainHttpRequestWork(app, abort) }));
+    const preDrain = createPreDrainShutdownBudget({ signal, log: logger, track });
     await preDrain.run("run_start_handover_release", async () => {
       await runStartRelease;
       // A failed clear is retried once more before the workers stop.
@@ -2337,7 +2341,8 @@ async function startServerWithDatabaseTeardown(
       DELIVERY_QUEUES.nativeCancellation, DELIVERY_QUEUES.nativeRuntimeResponses, DELIVERY_QUEUES.question,
       DELIVERY_QUEUES.deploymentNotifications, DELIVERY_QUEUES.liveInvalidations,
     ]) : undefined));
-    await afterStalledShutdownStep(deliveryWorkStop, () => abortStuckMultipartUploads(signal));
+    await afterStalledShutdownStep(deliveryWorkStop, () =>
+      track("delivery_work_upload_abort", () => abortStuckMultipartUploads(signal)));
     await preDrain.run("run_evidence_migration_stop", async () => {
       await runEvidenceMigrationWork?.stop();
     });
@@ -2350,7 +2355,7 @@ async function startServerWithDatabaseTeardown(
     });
     const workspaceRecoveryStop = workspaceRecoveryWork.stop();
     await afterStalledShutdownStep(await preDrain.run("workspace_recovery_stop", () => workspaceRecoveryStop),
-      () => abortStuckMultipartUploads(signal));
+      () => track("workspace_recovery_upload_abort", () => abortStuckMultipartUploads(signal)));
     unregisterTerminalWorkspaceProbe?.();
     unsubscribeNativeWorkspaceSyncRetention?.();
 
@@ -2385,14 +2390,15 @@ async function startServerWithDatabaseTeardown(
       );
     }
 
-    if (!skipHeartbeatDrain && drainHeartbeatRunsForShutdown) {
+    const drainHeartbeatRuns = drainHeartbeatRunsForShutdown;
+    if (!skipHeartbeatDrain && drainHeartbeatRuns) {
       const drainStartedAt = Date.now();
       logger.info(
         { signal, sinceSignalMs: drainStartedAt - shutdownStartedAt },
         "starting graceful heartbeat run drain",
       );
       try {
-        const drain = await drainHeartbeatRunsForShutdown(signal, selectiveDrainRunIds);
+        const drain = await track("heartbeat_run_drain", () => drainHeartbeatRuns(signal, selectiveDrainRunIds));
         logger.info(
           { signal, drain, durationMs: Date.now() - drainStartedAt },
           "graceful heartbeat run drain complete",
@@ -2402,82 +2408,66 @@ async function startServerWithDatabaseTeardown(
       }
     }
 
-    await abortStuckMultipartUploads(signal, 5_000);
+    await bounded("multipart_upload_abort", 6_000, () => abortStuckMultipartUploads(signal, 5_000));
 
     if (!skipHeartbeatDrain) {
-      await drainRunExecutionFinalizersForShutdown({
+      await track("heartbeat_execution_finalizers_drain", () => drainRunExecutionFinalizersForShutdown({
         signal,
         drain: drainHeartbeatExecutionFinalizers,
         timeoutMs: 30_000,
         log: logger,
-      });
+      }));
     }
 
-    await workspaceRecoveryStop;
+    await bounded("workspace_recovery_finish", 5_000, () => workspaceRecoveryStop);
 
     const releaseSettledNativeProcesses = releaseSettledNativeProcessesForShutdown;
     if (releaseSettledNativeProcesses) {
-      await runBoundedShutdownStep({
-        step: "settled_native_process_release",
-        signal,
-        timeoutMs: 3_000,
-        run: async () => {
-          const release = await releaseSettledNativeProcesses();
-          logger.info({ signal, ...release }, "released the process identity of settled native runs this server ran");
-          return release;
-        },
-        log: logger,
+      await bounded("settled_native_process_release", 3_000, async () => {
+        const release = await releaseSettledNativeProcesses();
+        logger.info({ signal, ...release }, "released the process identity of settled native runs this server ran");
       });
     }
 
     if (getTelemetryClient()) {
-      await runBoundedShutdownStep({
-        step: "telemetry_flush",
-        signal,
-        timeoutMs: 5_000,
-        // Flushes queued events, then closes the Cloud PostHog client if any.
-        run: () => shutdownTelemetry(),
-        log: logger,
-      });
+      await bounded("telemetry_flush", 5_000, shutdownTelemetry);
     }
 
-    await cancellationDelivery?.stop();
-    await runtimeResponseDelivery?.stop();
-    await deploymentHints?.stop();
-    await deliveryWork.stop();
-    await managedEnvironmentRecovery.stop();
+    if (cancellationDelivery) await bounded("cancellation_delivery_stop", 5_000, () => cancellationDelivery.stop());
+    if (runtimeResponseDelivery) await bounded("runtime_response_delivery_stop", 5_000, () => runtimeResponseDelivery.stop());
+    if (deploymentHints) await bounded("deployment_hints_stop", 5_000, () => deploymentHints.stop());
+    await bounded("delivery_work_finish", 5_000, () => deliveryWork.stop());
+    await bounded("managed_environment_recovery_stop", 5_000, () => managedEnvironmentRecovery.stop());
 
     // Whatever the drain did not finalize (timed-out runs, the hot-restart
     // skip path) still has a local-only tail when the in-flight run-log
     // mirror is enabled; upload those tails now so an orderly restart
     // never loses run output. No-op when the mirror is off.
-    try {
-      await flushInFlightRunLogMirrors();
-    } catch (err) {
-      logger.error({ err, signal }, "run-log in-flight mirror flush failed");
-    }
+    await bounded("run_log_mirrors_flush", 5_000, flushInFlightRunLogMirrors);
 
-    const appShutdown = (app as { locals?: { paperclipShutdown?: () => Promise<void> } }).locals
+    const appShutdown = (app as { locals?: { paperclipShutdown?: (
+      options: { signal: typeof signal; skipDeliveryWork: boolean },
+    ) => Promise<void> } }).locals
       ?.paperclipShutdown;
     const stopEmbeddedPostgres = embeddedPostgres && embeddedPostgresStartedByThisProcess
       ? () => embeddedPostgresSupervisor?.shutdown() ?? embeddedPostgres!.stop()
       : null;
 
-    // Await the ordered application teardown before the process exits. A live
+    // Give the ordered application teardown time before the process exits. A live
     // setup-token login session must stop and release its sandbox lease before
-    // the database and the provider stop, so an orderly shutdown never leaves a
-    // sandbox lease or confidential login state alive past the process exit.
+    // the database and the provider stop. The startup reaper handles any lease
+    // whose cleanup could not finish.
     // HTTP admission and request work were drained above before stopping workers.
     // Keep the finalizer's defensive listener close for partial teardown paths.
     await finalizeServerShutdown({
       signal,
-      shutdownAppServices: async () => {
-        try { await appShutdown?.(); } finally {
-          await runStartHandover?.stop().catch(() => {});
-          registerRunStartHandover(null);
-          try { await tailscaleNetworks.close(); } finally { await stopControllerInstanceLease(); }
-        }
+      track,
+      shutdownAppServices: appShutdown ? () => appShutdown({ signal, skipDeliveryWork: true }) : undefined,
+      stopRunStartHandover: async () => {
+        try { await runStartHandover?.stop(); } finally { registerRunStartHandover(null); }
       },
+      closeTailscaleNetworks: () => tailscaleNetworks.close(),
+      stopControllerInstanceLease,
       closeHttpListener: () =>
         closeHttpListenerForShutdown({ server, signal, log: logger }),
       drainPendingRunFailureReports: waitForPendingRunFailureReports,
@@ -2492,28 +2482,24 @@ async function startServerWithDatabaseTeardown(
       shutdownSentry,
       log: logger,
     });
-
-    if (!exitProcess && server.listening) {
-      await new Promise<void>((resolveClose, rejectClose) => {
-        server.close((err) => {
-          if (err) rejectClose(err);
-          else resolveClose();
-        });
-      });
-    }
-
-    if (exitProcess) process.exit(0);
   };
 
   let shutdownPromise: Promise<void> | undefined;
-  const shutdown = (signal: "SIGINT" | "SIGTERM", exitProcess: boolean) =>
-    shutdownPromise ??= performShutdown(signal, exitProcess);
+  const shutdown = (signal: "SIGINT" | "SIGTERM") =>
+    shutdownPromise ??= runWithShutdownDeadline({ signal, log: logger, run: track => performShutdown(signal, track) });
+
+  const shutdownOnSignal = (signal: "SIGINT" | "SIGTERM") => {
+    void shutdown(signal).then(() => process.exit(0), err => {
+      logger.error({ err, signal }, "server shutdown failed");
+      process.exit(1);
+    });
+  };
 
   process.once("SIGINT", () => {
-    void shutdown("SIGINT", true);
+    shutdownOnSignal("SIGINT");
   });
   process.once("SIGTERM", () => {
-    void shutdown("SIGTERM", true);
+    shutdownOnSignal("SIGTERM");
   });
 
   return {
@@ -2522,7 +2508,7 @@ async function startServerWithDatabaseTeardown(
     listenPort,
     apiUrl: configuredApiUrl,
     databaseUrl: activeDatabaseConnectionString,
-    shutdown: (signal = "SIGTERM") => shutdown(signal, false),
+    shutdown: (signal = "SIGTERM") => shutdown(signal),
   };
   } catch (error) {
     if (startupListenerBound) {

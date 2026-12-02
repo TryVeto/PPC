@@ -1,3 +1,6 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { WorkStatusProvider } from "@/context/WorkStatusContext";
+import { ChatHistory } from "./ChatHistory";
 import { WorkspaceWallpaper } from "./wallpaper/WorkspaceWallpaper";
 import { useDesignSandbox } from "@/context/DesignSandboxContext";
 import { DesignSandboxSidebar } from "./DesignSandboxSidebar";
@@ -136,16 +139,14 @@ export function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const navigationType = useNavigationType();
-  const isTaskDetailRoute = classifyShellRoute(location.pathname, companyPrefix).isTaskDetail;
-  const isCompanySettingsRoute = [
-    "/company/settings",
-    "/company/export",
-    "/company/import",
-  ].some((settingsPath) => location.pathname.includes(settingsPath));
+  const shellRoute = classifyShellRoute(location.pathname, companyPrefix);
+  const isTaskDetailRoute = shellRoute.isTaskDetail;
+  const isCompanySettingsRoute = shellRoute.builtInContextualSurface === "settings";
   const companyPathSegments = getCompanyPathSegments(
     location.pathname,
     companyPrefix,
   );
+  const channelsFirstSessions = useChannelsFirstLayout() && companyPathSegments[0]?.toLowerCase() === "sessions";
   const isToolsRoute = companyPathSegments[0]?.toLowerCase() === "tools";
   const isAppsRoute = companyPathSegments[0]?.toLowerCase() === "apps";
   const appDetailApplicationId =
@@ -344,7 +345,6 @@ export function Layout() {
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
-    onGoToInbox: () => navigate("/inbox"),
     onGoTo: (destination) => navigate(resolveNavShortcutPath(destination)),
   });
 
@@ -466,6 +466,7 @@ export function Layout() {
 
   return (
     <ChatSetupSidebarProvider>
+    <WorkStatusProvider>
       <div
         ref={mobileViewportRef}
         data-mobile={isMobile ? "true" : undefined}
@@ -525,14 +526,14 @@ export function Layout() {
             >
               {designSandbox ? <DesignSandboxSidebar /> : <>
                 <div className="flex flex-1 min-h-0">
-                  <Sidebar />
+                  {isCompanySettingsRoute ? secondarySidebar : <Sidebar />}
                 </div>
                 <SidebarAccountMenu deploymentMode={health?.deploymentMode} />
               </>}
             </SidebarShell>
           )}
 
-          {!isMobile && hasSecondarySidebar ? (
+          {!isMobile && hasSecondarySidebar && !isCompanySettingsRoute ? (
             <SecondarySidebar>{secondarySidebar}</SecondarySidebar>
           ) : null}
 
@@ -561,6 +562,7 @@ export function Layout() {
             <div className={cn("app-content-row", isMobile ? "block" : "flex flex-1 min-h-0")}>
               <main
                 id="main-content"
+                data-session-strip-main={channelsFirstSessions || undefined}
                 ref={mainContentRef}
                 tabIndex={-1}
                 // Publish the pinned-composer bottom offset to descendants
@@ -612,6 +614,7 @@ export function Layout() {
             </div>
           </div>
         </div>
+        {!isMobile && selectedCompanyId && <ChatHistory key={selectedCompanyId} />}
         {isMobile && <MobileBottomNav visible={mobileNavVisible} />}
         <CommandPalette />
         <BoardDialogs />
@@ -623,6 +626,7 @@ export function Layout() {
         <ToastViewport />
         <PluginAppShellOverlays localTrusted={health?.deploymentMode === "local_trusted"} />
       </div>
+    </WorkStatusProvider>
     </ChatSetupSidebarProvider>
   );
 }

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 
+import { act, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Layout } from "./Layout";
 import { queryKeys } from "@/lib/queryKeys";
+import { useSidebarRail } from "@/hooks/useSidebarRail";
 
 const mockSidebarState = {
   sidebarOpen: true,
@@ -86,6 +88,11 @@ vi.mock("../hooks/useAgentChatEnabled", () => ({
   useAgentChatEnabled: () => ({ enabled: true }),
 }));
 
+vi.mock("@/context/WorkStatusContext", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/context/WorkStatusContext")>(),
+  WorkStatusProvider: ({ children }: { children: ReactNode }) => children,
+}));
+
 vi.mock("../plugins/slots", () => ({
   PluginSlotMount: () => <div data-testid="plugin-sidebar-slot">Plugin Sidebar</div>,
   resolveRouteSidebarSlot: (slots: Array<{ id: string; displayName: string }>) => slots[0] ?? null,
@@ -94,6 +101,13 @@ vi.mock("../plugins/slots", () => ({
 
 vi.mock("./Sidebar", () => ({
   Sidebar: () => <nav data-testid="global-workspace-sidebar">Global Workspace Sidebar</nav>,
+}));
+
+vi.mock("./SidebarRail", () => ({
+  SidebarRail: function TestSidebarRail() {
+    const { toggleCollapsed } = useSidebarRail();
+    return <button id="expand-rail" onClick={toggleCollapsed}>Expand sidebar</button>;
+  },
 }));
 
 vi.mock("./AgentContextualSidebar", () => ({
@@ -164,6 +178,14 @@ vi.mock("./SidebarAccountMenu", () => ({ SidebarAccountMenu: () => <div data-tes
 vi.mock("./BoardDialogs", () => ({ BoardDialogs: () => null }));
 vi.mock("./CloudTrialGate", () => ({ CloudTrialGate: () => null }));
 
+function RailTestPage() {
+  return <>
+    <Link id="go-to-agents" to="/PAP/chats">Agents</Link>
+    <Link id="go-to-chat" to="/PAP/chats/chief-of-staff">Chief of Staff</Link>
+    <Link id="leave-agents" to="/PAP/home">Home</Link>
+  </>;
+}
+
 describe("Layout mobile drawer & contextual navigation", () => {
   let container: HTMLDivElement;
   let root: Root | null = null;
@@ -177,9 +199,11 @@ describe("Layout mobile drawer & contextual navigation", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     flushSync(() => root?.unmount());
     root = null;
     container.remove();
+    window.localStorage.removeItem("paperclip.sidebar.collapsed");
     vi.clearAllMocks();
   });
 
@@ -194,6 +218,9 @@ describe("Layout mobile drawer & contextual navigation", () => {
             <Routes>
               <Route path="/:companyPrefix" element={<Layout />}>
                 <Route path="agents/:agentId/:tab" element={<div>Agent Page</div>} />
+                <Route path="home" element={<RailTestPage />} />
+                <Route path="chats" element={<RailTestPage />} />
+                <Route path="chats/:agentRef" element={<RailTestPage />} />
                 <Route path="apps/chat/connect" element={<div>Chat Connect Page</div>} />
                 <Route path="custom-plugin" element={<div>Plugin Page</div>} />
               </Route>
@@ -203,6 +230,29 @@ describe("Layout mobile drawer & contextual navigation", () => {
       );
     });
   }
+
+  it.each([false, true])("folds navigation on entering Agents and restores collapsed=%s on leaving", async initiallyCollapsed => {
+    mockSidebarState.isMobile = false;
+    const stored = initiallyCollapsed ? "1" : "0";
+    window.localStorage.setItem("paperclip.sidebar.collapsed", stored);
+    renderAt("/PAP/home");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const collapsed = () => container.querySelector(".sidebar-shell")?.getAttribute("data-collapsed") === "true";
+    const click = async (id: string) => act(async () => { container.querySelector<HTMLElement>(id)!.click(); });
+
+    expect(collapsed()).toBe(initiallyCollapsed);
+    await click("#go-to-agents");
+    expect(collapsed()).toBe(true);
+    await click("#expand-rail");
+    expect(collapsed()).toBe(false);
+    await click("#go-to-chat");
+    expect(collapsed()).toBe(false);
+    expect(window.localStorage.getItem("paperclip.sidebar.collapsed")).toBe(stored);
+    await click("#leave-agents");
+    expect(collapsed()).toBe(initiallyCollapsed);
+    await click("#go-to-chat");
+    expect(collapsed()).toBe(true);
+  });
 
   it("renders inline mobile tabs on Agent Detail, opens drawer to global Workspace nav, and layers drawer backdrop above hidden MobileBottomNav", () => {
     renderAt("/PAP/agents/codexcoder/overview");

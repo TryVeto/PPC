@@ -148,8 +148,7 @@ export function StoredContentDeletionDialog({
           </div>
         ) : null}
         {status ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            {content?.deletion?.status === "pending" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          <p role="status" className="text-sm text-muted-foreground">
             {status}
           </p>
         ) : null}

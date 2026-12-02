@@ -1,4 +1,5 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -25,7 +26,9 @@ import { Identity } from "./Identity";
 import type { Issue, IssueDisplayStatus, IssueStatus } from "@paperclipai/shared";
 import { AlertTriangle } from "lucide-react";
 import { isSuccessfulRunHandoffRequired } from "../lib/successful-run-handoff";
-import { collectSubtreeLiveCounts } from "../lib/liveIssueIds";
+import { collectSubtreeLiveCounts, issueWaitingOf, type IssueWaiting } from "../lib/liveIssueIds";
+import { AgentQueueWaitChip } from "./AgentQueueWait";
+import { RunningStatus } from "./StatusBadge";
 import { cn } from "../lib/utils";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -251,6 +254,7 @@ function KanbanColumn({
               issue={issue}
               agents={agents}
               isLive={liveIssueIds?.has(issue.id)}
+              waiting={issueWaitingOf(liveIssueIds, issue.id)}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
               className={tone.card}
@@ -284,6 +288,7 @@ function KanbanCard({
   agents,
   isLive,
   subtreeLiveCount = 0,
+  waiting,
   isOverlay,
   compact = false,
   className,
@@ -294,6 +299,7 @@ function KanbanCard({
   agents?: Agent[];
   isLive?: boolean;
   subtreeLiveCount?: number;
+  waiting?: IssueWaiting | null;
   isOverlay?: boolean;
   compact?: boolean;
   className?: string;
@@ -355,22 +361,14 @@ function KanbanCard({
               Next step
             </Badge>
           ) : null}
-          {isLive && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-(length:--text-nano) font-medium text-(--rf-live)">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-(--rf-live)" />
-              </span>
-              {compact ? "Live" : null}
-            </span>
-          )}
+          {isLive && (waiting ? <AgentQueueWaitChip queue={waiting.queue} /> : <RunningStatus />)}
           {!isLive && subtreeLiveCount > 0 && (
             <Badge variant="outline"
               className="border-border px-1.5 text-(length:--text-nano) text-muted-foreground"
               title={`${subtreeLiveCount} sub-task${subtreeLiveCount === 1 ? "" : "s"} running below`}
             >
               <span className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/60" aria-hidden="true" />
-              {subtreeLiveCount} live below
+              {subtreeLiveCount} running below
             </Badge>
           )}
         </div>
@@ -408,6 +406,7 @@ export function KanbanBoard({
   issueHref,
   onUpdateIssue,
 }: KanbanBoardProps) {
+  const reducedMotion = usePrefersReducedMotion();
   const [activeId, setActiveId] = useState<string | null>(null);
   const paginationKey = `${initialVisibleCount}:${revealIncrement}`;
   const [visibleState, setVisibleState] = useState<{
@@ -441,7 +440,7 @@ export function KanbanBoard({
   );
 
   const subtreeLiveCounts = useMemo(
-    () => collectSubtreeLiveCounts(issues, liveIssueIds ?? new Set<string>()),
+    () => collectSubtreeLiveCounts(issues, liveIssueIds ?? new Set<string>(), { startedOnly: true }),
     [issues, liveIssueIds],
   );
 
@@ -504,7 +503,7 @@ export function KanbanBoard({
       {showOverflowFades
         ? <HorizontalScrollViewport label="Task board columns" contentClassName="flex gap-3 pb-4 px-2">{columns}</HorizontalScrollViewport>
         : <div className="flex gap-3 overflow-x-auto pb-4 -mx-2 px-2">{columns}</div>}
-      <DragOverlay>
+      <DragOverlay dropAnimation={reducedMotion ? null : undefined}>
         {activeIssue ? (
           <KanbanCard issue={activeIssue} agents={agents} isOverlay compact={compactCards} />
         ) : null}

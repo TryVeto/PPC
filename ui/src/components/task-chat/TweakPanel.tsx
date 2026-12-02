@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useCopyAction } from "@/lib/use-copy-action";
+import { motionMilliseconds } from "@/lib/onboarding-motion-tokens";
 import { Copy, GripHorizontal, Minus, Plus, RotateCcw } from "lucide-react";
 import {
   EASING_PRESETS,
   MOTION_TOKENS,
   MOTION_TOKEN_EXPORT_FALLBACK,
   MOTION_TOKEN_GROUPS,
+  motionTokenMax,
   parseCssTimeMs,
   type MotionTokenDef,
 } from "./motion-tokens";
@@ -49,9 +51,17 @@ export function TweakPanel() {
   );
   const [minimized, setMinimized] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [overrides, setOverrides] = useState<Record<string, string>>(() =>
-    loadSession(OVERRIDES_KEY, {}),
-  );
+  const durationMax = motionMilliseconds("--ui-motion-duration-max");
+  const [overrides, setOverrides] = useState<Record<string, string>>(() => {
+    const saved = loadSession<Record<string, string>>(OVERRIDES_KEY, {});
+    return Object.fromEntries(MOTION_TOKENS.flatMap(token => {
+      const value = saved?.[token.name];
+      if (typeof value !== "string") return [];
+      return [[token.name, token.kind === "time"
+        ? `${Math.max(0, Math.min(parseCssTimeMs(value) || 0, motionTokenMax(token, durationMax)))}ms`
+        : value]];
+    }));
+  });
   const [exportText, setExportText] = useState<string | null>(null);
   const exportCopy = useCopyAction();
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -174,7 +184,7 @@ export function TweakPanel() {
                         type="range"
                         aria-label={t.name}
                         min={t.min ?? 0}
-                        max={t.max ?? 1000}
+                        max={motionTokenMax(t, durationMax)}
                         step={t.step ?? 10}
                         value={Math.round(parseCssTimeMs(values[t.name] ?? "0"))}
                         onChange={(e) => setToken(t.name, `${e.target.value}ms`)}

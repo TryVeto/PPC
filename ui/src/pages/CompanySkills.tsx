@@ -1,3 +1,4 @@
+import { CompactSkillGrid, SkillPreviewPanel } from "@/components/skill-studio/CompactSkillGrid";
 import { SkillsNavigationTabs } from "@/components/skill-studio/SkillsNavigationTabs";
 import { SkillsToolbar, type DiscoverySort } from "@/components/skill-studio/SkillsToolbar";
 import { Check as InstalledCheckIcon } from "lucide-react";
@@ -1434,7 +1435,9 @@ export function DiscoveryGrid({
             </div>
           ) : (
             <div className="mx-auto w-full max-w-5xl">
-              {showSections ? (
+              {installedView && !authoredView && !selectMode ? (
+                <CompactSkillGrid cards={listedCards} onOpen={onOpenCard} />
+              ) : showSections ? (
                 <>
                   {recommended.length > 0 ? (
                     <SkillRowSection title="Recommended for you">
@@ -3572,8 +3575,8 @@ export function SkillDetailPage({
                   <span className="truncate font-mono text-foreground">{currentPin ?? "untracked"}</span>
                 </div>
                 <Button variant="outline" size="sm" className="w-full" onClick={onCheckUpdates} disabled={checkUpdatesPending || updateStatusLoading}>
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate ? (
                   <Button size="sm" className="w-full" onClick={onInstallUpdate} disabled={installUpdatePending}>
@@ -3870,8 +3873,8 @@ function SkillPane({
                   onClick={onCheckUpdates}
                   disabled={checkUpdatesPending || updateStatusLoading}
                 >
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate && (
                   <Button
@@ -5198,12 +5201,20 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
     importSkill.mutate(trimmedSource);
   }
 
-  // Opening a card stays inside the new store and always lands on a regular full
-  // page: installed skills go to their detail route; catalog/bundled/optional
-  // skills open the standalone catalog page (no modal, no legacy split view).
+  const previewSkillId = searchParams.get("skill");
+  const previewSkill = isDiscovery && previewSkillId ? installedSkills.find((skill) => skill.id === previewSkillId) : undefined;
+
   function openDiscoveryCard(card: DiscoveryCard) {
     if (card.skillId) {
-      navigate(collectionView === "authored" ? skillStudioRoute(card.skillId) : routeForSkillId(card.skillId));
+      if (collectionView === "authored") {
+        navigate(skillStudioRoute(card.skillId));
+        return;
+      }
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set("skill", card.skillId!);
+        return next;
+      });
       return;
     }
     if (card.catalogRef) {
@@ -5234,6 +5245,19 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
         <div className="px-4 pt-4">
           <SkillPolicyDenialNotice denial={policyDenial.denial} onDismiss={policyDenial.reset} />
         </div>
+      ) : null}
+      {previewSkill && !deleteOpen ? (
+        <SkillPreviewPanel
+          key={previewSkill.id}
+          companyId={selectedCompanyId}
+          skill={previewSkill}
+          routeSkills={installedSkills}
+          onRemove={(detail) => {
+            setDeleteTargetSkillId(detail.id);
+            setDeleteTargetDetail(detail);
+            setDeleteOpen(true);
+          }}
+        />
       ) : null}
       <Dialog open={deleteOpen} onOpenChange={closeDeleteDialog}>
         <DialogContent className="sm:max-w-md">

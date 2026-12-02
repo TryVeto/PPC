@@ -227,7 +227,7 @@ export function StatusCardDetailDrawer({
                 // second run would race the one already building the card.
                 disabled={recompileMutation.isPending || setupRunning}
               >
-                {setupRunning || recompileMutation.isPending ? (
+                {recompileMutation.isPending ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Wand2 className="h-3.5 w-3.5" />
@@ -337,12 +337,10 @@ export function StatusCardDetailDrawer({
                 <MarkdownBody className="text-sm leading-7">{card.summaryBody!}</MarkdownBody>
               ) : lifecycle === "compiling" ? (
                 <div className="space-y-2 text-sm text-muted-foreground">
-                  <p className="flex items-center gap-2">
-                    {setupRunning ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                    ) : (
+                  <p role="status" className="flex items-center gap-2">
+                    {!setupRunning ? (
                       <AlertTriangle className="h-4 w-4 shrink-0 text-(--rf-held)" />
-                    )}
+                    ) : null}
                     {setupRunning
                       ? "Setting up — the first summary is generated automatically once this finishes."
                       : "Setup didn’t finish. Run it now to try again."}
@@ -382,8 +380,8 @@ export function StatusCardDetailDrawer({
               {/* History and cost live together: the today rollup up top, then
                   every recorded update (each update is one summary revision). */}
               {updatesQuery.isLoading || updatesView.kind === "reconnecting" ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading history…
+                <div role="status" className="text-sm text-muted-foreground">
+                  Loading history…
                 </div>
               ) : updates.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No updates recorded yet.</p>
@@ -428,8 +426,8 @@ export function StatusCardDetailDrawer({
                   This card is still setting up — the issues it watches appear here once it's ready.
                 </div>
               ) : dryRunQuery.isLoading || dryRunView.kind === "reconnecting" ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Matching issues…
+                <div role="status" className="text-sm text-muted-foreground">
+                  Matching issues…
                 </div>
               ) : dryRunView.kind === "error" ? (
                 <QueryErrorState
@@ -552,7 +550,7 @@ function MatchedIssueList({ queries, mentioned }: { queries: StatusCardDryRun["q
   if (matched.length === 0 && mentionedOnly.length === 0) {
     return (
       <div className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-        The compiled query matches no issues right now.
+        The query matches no tasks right now.
       </div>
     );
   }
@@ -622,7 +620,7 @@ function ChangeRow({ change }: { change: StatusCardUpdate["changes"][number] }) 
 }
 
 function describeChangeKind(changeKind: string): string {
-  if (changeKind === "entered_query" || changeKind === "new") return "new issue matched the query";
+  if (changeKind === "entered_query" || changeKind === "new") return "new task matched the query";
   if (changeKind === "left_query") return "left the query";
   return changeKind.replace(/_/g, " ");
 }

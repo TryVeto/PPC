@@ -70,11 +70,24 @@ const DEFAULT_TTL_BY_TONE: Record<ToastTone, number> = {
 const MIN_TTL_MS = 1500;
 const MAX_TTL_MS = 15000;
 const MAX_TOASTS = 5;
+const MAX_TITLE_LENGTH = 120;
 const DEDUPE_WINDOW_MS = 3500;
 const DEDUPE_MAX_AGE_MS = 20000;
 
 const ToastStateContext = createContext<ToastItem[] | null>(null);
 const ToastActionsContext = createContext<ToastActionsContextValue | null>(null);
+const titleSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function capToastTitle(title: string) {
+  if (title.length <= MAX_TITLE_LENGTH) return title;
+  let count = 0;
+  let lastIndex = 0;
+  for (const { index } of titleSegmenter.segment(title)) {
+    if (++count > MAX_TITLE_LENGTH) return `${title.slice(0, lastIndex)}…`;
+    lastIndex = index;
+  }
+  return title;
+}
 
 function normalizeTtl(value: number | undefined, tone: ToastTone) {
   const fallback = DEFAULT_TTL_BY_TONE[tone];
@@ -88,32 +101,33 @@ function generateToastId() {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const timersRef = useRef(new Map<string, number>());
+  // Keep the wall-clock TTL even when there's no layout mounted, or the toast is hovered.
+  const activeRef = useRef(new Map<string, number>());
   const dedupeRef = useRef(new Map<string, number>());
 
-  const clearTimer = useCallback((id: string) => {
-    const handle = timersRef.current.get(id);
-    if (handle !== undefined) {
-      window.clearTimeout(handle);
-      timersRef.current.delete(id);
-    }
+  const removeToast = useCallback((id: string) => {
+    const active = activeRef.current.get(id);
+    if (active === undefined) return;
+    window.clearTimeout(active);
+    activeRef.current.delete(id);
   }, []);
 
   const dismissToast = useCallback(
     (id: string) => {
-      clearTimer(id);
+      removeToast(id);
       setToasts((prev) => prev.filter((toast) => toast.id !== id));
     },
-    [clearTimer],
+    [removeToast],
   );
 
+  const removeAllToasts = useCallback(() => {
+    for (const id of activeRef.current.keys()) removeToast(id);
+  }, [removeToast]);
+
   const clearToasts = useCallback(() => {
-    for (const handle of timersRef.current.values()) {
-      window.clearTimeout(handle);
-    }
-    timersRef.current.clear();
+    removeAllToasts();
     setToasts([]);
-  }, []);
+  }, [removeAllToasts]);
 
   const pushToast = useCallback(
     (input: ToastInput) => {
@@ -143,39 +157,42 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       }
 
       const id = input.id ?? generateToastId();
-      clearTimer(id);
+      removeToast(id);
+      const oldestId = activeRef.current.keys().next().value;
+      if (activeRef.current.size === MAX_TOASTS && oldestId !== undefined) removeToast(oldestId);
 
-      setToasts((prev) => {
-        const nextToast: ToastItem = {
-          id,
-          title: input.title,
-          body: input.body,
-          tone,
-          ttlMs,
-          action: input.action,
-          actor: input.actor,
-          createdAt: now,
-        };
-
-        const withoutCurrent = prev.filter((toast) => toast.id !== id);
-        return [nextToast, ...withoutCurrent].slice(0, MAX_TOASTS);
-      });
-
+      const nextToast: ToastItem = {
+        id,
+        title: capToastTitle(input.title),
+        body: input.body,
+        tone,
+        ttlMs,
+        action: input.action,
+        actor: input.actor,
+        createdAt: now,
+      };
       const timeout = window.setTimeout(() => {
         dismissToast(id);
       }, ttlMs);
-      timersRef.current.set(id, timeout);
+      activeRef.current.set(id, timeout);
+      setToasts((prev) => [nextToast, ...prev.filter((toast) => toast.id !== id)].slice(0, MAX_TOASTS));
       return id;
     },
-    [clearTimer, dismissToast],
+    [dismissToast, removeToast],
   );
 
-  useEffect(() => () => {
-    for (const handle of timersRef.current.values()) {
-      window.clearTimeout(handle);
-    }
-    timersRef.current.clear();
-  }, []);
+  useEffect(() => {
+    // Strict Mode can replay effects while preserving state.
+    const active = activeRef.current;
+    const dedupe = dedupeRef.current;
+    setToasts((prev) => prev.every((toast) => active.has(toast.id))
+      ? prev
+      : prev.filter((toast) => active.has(toast.id)));
+    return () => {
+      removeAllToasts();
+      dedupe.clear();
+    };
+  }, [removeAllToasts]);
 
   const actions = useMemo<ToastActionsContextValue>(
     () => ({

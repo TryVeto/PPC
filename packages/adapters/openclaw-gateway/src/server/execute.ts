@@ -1117,6 +1117,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     resumedSession: Boolean(ctx.runtime?.sessionId),
     includeExecutionContract: true,
     includeCommunicationGuidance: false,
+    includeCompanyInstructions: false,
   });
   const structuredWakeJson = paperclipWakeCommentsArePromptOwned(ctx.context)
     ? null
@@ -1146,6 +1147,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
 
   const templateMessage = nonEmpty(payloadTemplate.message) ?? nonEmpty(payloadTemplate.text);
   const message = joinPromptSections([
+    nonEmpty(ctx.context.companyInstructions) ?? "",
     selectInitialCommunicationGuidance(ctx.context, { resumedSession: Boolean(ctx.runtime?.sessionId) }),
     templateMessage ? appendWakeText(templateMessage, wakeText) : wakeText,
   ]);

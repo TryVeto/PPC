@@ -28,7 +28,6 @@ const SCAN_DIRS = ["ui/src/components/task-chat"];
 const SCAN_FILES = [
   "ui/src/components/TaskChatThread.tsx",
   "ui/src/components/PropertiesPanel.tsx",
-  "ui/src/components/TaskChatRedesignGate.tsx",
   "ui/src/pages/TaskChatLab.tsx",
   "ui/src/components/issue-properties/IssuePropertiesPlansTab.tsx",
   "ui/src/components/issue-properties/IssuePropertiesArtifactsTab.tsx",
@@ -72,12 +71,12 @@ for (const file of files) {
 const seams = [
   {
     file: "ui/src/pages/IssueDetail.tsx",
-    needle: "? TaskChatThread : IssueChatThread",
+    needle: ": TaskChatThread;",
     label: "chat-tab seam",
   },
   {
     file: "ui/src/components/issue-properties/IssueProperties.tsx",
-    needle: "if (!taskChatRedesignEnabled) return propertiesBody;",
+    needle: "if (!taskChatShellEnabled || sidePanelContentOnly) return propertiesBody;",
     label: "properties-pane seam",
   },
 ];

@@ -1,13 +1,15 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { SNIPPETS_SETTINGS_PATH } from "@/api/snippets";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, Bot, ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Globe, History, KeyRound, MessageSquareText, Keyboard, Landmark, Monitor, Palette, Plug, Repeat, Search, Settings, ShieldCheck, Upload, UserRound, UserRoundCog, UsersRound, type LucideIcon } from "lucide-react";
 import type { PluginRecord } from "@paperclipai/shared";
 import { sidebarBadgesApi } from "@/api/sidebarBadges";
 import { pluginsApi } from "@/api/plugins";
 import { ApiError } from "@/api/client";
 import { Kbd } from "@/components/Kbd";
 import { Link, NavLink, useNavigate } from "@/lib/router";
-import { INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
+import { experimentalSettingsPath, INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
 import { SIDEBAR_SCROLL_RESET_STATE } from "@/lib/navigation-scroll";
 import { queryKeys } from "@/lib/queryKeys";
 import { cn } from "@/lib/utils";
@@ -54,10 +56,12 @@ export function buildSettingsNavGroups({
   isCloud,
   joinRequests = 0,
   pluginSlots = [],
+  channelsFirst = false,
 }: {
   showPage: (key: string) => boolean;
   isCloud: boolean;
   joinRequests?: number;
+  channelsFirst?: boolean;
   pluginSlots?: ReadonlyArray<{ id: string; pluginKey: string; displayName: string; routePath?: string | null }>;
 }): SettingsNavGroup[] {
   const items = (...list: Array<SettingsNavItem | false>): SettingsNavItem[] =>
@@ -67,7 +71,9 @@ export function buildSettingsNavGroups({
       label: "Personal",
       items: items(
         showPage("instance.profile") && { key: "profile", label: "Profile", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`, end: true, keywords: "name photo avatar account" },
+        { key: "preferences", label: "Preferences", to: "/company/settings/preferences", end: true, keywords: "name time zone city country location notes about me send messages enter steer queue" },
         { key: "appearance", label: "Appearance", to: "/company/settings/appearance", end: true, keywords: "theme dark light mode" },
+        { key: "snippets", label: "Snippets", to: SNIPPETS_SETTINGS_PATH, end: true, keywords: "saved prompts messages text" },
         { key: "shortcuts", label: "Shortcuts", to: "/company/settings/shortcuts", end: true, keywords: "keyboard keys hotkeys" },
         { key: "notifications", label: "Notifications", to: "/company/settings/notifications", end: true, keywords: "bell desktop alerts inbox sources" },
       ),
@@ -76,6 +82,7 @@ export function buildSettingsNavGroups({
       label: "Agents",
       items: items(
         { key: "agent-defaults", label: "Agent defaults", to: "/company/settings/agent-defaults", end: true, keywords: "default model connection everyday light gpt claude new agents" },
+        { key: "guardrails", label: "Guardrails", to: "/company/settings/guardrails", end: true, keywords: "company permissions approvals spend delete sends" },
         { key: "ai-accounts", label: "AI accounts", to: SETTINGS_AI_ACCOUNTS_HREF, end: true, keywords: "claude codex openai provider subscription sign in" },
         ...AI_PROVIDER_PAGES.map((page) => ({ key: `ai-${page.slug}`, label: page.title, to: aiProviderPageHref(page.slug), end: true, keywords: "provider account sign in" })),
         { key: "instructions", label: "Instructions", to: "/company/settings/instructions", end: true, keywords: "rules agents prompt" },
@@ -83,9 +90,11 @@ export function buildSettingsNavGroups({
       ),
     },
     {
-      label: "Workspace",
+      label: "Company",
       items: items(
         { key: "general", label: "General", to: "/company/settings", end: true, keywords: "company organization name hiring decisions" },
+        { key: "skills", label: "Skills", to: "/skills", end: true, keywords: "library installed workflows" },
+        { key: "triggers", label: "Triggers", to: "/company/settings/triggers", end: true, keywords: "routines loops schedules webhooks events pause" },
         showPage("company.members") && { key: "members", label: "Members", to: "/company/settings/members", end: true, badge: joinRequests, keywords: "team people invites join" },
         ...pluginSlots
           .filter((slot) => slot.routePath)
@@ -95,14 +104,31 @@ export function buildSettingsNavGroups({
             to: `/company/settings/${slot.routePath}`,
             end: true,
           })),
+        showPage("instance.environments") && { key: "environments", label: "Environments", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/environments`, end: true, keywords: "sandbox ssh" },
+        showPage("instance.access") && { key: "access", label: "Access", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/access`, end: true, keywords: "admins permissions" },
+        { key: "feature-flags", label: "Experimental",
+          to: experimentalSettingsPath(showPage("instance.experimental")),
+          keywords: "feature flags experimental labs beta" },
+        showPage("instance.plugins") && { key: "plugins", label: channelsFirst ? "Plugins" : "System plugins", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, keywords: "extensions" },
+      ),
+    },
+    {
+      label: "Connections",
+      items: items(
+        { key: "connectors", label: "Connectors", to: "/apps", keywords: "apps plugins tools mcp channels" },
         { key: "connections", label: "Connections", to: "/company/settings/connections", end: true, keywords: "gmail slack github linear" },
         { key: "finance", label: "Finance", to: "/company/settings/finance", end: true, keywords: "bank banks accounts money simplefin mercury creditwise connected sources balances" },
         showPage("company.secrets") && { key: "secrets", label: "Secrets", to: "/company/settings/secrets", end: true, keywords: "keys tokens" },
-        showPage("instance.environments") && { key: "environments", label: "Environments", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/environments`, end: true, keywords: "sandbox ssh" },
-        showPage("instance.access") && { key: "access", label: "Access", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/access`, end: true, keywords: "admins permissions" },
-        showPage("instance.experimental") && { key: "feature-flags", label: "Feature flags", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`, keywords: "experimental labs beta" },
-        showPage("instance.plugins") && { key: "plugins", label: "System plugins", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, keywords: "extensions" },
       ),
+    },
+    {
+      label: "Activity",
+      items: channelsFirst ? [
+        { key: "activity", label: "Activity", to: "/activity", end: true, keywords: "audit log history" },
+        { key: "costs", label: "Costs", to: "/activity/costs", end: true, keywords: "spend usage" },
+        { key: "commentary", label: "Commentary", to: "/activity/commentary", end: true },
+        { key: "timeline", label: "Timeline", to: "/activity/timeline", end: true },
+      ] : [],
     },
     {
       label: "Billing",
@@ -132,6 +158,15 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
+const settingsIcons: Record<string, LucideIcon> = {
+  profile: UserRound, preferences: UserRoundCog, appearance: Palette, shortcuts: Keyboard, notifications: Bell,
+  "agent-defaults": Bot, "ai-accounts": KeyRound, instructions: BookOpen, adapters: Monitor,
+  general: Settings, triggers: Repeat, members: UsersRound, connections: Plug, finance: Landmark, secrets: KeyRound,
+  environments: Globe, access: ShieldCheck, "feature-flags": FlaskConical, plugins: Plug,
+  skills: BookOpen, connectors: Plug, usage: ChartNoAxesColumn, export: Download, import: Upload,
+  activity: History, costs: ChartNoAxesColumn, commentary: MessageSquareText, timeline: History,
+};
+
 const itemClassName = ({ isActive }: { isActive: boolean }) =>
   cn(
     "flex h-8 shrink-0 items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
@@ -142,10 +177,10 @@ const itemClassName = ({ isActive }: { isActive: boolean }) =>
 
 /**
  * The Settings side menu: a back row with its Esc hint, a search box that
- * "/" focuses, then the pages under Personal, Agents, Workspace, Billing and
- * Data. Both the streamlined and the classic shell render this one menu.
+ * "/" focuses, followed by the existing settings grouped by purpose.
  */
 export function SettingsNav() {
+  const channelsFirst = useChannelsFirstLayout();
   const navigate = useNavigate();
   const { selectedCompanyId } = useCompany();
   const { isMobile, setSidebarOpen } = useSidebar();
@@ -195,8 +230,9 @@ export function SettingsNav() {
       isCloud,
       joinRequests: badges?.joinRequests ?? 0,
       pluginSlots: companySettingsPluginSlots,
+      channelsFirst,
     }),
-    [badges?.joinRequests, companySettingsPluginSlots, hiddenSettings, isCloud],
+    [badges?.joinRequests, channelsFirst, companySettingsPluginSlots, hiddenSettings, isCloud],
   );
 
   const leave = () => {
@@ -228,12 +264,15 @@ export function SettingsNav() {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const visibleGroups = groups
-    .map((group) => ({ ...group, items: group.items.filter((item) => matchesSettingsSearch(item, query)) }))
-    .filter((group) => group.items.length > 0);
   const pluginMatches = sidebarPlugins.filter((plugin) =>
     matchesSettingsSearch({ label: plugin.manifestJson.displayName ?? plugin.packageName, keywords: "plugin" }, query),
   );
+  const visibleGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => matchesSettingsSearch(item, query) || (item.key === "plugins" && pluginMatches.length > 0)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <div data-slot="settings-nav" className="flex min-h-0 flex-1 flex-col">
@@ -247,7 +286,7 @@ export function SettingsNav() {
           className="flex h-9 items-center gap-2 rounded-lg px-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/60"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="flex-1">Settings</span>
+          <span className="flex-1">Back to app</span>
           <Kbd reveal keys="esc" />
         </Link>
         <label className="flex h-9 items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:border-ring">
@@ -271,49 +310,54 @@ export function SettingsNav() {
       >
         <div data-slot="settings-sidebar-sections" className="flex flex-col">
           {visibleGroups.map((group) => (
-            <div key={group.label} data-slot="settings-nav-group" className="flex flex-col gap-0.5 pt-5">
-              <span className="px-3 pb-1.5 text-(length:--text-compact) text-muted-foreground">{group.label}</span>
-              {group.items.map((item) => (
-                <div key={item.key} className="flex flex-col">
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    state={SIDEBAR_SCROLL_RESET_STATE}
-                    onClick={() => {
-                      if (isMobile) setSidebarOpen(false);
-                    }}
-                    className={itemClassName}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.badge ? (
-                      <span className="rounded-full bg-primary px-1.5 text-(length:--text-micro) font-medium tabular-nums text-primary-foreground">
-                        {item.badge}
-                      </span>
+            <div key={group.label} data-slot="settings-nav-group" className="flex flex-col gap-0.5 border-t border-border py-3 first:border-t-0">
+              <span className="px-3 pb-1.5 text-micro font-medium text-muted-foreground">{group.label}</span>
+              {group.items.map((item) => {
+                const Icon = settingsIcons[item.key] ?? (item.key.startsWith("ai-") ? KeyRound : Plug);
+                return (
+                  <div key={item.key} className="flex flex-col">
+                    <NavLink
+                      to={item.to}
+                      end={item.end}
+                      state={SIDEBAR_SCROLL_RESET_STATE}
+                      onClick={() => {
+                        if (isMobile) setSidebarOpen(false);
+                      }}
+                      className={itemClassName}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.badge ? (
+                        <span className="rounded-full bg-primary px-1.5 text-(length:--text-micro) font-medium tabular-nums text-primary-foreground">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </NavLink>
+                    {item.key === "plugins" && showPlugins && pluginMatches.length > 0 ? (
+                      <div className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-border/70 pl-3">
+                        {pluginMatches.map((plugin) => (
+                          <NavLink
+                            key={plugin.id}
+                            to={`${INSTANCE_SETTINGS_PATH_PREFIX}/plugins/${plugin.id}`}
+                            state={SIDEBAR_SCROLL_RESET_STATE}
+                            className={({ isActive }) =>
+                              cn(
+                                "rounded-md px-2 py-1.5 text-xs transition-colors",
+                                isActive
+                                  ? "bg-accent text-foreground"
+                                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                              )
+                            }
+                          >
+                            <ChevronRight className="mr-1 inline size-3" aria-hidden="true" />
+                            {plugin.manifestJson.displayName ?? plugin.packageName}
+                          </NavLink>
+                        ))}
+                      </div>
                     ) : null}
-                  </NavLink>
-                  {item.key === "plugins" && showPlugins && pluginMatches.length > 0 ? (
-                    <div className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-border/70 pl-3">
-                      {pluginMatches.map((plugin) => (
-                        <NavLink
-                          key={plugin.id}
-                          to={`${INSTANCE_SETTINGS_PATH_PREFIX}/plugins/${plugin.id}`}
-                          state={SIDEBAR_SCROLL_RESET_STATE}
-                          className={({ isActive }) =>
-                            cn(
-                              "rounded-md px-2 py-1.5 text-xs transition-colors",
-                              isActive
-                                ? "bg-accent text-foreground"
-                                : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                            )
-                          }
-                        >
-                          {plugin.manifestJson.displayName ?? plugin.packageName}
-                        </NavLink>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           ))}
           {visibleGroups.length === 0 ? (

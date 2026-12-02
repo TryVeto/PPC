@@ -569,9 +569,9 @@ describe.skipIf(!support.supported)('skill source persistence', () => {
     expect(again.imported[0]!.id).toBe(result.imported[0]!.id);
     expect(await companySkillService(db).listVersions(isolatedCompany, result.imported[0]!.id)).toHaveLength(1);
 
-    const denied = vi.fn(async () => {
+    const denied = Object.assign(vi.fn(async (_apiPath: string) => {
       throw unprocessable('Rate limited', { status: 429, code: 'skill_source_github_rate_limited' });
-    });
+    }), { openSnapshot: fixture.openSnapshot });
     await expect(service.importFromUrl(isolatedCompany, 'https://github.com/acme/skills/tree/feature/new-skills/deep',
       { ...context, read: () => denied })).rejects.toThrow('Rate limited');
     expect(denied).toHaveBeenCalledTimes(1);

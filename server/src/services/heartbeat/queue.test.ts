@@ -767,6 +767,47 @@ describe.skipIf(!support.supported)("heartbeat queue database wiring", () => {
     expect(adopted).toMatchObject({ status: "coalesced", runId: local.run.id });
   });
 
+  it.each([true, false])("routes a routine tick in review only when the ancestor opts in (%s)", async issueStateRouting => {
+    const f = await fixture("queued");
+    const [routine] = await db.insert(routines).values({
+      companyId: f.company.id, title: "Factory", issueStateRouting,
+    }).returning();
+    const [root] = await db.insert(issues).values({
+      companyId: f.company.id, title: "Routine execution", status: "in_progress",
+      originKind: "routine_execution", originId: routine.id,
+    }).returning();
+    const [parent] = await db.insert(issues).values({
+      companyId: f.company.id, title: "Intermediate task", parentId: root.id,
+    }).returning();
+    await db.update(issues).set({ status: "in_review", parentId: parent.id }).where(eq(issues.id, f.issue.id));
+    await db.insert(issueComments).values({
+      companyId: f.company.id, issueId: f.issue.id, authorAgentId: f.agent.id,
+      body: "# **Blocked:** Waiting on a decision\n- [x] Implementation",
+    });
+    await db.update(agentWakeupRequests).set({
+      source: "assignment", reason: "issue_assigned", requestedByActorType: "system",
+      status: "queued", claimedAt: null, runId: f.run.id,
+    }).where(eq(agentWakeupRequests.id, f.wake.id));
+    const [queued] = await db.update(heartbeatRuns).set({
+      invocationSource: "assignment", responsibleUserId: "queue-test-user",
+      contextSnapshot: { issueId: f.issue.id, wakeReason: "issue_assigned", source: "routine.dispatch" },
+    }).where(eq(heartbeatRuns.id, f.run.id)).returning();
+    const deps = callbacks(db);
+    deps.getAgent.mockResolvedValue(f.agent);
+    const claimed = await createHeartbeatQueue(db, deps).claimQueuedRun(queued);
+    const [wake] = await db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, f.wake.id));
+    if (issueStateRouting) {
+      expect(claimed).toBeNull();
+      expect(wake).toMatchObject({ status: "skipped", error: "Issue is waiting on Sebastian." });
+      const [run] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, queued.id));
+      expect(run).toMatchObject({ status: "cancelled", startedAt: null });
+    } else {
+      expect(claimed).toMatchObject({ status: "running" });
+      expect(wake.status).toBe("queued");
+      expect(deps.setWakeupStatus).toHaveBeenCalledWith(f.wake.id, "claimed", expect.any(Object));
+    }
+  });
+
   async function pendingPredecessorFixture() {
     const f = await fixture("queued");
     const [source] = await db.insert(heartbeatRuns).values({ companyId: f.company.id, agentId: f.agent.id,

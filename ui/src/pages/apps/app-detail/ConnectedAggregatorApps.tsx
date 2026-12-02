@@ -29,8 +29,8 @@ export function ConnectedAggregatorApps({ connection }: { connection: ToolConnec
   });
   const queryView = useQueryView(query);
   const refresh = useMutation({
-    mutationFn: (_viewingUserId: string | null) => toolsApi.syncAggregatorApps(connection.id, true),
-    onSuccess: (result, viewingUserId) => queryClient.setQueryData(queryKeys.tools.aggregatorApps(connection.id, viewingUserId), result),
+    mutationFn: (_request: { userId: string | null; manual: boolean }) => toolsApi.syncAggregatorApps(connection.id, true),
+    onSuccess: (result, request) => queryClient.setQueryData(queryKeys.tools.aggregatorApps(connection.id, request.userId), result),
   });
   const data = settled ? query.data : undefined;
   const provider = data?.provider ?? connection.config?.sourceTemplateKey;
@@ -53,7 +53,7 @@ export function ConnectedAggregatorApps({ connection }: { connection: ToolConnec
   useEffect(() => {
     if (!waitingForFirstRefresh) return;
     firstRefreshFor.current = identityKey;
-    refresh.mutate(userId);
+    refresh.mutate({ userId, manual: false });
   }, [waitingForFirstRefresh, identityKey, refresh.mutate, userId]);
 
   return <section aria-labelledby="connected-aggregator-apps-heading" className="space-y-3">
@@ -61,8 +61,8 @@ export function ConnectedAggregatorApps({ connection }: { connection: ToolConnec
       <h2 id="connected-aggregator-apps-heading" className="text-sm font-semibold">Connected apps</h2>
       <Button variant="outline" size="sm" aria-label={`Refresh ${providerName}`}
         disabled={!settled || queryPending || syncing || Boolean(unavailable)}
-        onClick={() => refresh.mutate(userId)}>
-        <RefreshCw className={syncing ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
+        onClick={() => refresh.mutate({ userId, manual: true })}>
+        <RefreshCw className={refresh.isPending && refresh.variables?.manual ? "size-4 motion-safe:animate-spin" : "size-4"} aria-hidden="true" />
         {syncing ? "Refreshing…" : `Refresh ${providerName}`}
       </Button>
     </div>

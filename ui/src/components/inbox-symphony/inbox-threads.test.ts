@@ -8,13 +8,23 @@ import {
   inboxTabFromPath,
   inboxTabPath,
   laterOptions,
+  readInboxThreadFilter,
   runningThreads,
   shortAge,
   threadsInTab,
+  writeInboxThreadFilter,
 } from "./inbox-threads";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+
+it("restores inbox filters from a shared URL without changing other parameters", () => {
+  const filter = readInboxThreadFilter(new URLSearchParams("sort=sent&priority=0&priority=3&priority=3&priority=no&from=agent&from=constructor&sent=today"));
+  expect(filter).toEqual({ sort: "Sent", priority: [0, 3], from: ["agent"], sent: "Today" });
+  const params = writeInboxThreadFilter(new URLSearchParams("other=1&sort=priority"), filter);
+  expect(params.get("other")).toBe("1");
+  expect(readInboxThreadFilter(params)).toEqual(filter);
+});
 
 function item(id: string, overrides: Partial<AttentionItem> = {}): AttentionItem {
   return {

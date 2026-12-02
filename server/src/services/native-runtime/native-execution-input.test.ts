@@ -22,12 +22,15 @@ describe("LCA-05 explicit native work mode", () => {
         provider: "codex",
         codexReasoningEffort: "high",
         codexWebSearch: "disabled",
+        disableCodexProjectInstructions: workMode === "standard",
         planningContext: workMode === "planning" ? { documentId: null, baseRevisionId: null, baseRevisionNumber: 0, markdown: "", sha256: "a".repeat(64), reviewContext: {} } : null,
         completionContract: { id: "70000000-0000-4000-8000-000000000007", sha256: `sha256:${"a".repeat(64)}`, schemaVersion: "paperclip.run-result.v1", contract: { revision: "1", objective: "Deliver the requested work", criteria: [{ id: "output", requirement: "Deliver the requested work" }] } },
         runtimeContext: nativeRuntimeContextFixture(),
       });
       expect(input.task.workMode).toBe(workMode);
       expect(input.provider).toMatchObject({ kind: "codex", reasoningEffort: "high", webSearch: "disabled" });
+      if (workMode === "standard") expect(input.provider).toHaveProperty("disableCodexProjectInstructions", true);
+      else expect(input.provider).not.toHaveProperty("disableCodexProjectInstructions");
       expect(input.executionMode).toBe(workMode === "planning" ? "plan" : "default");
       expect(input.task.title).toBe(text);
     }
@@ -636,7 +639,7 @@ describe("native completion references", () => {
 });
 
 
-describe("Cursor mode native execution projection", () => {
+describe("Native ACPX execution projection", () => {
   function fixture(acpxSessionMode?: "agent" | "plan" | "ask") {
     return {
       companyId: "company-1", runId: "run-1", agentId: "agent-1",
@@ -657,6 +660,18 @@ describe("Cursor mode native execution projection", () => {
   });
   it("rejects a Cursor mode attached to another harness", () => {
     expect(() => buildNativeExecutionInput({ ...fixture("plan"), acpxAgent: "copilot" })).toThrow("only for Cursor");
+  });
+  it.each([true, false])("pins the Codex repo instruction policy when disabled is %s", disabled => {
+    const result = buildNativeExecutionInput({
+      ...fixture(),
+      acpxAgent: "codex",
+      model: "gpt-5.5",
+      disableCodexProjectInstructions: disabled,
+    });
+    expect(result.provider).toMatchObject({ kind: "acpx", agent: "codex" });
+    expect(result.provider).not.toHaveProperty("profile.disableCodexProjectInstructions");
+    if (disabled) expect(result.provider).toHaveProperty("disableCodexProjectInstructions", true);
+    else expect(result.provider).not.toHaveProperty("disableCodexProjectInstructions");
   });
 });
 

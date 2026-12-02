@@ -164,13 +164,14 @@ export async function runFastResponseProvider(
     credential: string;
     model: string;
     prompt: string;
+    companyInstructions?: string;
     signal: AbortSignal;
   },
   options: { fetch?: typeof fetch } = {},
 ): Promise<FastResponseOutcome> {
   return runTextGenerationProvider({
     ...input,
-    system: SYSTEM,
+    system: input.companyInstructions ? `${input.companyInstructions}${SYSTEM}` : SYSTEM,
     prompt: input.prompt.startsWith(SYSTEM + "\n\n")
       ? input.prompt.slice(SYSTEM.length + 2)
       : input.prompt,

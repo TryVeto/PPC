@@ -10,6 +10,19 @@
 
 export type MotionTokenKind = "time" | "easing";
 
+// Pacing and stagger values may exceed the animation ceiling.
+const PACING_TOKENS = new Set([
+  "--motion-welcome-character-interval",
+  "--motion-cot-line-stagger",
+  "--motion-plan-entry-stagger",
+  "--motion-sandbox-playback-step",
+  "--motion-sandbox-stream-tick",
+  "--motion-sandbox-word-tick",
+  "--motion-interstitial-dwell",
+  "--motion-scrollbar-idle-delay",
+  "--motion-primary-crown-pop-delay",
+]);
+
 export interface MotionTokenDef {
   /** CSS custom property name, including leading `--`. */
   name: string;
@@ -86,6 +99,11 @@ export const MOTION_TOKENS: MotionTokenDef[] = [
   { name: "--motion-primary-crown-pop", group: "States", kind: "time", min: 0, max: 1500, step: 10 },
   { name: "--motion-primary-crown-pop-delay", group: "States", kind: "time", min: 0, max: 1000, step: 10 },
 ];
+
+export function motionTokenMax(token: MotionTokenDef, durationMax: number): number {
+  const max = token.max ?? durationMax;
+  return PACING_TOKENS.has(token.name) ? max : Math.min(max, durationMax);
+}
 
 /** Common easing presets offered by the tweak panel's easing picker. */
 export const EASING_PRESETS: { label: string; value: string }[] = [

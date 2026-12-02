@@ -17,6 +17,7 @@ import { dashboardConversationReadable } from "../services/responsibility-privac
 import {
   createCostEventSchema,
   createFinanceEventSchema,
+  listCostEventsSchema,
   normalizeIssueIdentifier,
   resolveBudgetIncidentSchema,
   updateBudgetSchema,
@@ -38,6 +39,7 @@ import { fetchCompanyQuotaWindows } from "../services/quota-windows.js";
 import { attentionHandledDetails, attentionHandledFor } from "../services/attention-receipts.js";
 import { badRequest, forbidden } from "../errors.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
+import { issueReadSqlCondition, projectReadSqlCondition } from "../services/authorization.js";
 
 const reportDateSchema = z.union([z.iso.datetime({ offset: true }), z.iso.date()]);
 
@@ -228,6 +230,20 @@ export function costRoutes(
     const range = parseCostDateRange(req.query);
     const summary = await costs.summary(companyId, range);
     res.json(summary);
+  });
+
+  router.get("/companies/:companyId/costs/events", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (!(await assertCompanyCostReadAllowed(req, res, companyId))) return;
+    const range = parseCostDateRange(req.query);
+    const filters = listCostEventsSchema.safeParse(req.query);
+    if (!filters.success) throw badRequest("Invalid cost event filters", filters.error.flatten());
+    const [issueRead, projectRead] = await Promise.all([
+      issueReadSqlCondition(db, req.actor),
+      projectReadSqlCondition(db, req.actor),
+    ]);
+    res.json(await costs.listEvents(companyId, range, filters.data, { issueRead, projectRead }));
   });
 
   router.get("/issues/:id/cost-summary", async (req, res) => {

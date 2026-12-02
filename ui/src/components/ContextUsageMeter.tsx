@@ -63,7 +63,7 @@ function Bar({ percent, level, className }: { percent: number; level: ContextUsa
   return (
     <div className={cn("h-1 overflow-hidden rounded-full bg-border", className)}>
       <div
-        className={cn("h-full rounded-full transition-all duration-500", LEVEL_FILL[level])}
+        className={cn("h-full rounded-full transition-(--tp-width-background-color) duration-(--motion-duration-base) motion-reduce:transition-none", LEVEL_FILL[level])}
         style={{ width: `${percent}%` }}
       />
     </div>

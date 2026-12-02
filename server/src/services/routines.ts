@@ -585,6 +585,7 @@ function routineRevisionSnapshotRoutine(routine: RoutineRow): RoutineRevisionSna
     activityGatePolicy: routine.activityGatePolicy as RoutineRevisionSnapshotV1["routine"]["activityGatePolicy"],
     activityGateScope: routine.activityGateScope as RoutineRevisionSnapshotV1["routine"]["activityGateScope"],
     variables: routine.variables ?? [],
+    ...(routine.issueStateRouting ? { issueStateRouting: true } : {}),
     env: routine.env ?? null,
     responsibleUserId: routine.responsibleUserId ?? null,
   };
@@ -1871,6 +1872,11 @@ export function routineService(
       await tx.execute(
         sql`select id from ${routines} where ${routines.id} = ${input.routine.id} and ${routines.companyId} = ${input.routine.companyId} for update`,
       );
+      if (input.source === "schedule" || input.source === "webhook") {
+        const [company] = await tx.select({ paused: companies.triggersPaused })
+          .from(companies).where(eq(companies.id, input.routine.companyId)).for("share");
+        if (company?.paused) throw conflict("Company triggers are paused", { code: "company_triggers_paused" });
+      }
       const revisionActor = input.source !== "manual" && input.routine.latestRevisionId
         ? await tx.select({ agentId: routineRevisions.createdByAgentId, userId: routineRevisions.createdByUserId })
           .from(routineRevisions).where(and(eq(routineRevisions.companyId, input.routine.companyId),
@@ -2223,6 +2229,8 @@ export function routineService(
           kind: trigger.kind as RoutineListItem["triggers"][number]["kind"],
           label: trigger.label,
           enabled: trigger.enabled,
+          setupPending: trigger.setupPending,
+          signingMode: trigger.signingMode,
           cronExpression: trigger.cronExpression,
           timezone: trigger.timezone,
           nextRunAt: trigger.nextRunAt,
@@ -2545,6 +2553,7 @@ export function routineService(
             activityGatePolicy: input.activityGatePolicy ?? "always",
             activityGateScope: input.activityGateScope ?? "company",
             variables,
+            issueStateRouting: input.issueStateRouting ?? false,
             env,
             responsibleUserId,
             ...(origin ? { originKind: origin.kind, originId: origin.id } : {}),
@@ -2692,6 +2701,7 @@ export function routineService(
           activityGatePolicy: patch.activityGatePolicy ?? locked.activityGatePolicy,
           activityGateScope: patch.activityGateScope ?? locked.activityGateScope,
           variables: nextVariables,
+          issueStateRouting: patch.issueStateRouting ?? locked.issueStateRouting,
           env: nextEnv,
           responsibleUserId: patch.responsibleUserId ?? locked.responsibleUserId ?? responsibleUserId,
           updatedByAgentId: actor.agentId ?? null,
@@ -2761,6 +2771,7 @@ export function routineService(
             activityGatePolicy: candidate.activityGatePolicy,
             activityGateScope: candidate.activityGateScope,
             variables: candidate.variables,
+            issueStateRouting: candidate.issueStateRouting,
             env: candidate.env,
             responsibleUserId: candidate.responsibleUserId,
             updatedByAgentId: actor.agentId ?? null,
@@ -3146,6 +3157,7 @@ export function routineService(
             activityGatePolicy: routineSnapshot.activityGatePolicy,
             activityGateScope: routineSnapshot.activityGateScope,
             variables: routineSnapshot.variables,
+            issueStateRouting: routineSnapshot.issueStateRouting ?? false,
             env: routineSnapshot.env,
             updatedByAgentId: actor.agentId ?? null,
             updatedByUserId: actor.userId ?? null,
@@ -3577,6 +3589,7 @@ export function routineService(
           trigger: routineTriggers,
           routine: routines,
           projectPausedAt: projects.pausedAt,
+          companyTriggersPaused: companies.triggersPaused,
         })
         .from(routineTriggers)
         .innerJoin(routines, scheduledRoutineJoin())
@@ -3608,7 +3621,7 @@ export function routineService(
         let runCount = 1;
         let claimedNextRunAt = nextCronTickInTimeZone(row.trigger.cronExpression, row.trigger.timezone, now);
 
-        if (!projectPaused && !worktreeSuppressed && row.routine.catchUpPolicy === "enqueue_missed_with_cap") {
+        if (!row.companyTriggersPaused && !projectPaused && !worktreeSuppressed && row.routine.catchUpPolicy === "enqueue_missed_with_cap") {
           if (isSubHourlyCronExpression(row.trigger.cronExpression, row.trigger.timezone, now)) {
             claimedNextRunAt = nextCronTickInTimeZone(row.trigger.cronExpression, row.trigger.timezone, now);
           } else {
@@ -3639,6 +3652,8 @@ export function routineService(
           .returning({ id: routineTriggers.id })
           .then((rows) => rows[0] ?? null);
         if (!claimed) continue;
+
+        if (row.companyTriggersPaused) continue;
 
         if (projectPaused || worktreeSuppressed) {
           await recordSuppressedAutomaticRun({
@@ -3673,12 +3688,17 @@ export function routineService(
         }
 
         for (let i = 0; i < runCount; i += 1) {
-          await dispatchRoutineRun({
-            routine: row.routine,
-            trigger: row.trigger,
-            source: "schedule",
-            nextRunAtOverride: claimedNextRunAt,
-          });
+          try {
+            await dispatchRoutineRun({
+              routine: row.routine,
+              trigger: row.trigger,
+              source: "schedule",
+              nextRunAtOverride: claimedNextRunAt,
+            });
+          } catch (error) {
+            if (error instanceof HttpError && error.status === 409 && error.message === "Company triggers are paused") break;
+            throw error;
+          }
           triggered += 1;
         }
       }

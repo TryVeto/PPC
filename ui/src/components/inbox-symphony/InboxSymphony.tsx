@@ -14,7 +14,7 @@ export type InboxUnreadState = "visible" | "fading" | "hidden" | null;
 
 /** Small mono caps label: the prototype's own label style (group and date headings). */
 export const inboxMonoLabelClassName =
-  "font-mono text-(length:--text-micro) font-medium uppercase tracking-widest text-(--rf-ink-3)";
+  "text-micro font-medium text-muted-foreground";
 
 export function InboxPageHead({ title, right }: { title: string; right?: ReactNode }) {
   return (

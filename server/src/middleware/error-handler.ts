@@ -232,6 +232,8 @@ export function errorHandler(
             ...(typeof responseDetails?.code === "string"
               ? { code: responseDetails.code }
               : {}),
+            ...(responseDetails?.code === "guardrail_denied" && typeof responseDetails.guardrail === "string"
+              ? { guardrail: responseDetails.guardrail } : {}),
             ...(redactedSkillPolicyDenial &&
             typeof responseDetails?.reason === "string"
               ? { reason: responseDetails.reason }

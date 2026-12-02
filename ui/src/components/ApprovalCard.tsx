@@ -47,10 +47,11 @@ export function ApprovalCard({
   const Icon = typeIcon[approval.type] ?? defaultTypeIcon;
   const kindLabel = typeLabel[approval.type] ?? approval.type;
   const subject = approvalSubject(payload);
+  const status = pendingAction === "approve" ? "approved" : pendingAction === "reject" ? "rejected" : approval.status;
   const showResolutionButtons =
     Boolean(onApprove && onReject) &&
     approval.type !== "budget_override_required" &&
-    (approval.status === "pending" || approval.status === "revision_requested");
+    (status === "pending" || status === "revision_requested");
   const hasFooter = showResolutionButtons || Boolean(detailLink || onOpen);
 
   return (
@@ -89,8 +90,8 @@ export function ApprovalCard({
         </div>
         <div className="shrink-0">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background/80 px-2.5 py-1 text-xs text-muted-foreground">
-            {statusIcon(approval.status)}
-            <span className="capitalize">{approval.status.replace(/_/g, " ")}</span>
+            {statusIcon(status)}
+            <span className="capitalize">{status.replace(/_/g, " ")}</span>
           </div>
         </div>
       </div>
@@ -120,7 +121,7 @@ export function ApprovalCard({
                   onClick={onApprove}
                   disabled={isPending}
                 >
-                  {pendingAction === "approve" ? "Approving..." : "Approve"}
+                  Approve
                 </Button>
                 <Button
                   variant="destructive"
@@ -128,7 +129,7 @@ export function ApprovalCard({
                   onClick={onReject}
                   disabled={isPending}
                 >
-                  {pendingAction === "reject" ? "Rejecting..." : "Reject"}
+                  Reject
                 </Button>
               </>
             )}

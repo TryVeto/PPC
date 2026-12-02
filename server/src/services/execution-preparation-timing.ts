@@ -3,7 +3,7 @@ import { withDatabaseOperation } from "@paperclipai/db";
 import { EXECUTION_PREPARATION_SPAN_ATTRS, getActiveStepContext, runWithRuntimeParent } from "@paperclipai/adapter-utils/acpx-engine/startup-timing";
 import { createHash } from "node:crypto";
 import { isSpanContextValid, ROOT_CONTEXT, SpanStatusCode, trace, type Context, type Span } from "@opentelemetry/api";
-import { beginTimedRunStartupStep } from "./run-startup-stage.js";
+import { beginTimedRunStartupStep, noteRunStartupStep } from "./run-startup-stage.js";
 
 type PreparationPhase = "environment_selection" | "execution_configuration" | "session"
   | "agent_read" | "chat_completion" | "conversation" | "runtime_state" | "issue_context"
@@ -82,7 +82,7 @@ export type ExecutionPhase =
   | "runtime_selection.provider_discovery" | "runtime_selection.codex_cli_version" | "runtime_selection.runtime_context" | "runtime_selection.bootstrap" | "runtime_selection.run_write" | "runtime_selection.finalization_write"
   | "runtime_selection.transaction" | "runtime_selection.transaction.entry" | "runtime_selection.transaction.commit" | "runtime_selection.transaction.rollback"
   | "runtime_selection.row_lock" | "runtime_selection.workspace_sync" | "runtime_selection.skill_assets"
-  | "runtime_context.instructions" | "runtime_context.skills" | "runtime_context.mcp"
+  | "runtime_context.instructions" | "runtime_context.skill_selection" | "runtime_context.skills" | "runtime_context.mcp"
   | "runtime_context.asset_read" | "runtime_context.asset_manifest" | "runtime_context.asset_cache" | "runtime_context.asset_materialize" | "runtime_context.asset_verify"
   | "workspace_sync.snapshot_git" | "workspace_sync.snapshot_baseline" | "workspace_sync.pack" | "workspace_sync.seed_verify" | "workspace_sync.stage_workspace" | "workspace_sync.restore"
   | "workspace_sync.run_read" | "workspace_sync.descriptor_directory" | "workspace_sync.descriptor_read"
@@ -303,6 +303,9 @@ export function measureRunPhase<T>(phase: ExecutionPhase, work: () => T | Promis
   return withDatabaseOperation(phase, async () => {
     const owned = ownership.getStore();
     if (!owned || owned.ended) return work();
+    if (phase === "runtime_context.skills") {
+      try { noteRunStartupStep(owned.runId, phase); } catch { /* Status display never fails the work. */ }
+    }
     const count = owned.details.get(phase) ?? 0;
     if (count >= 16) return work();
     owned.details.set(phase, count + 1);

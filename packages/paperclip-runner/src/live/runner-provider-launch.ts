@@ -185,6 +185,7 @@ export function validatePreparedRunnerLaunch(
       || descriptor.grokDisableWebSearch !== requirements.settings.grokDisableWebSearch
       || descriptor.permissionMode !== resolveRunnerdAcpxPermissionMode(requirements.settings.acpxPermissionMode)
       || policy?.readOnly !== requirements.readOnly
+      || policy?.disableCodexProjectInstructions !== (descriptor.agent === "codex" ? requirements.settings.disableCodexProjectInstructions : undefined)
       || descriptor.runId !== requirements.identity.runId
       || descriptor.normalizedSessionId !== requirements.identity.normalizedSessionId) reject();
   }
@@ -312,7 +313,10 @@ export function createRunnerProviderLaunch(
               runId: identity.runId,
               cwd: input.cwd,
               instructions: baseInstructions,
-              providerPolicy: { readOnly: requirements.readOnly },
+              providerPolicy: {
+                readOnly: requirements.readOnly,
+                ...(acpxProfile!.agent === "codex" && settings.disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
+              },
               ...(selectedAcpxMode === undefined ? {} : { mode: selectedAcpxMode }),
               ...(acpxProfile!.agent === "pi" ? { piThinkingLevel: settings.piThinkingLevel } : {}),
               ...(acpxProfile!.agent === "claude" && settings.claudeEffort ? { claudeEffort: settings.claudeEffort } : {}),

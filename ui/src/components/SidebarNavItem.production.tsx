@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { NavLink } from "@/lib/router";
 import { SIDEBAR_SCROLL_RESET_STATE } from "../lib/navigation-scroll";
 import { cn } from "../lib/utils";
+import { RunningStatus } from "./StatusBadge";
 import { useSidebar } from "../context/SidebarContext";
 import type { LucideIcon } from "lucide-react";
 import { Kbd } from "./Kbd";
@@ -106,15 +107,7 @@ export function SidebarNavItem({
       {(hasLive || liveAccessory) && (
         <span className="ml-auto flex items-center gap-1.5">
           {liveAccessory}
-          {hasLive && (
-            <>
-              <span className="relative flex h-2 w-2">
-                <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-(--rf-live)" />
-              </span>
-              <span className="text-(length:--text-micro) font-medium text-(--rf-live)">{liveCount} live</span>
-            </>
-          )}
+          {hasLive && <RunningStatus className="tabular-nums" count={liveCount} />}
         </span>
       )}
       {hasBadge && (

@@ -1,6 +1,5 @@
 import { useMemo, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import type { Agent } from "@paperclipai/shared";
 import { issuesApi } from "../api/issues";
 import { queryKeys } from "../lib/queryKeys";
@@ -147,8 +146,8 @@ export function AttentionInteractionResolver({
   if (isLoading) {
     return (
       <div className="space-y-3 py-3">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading decision…
+        <div role="status" className="text-xs text-muted-foreground">
+          Loading decision…
         </div>
         <DecisionCardFooter leading={footerSlot} />
       </div>

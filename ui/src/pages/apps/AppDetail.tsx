@@ -286,7 +286,7 @@ function StandardAppDetail({ renderActions, renderAgentSettings, renderConnectio
   useEffect(() => {
     if (!activeTab) return;
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Apps", href: "/apps" },
       ...(pluginHref ? [{ label: baseAppName, href: pluginHref }] : []),
       { label: appName },
     ]);
@@ -347,6 +347,14 @@ function StandardAppDetail({ renderActions, renderAgentSettings, renderConnectio
   });
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  useEffect(() => {
+    if (!connection || searchParams.get("rename") !== "1") return;
+    setNameDraft(appName);
+    setRenaming(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("rename");
+    navigate(`${appTabHref(connection.id, activeTab ?? "permissions")}${next.size ? `?${next}` : ""}`, { replace: true });
+  }, [activeTab, appName, connection, navigate, searchParams]);
   const rename = useMutation({
     mutationFn: (name: string) => toolsApi.updateConnection(connectionId, { name }),
     onSuccess: () => {
@@ -597,7 +605,7 @@ function StandardAppDetail({ renderActions, renderAgentSettings, renderConnectio
       {authorization.fallback}
       {workspaceGate.dialog}
       <div className="flex flex-col gap-4">
-      <ConnectionBackLink label={pluginHref ? baseAppName : "Plugins"} href={pluginHref ?? "/apps"} />
+      <ConnectionBackLink label={pluginHref ? baseAppName : "Apps"} href={pluginHref ?? "/apps"} />
       <AppDetailHeader
         appName={appName}
         connection={connection}
@@ -926,9 +934,8 @@ function ConnectionTabs({ connectionId, active }: { connectionId: string; active
 
 function ToolsLoading({ mcpActions = false }: { mcpActions?: boolean }) {
   return (
-    <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground" role="status">
-      <Loader2 className="h-4 w-4 animate-spin" />
-      {mcpActions ? "Loading MCP actions, this may take a minute." : "Loading tools…"}
+      <div className="py-8 text-sm text-muted-foreground" role="status">
+        {mcpActions ? "Loading MCP actions, this may take a minute." : "Loading tools…"}
     </div>
   );
 }

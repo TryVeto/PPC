@@ -10,6 +10,7 @@ import { accessApi, type CompanyMember } from "@/api/access";
 import { agentsApi } from "@/api/agents";
 import { cloudApi } from "@/api/cloud";
 import { issuesApi } from "@/api/issues";
+import { deriveInitials } from "@/lib/initials";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { Button } from "@/components/ui/button";
 import {
@@ -668,12 +669,7 @@ function memberDisplayName(member: CompanyMember | null) {
 }
 
 function memberInitials(member: CompanyMember) {
-  const value = memberDisplayName(member).trim();
-  const parts = value.split(/\s+/).filter(Boolean);
-  if (parts.length > 1) {
-    return `${parts[0]?.[0] ?? ""}${parts.at(-1)?.[0] ?? ""}`.toUpperCase();
-  }
-  return value.slice(0, 2).toUpperCase();
+  return deriveInitials(memberDisplayName(member));
 }
 
 function isAssignableAgent(agent: Agent) {

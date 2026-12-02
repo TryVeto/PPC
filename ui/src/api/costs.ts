@@ -2,6 +2,8 @@ import type {
   CostSummary,
   IssueCostSummary,
   CostDataQualityReport,
+  CostEventPage,
+  ListCostEvents,
   CostByAgent,
   CostByUserReport,
   CostByProviderModel,
@@ -27,6 +29,13 @@ function dateParams(from?: string, to?: string): string {
 }
 
 export const costsApi = {
+  events: (companyId: string, from: string, to: string, filters: Partial<ListCostEvents>) => {
+    const params = new URLSearchParams(dateParams(from, to));
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined) params.set(key, String(value));
+    }
+    return api.get<CostEventPage>(`/companies/${companyId}/costs/events?${params}`);
+  },
   dataQuality: (companyId: string, from?: string, to?: string) =>
     api.get<CostDataQualityReport>(`/companies/${companyId}/costs/data-quality${dateParams(from, to)}`),
   retryAccounting: (companyId: string, runId: string) =>

@@ -79,6 +79,18 @@ describe("built-in provider launch preparation", () => {
       requirementsDigest: runnerLaunchRequirementsDigest(selected) })).not.toThrow();
   });
 
+  it.each([true, false])("binds the Codex ACPX project instruction policy (%s)", disabled => {
+    const selected = runnerProviderLaunchRequirements({ provider: "acpx", acpxAgent: "codex", disableCodexProjectInstructions: disabled },
+      requirements.identity, { model: "gpt-5.4" }, null, "");
+    const provider = createRunnerProviderLaunch(selected, environment);
+    expect(provider.providerPolicy).toEqual({ readOnly: false, ...(disabled ? { disableCodexProjectInstructions: true } : {}) });
+    const prepared = { configurationId: "codex-project-instructions", provider, requirementsDigest: runnerLaunchRequirementsDigest(selected) };
+    expect(() => validatePreparedRunnerLaunch(selected, prepared)).not.toThrow();
+    if (disabled) expect(() => validatePreparedRunnerLaunch(selected, { ...prepared,
+      provider: { ...provider, providerPolicy: { readOnly: false } },
+    })).toThrow("runner_prepared_launch_requirements_mismatch");
+  });
+
   it.each([true, false])("binds Grok search policy %s into the prepared descriptor", disabled => {
     const selected = runnerProviderLaunchRequirements({ provider: "acpx", acpxAgent: "grok", grokDisableWebSearch: disabled },
       requirements.identity, { model: "grok-4.7" }, null, "");

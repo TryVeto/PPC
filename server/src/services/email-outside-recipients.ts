@@ -7,7 +7,7 @@ import { forbidden } from "../errors.js";
  */
 export const COMPANY_EMAIL_DOMAINS: readonly string[] = ["tryveto.com", "vetodefense.com"];
 
-function bareAddress(value: string) {
+export function bareAddress(value: string) {
   return (value.match(/<([^>]+)>/)?.[1] ?? value).trim().toLowerCase();
 }
 

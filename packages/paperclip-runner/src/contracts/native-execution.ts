@@ -176,8 +176,9 @@ export type NativeProviderConfigV4 =
     };
 
 export type NativeProviderConfigV5 =
-  | Exclude<NativeProviderConfigV4, { kind: "codex" }>
-  | (Extract<NativeProviderConfigV4, { kind: "codex" }> & { reasoningEffort?: string; webSearch?: "disabled" });
+  | Exclude<NativeProviderConfigV4, { kind: "codex" | "acpx" }>
+  | (Extract<NativeProviderConfigV4, { kind: "acpx" }> & { disableCodexProjectInstructions?: true })
+  | (Extract<NativeProviderConfigV4, { kind: "codex" }> & { reasoningEffort?: string; webSearch?: "disabled"; disableCodexProjectInstructions?: true });
 
 export interface NativeExecutionInputV1 {
   schema: typeof NATIVE_EXECUTION_INPUT_SCHEMA_V1;
@@ -603,14 +604,19 @@ export function parseNativeExecutionInput(value: unknown): NativeExecutionInput 
       : provider.kind === "aws_agentcore"
         ? ["kind", "model", "agentCoreProfile", "maxEstimatedSessionCostUsd", "invocationLimits"]
       : provider.kind === "acpx"
-        ? ["kind", "agent", "model", isV4 ? "permissionMode" : "permissionPolicy", "profile", "piThinkingLevel", ...(isV4 ? ["mode", "swarmRequest"] : []), ...(isV9 ? ["claudeEffort"] : []), ...(isV10 ? ["grokEffort", "grokDisableWebSearch"] : [])]
+        ? ["kind", "agent", "model", isV4 ? "permissionMode" : "permissionPolicy", "profile", "piThinkingLevel", ...(isV4 ? ["mode", "swarmRequest"] : []), ...(isV5 && provider.agent === "codex" ? ["disableCodexProjectInstructions"] : []), ...(isV9 ? ["claudeEffort"] : []), ...(isV10 ? ["grokEffort", "grokDisableWebSearch"] : [])]
       : provider.kind === "codex" && isV4
-        ? ["kind", "model", "approvalPolicy", ...(isV5 ? ["reasoningEffort", "webSearch"] : [])]
+        ? ["kind", "model", "approvalPolicy", ...(isV5 ? ["reasoningEffort", "webSearch", "disableCodexProjectInstructions"] : [])]
         : provider.kind === "opencode" && isV4
           ? ["kind", "model", "permissionMode"]
           : ["kind", "model"],
     "input.provider",
   );
+  if (provider.disableCodexProjectInstructions !== undefined && provider.disableCodexProjectInstructions !== true) {
+    throw new NativeExecutionInputError("input.provider.disableCodexProjectInstructions must be true when specified");
+  }
+  const codexProjectInstructions = provider.disableCodexProjectInstructions === true
+    ? { disableCodexProjectInstructions: true as const } : {};
   if (
     (provider.kind === "cursor_cloud" && session.driverKind !== "cursor_cloud_api")
     || (provider.kind === "codex" && session.driverKind !== "codex_app_server")
@@ -791,6 +797,7 @@ export function parseNativeExecutionInput(value: unknown): NativeExecutionInput 
     }
     parsedProvider = {
       kind: "acpx",
+      ...codexProjectInstructions,
       agent: provider.agent,
       model: providerModel,
       ...(isV4
@@ -838,6 +845,7 @@ export function parseNativeExecutionInput(value: unknown): NativeExecutionInput 
     }
     parsedProvider = {
       kind: "codex",
+      ...codexProjectInstructions,
       model: providerModel,
       ...(isV4
         ? { approvalPolicy: provider.approvalPolicy as NativeCodexApprovalPolicy }

@@ -1,10 +1,25 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { queryKeys } from "@/lib/queryKeys";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, notifyManager, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { attentionApi } from "@/api/attention";
 import { useCoordinatorWorkspaceEnabled } from "./useCoordinatorWorkspaceEnabled";
 import { coordinatorAttentionQueryKey, coordinatorAttentionSummaryQueryKey, coordinatorAttentionTasksQueryKey } from "@/lib/coordinator-attention";
 import { useLocation } from "@/lib/router";
+
+/** Whether some mounted component reads this query with an enabled observer. */
+function useQueryActivelyRead(queryKey: QueryKey, watch: boolean): boolean {
+  const cache = useQueryClient().getQueryCache();
+  const hash = hashKey(queryKey);
+  const subscribe = useCallback((onChange: () => void) => {
+    // Observers change while other components render; report it afterwards.
+    const notify = notifyManager.batchCalls(onChange);
+    return cache.subscribe((event) => {
+      if (event.query.queryHash === hash) notify();
+    });
+  }, [cache, hash]);
+  const read = () => watch && (cache.get(hash)?.isActive() ?? false);
+  return useSyncExternalStore(subscribe, read, read);
+}
 
 /** Navigation never starts a full-feed read. Reuse it on pages that own one;
  * elsewhere desktop and mobile navigation share the same count-only read. */
@@ -12,10 +27,16 @@ export function useCoordinatorAttentionCount(companyId: string | null | undefine
   const { userId } = useCoordinatorWorkspaceEnabled();
   const location = useLocation();
   const canRead = enabled && !!companyId && !!userId;
-  const feedPage = /\/(?:decisions|overview)\/?$/.test(location.pathname)
-    || /^\/[^/]+\/inbox(?:\/|$)/.test(location.pathname);
+  const feedKey = coordinatorAttentionQueryKey(companyId!, userId, "mine");
+  // Overview, Home and Decisions always read the feed, so they skip the count-only
+  // read from the first paint. Any other page (an Inbox tab, Projects) stands in
+  // for it only while it actually reads the feed: a page that does not keeps the
+  // count-only read, so the badge never goes stale.
+  const feedRoute = /\/(?:decisions|overview|home)\/?$/.test(location.pathname) && !location.pathname.includes("/projects/");
+  const feedRead = useQueryActivelyRead(feedKey, canRead && !feedRoute);
+  const feedPage = feedRoute || feedRead;
   const taskPage = location.pathname.endsWith("/issues") && new URLSearchParams(location.search).get("view") === "needs_attention";
-  const attention = useQuery({ queryKey: coordinatorAttentionQueryKey(companyId!, userId, "mine"),
+  const attention = useQuery({ queryKey: feedKey,
     queryFn: () => attentionApi.list(companyId!, { all: true, view: "mine" }), enabled: false });
   const summary = useQuery({ queryKey: coordinatorAttentionSummaryQueryKey(companyId!, userId),
     queryFn: () => attentionApi.summary(companyId!), enabled: canRead && !feedPage && !taskPage });

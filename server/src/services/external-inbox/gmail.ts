@@ -91,3 +91,15 @@ export async function gmailReply(account: string, threadId: string, body: string
   const messageId = await latestGmailMessageId(account, threadId, run);
   await run(["gmail", "reply", messageId, `--body=${body}`], { account, timeoutMs: 60_000 });
 }
+
+export async function searchGmailCorrespondence(account: string, address: string, run: GogRunner = runGog) {
+  // The caller validates the address. Quote it as a Gmail search term.
+  const term = `"${address}"`;
+  const result = parseGogJson(await run([
+    "gmail", "search", `in:anywhere {from:${term} to:${term} cc:${term} bcc:${term}}`, "--max", "1", "--json",
+  ], { account }));
+  if (!Array.isArray(result) && !["threads", "results"].some(key => Array.isArray(asRecord(result)?.[key]))) {
+    throw new Error("Gmail search returned an unrecognized response");
+  }
+  return threadsFrom(result).threads.length > 0;
+}

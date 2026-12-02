@@ -137,6 +137,7 @@ export interface TaskChatMessageItem {
   text: string;
   /** Runner-authored output channel. Legacy adapters leave this unset. */
   channel?: "progress" | "final" | "unknown";
+  receiptAgentName?: string;
   /** Transport attribution for an inbound human comment. */
   sourceChannel?: IssueCommentMetadata["sourceChannel"];
   /** Server-derived: this human message asked the assignee's native command (`/swarm`). */
@@ -307,7 +308,7 @@ export interface TaskChatStatusItem {
 export interface TaskChatMarkerItem {
   id: string;
   kind: "marker";
-  variant: "session_start" | "interrupted" | "turn_boundary" | "context_compacted";
+  variant: "agent_chat_stopped" | "session_start" | "interrupted" | "turn_boundary" | "context_compacted";
   label: string;
   detail?: string;
   /** False when the recorded run cannot be retried, even after the chat continues. */

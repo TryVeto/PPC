@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AiConnectionMetadata } from "@paperclipai/shared";
+import { composeCompanyInstructionsLayer, HOW_TO_WRITE_SECTION } from "../services/company-instructions.js";
 import {
   fastResponsePrompt,
   fastResponseReceipt,
@@ -94,6 +95,22 @@ describe("fast response provider", () => {
     expect(result.errorCode).toBe("invalid_output");
     expect(result.text).toBeUndefined();
     expect(result.receipt.costStatus).toBe("reported");
+  });
+  it("sends the company layer as instructions above the acknowledgement policy", async () => {
+    const companyInstructions = composeCompanyInstructionsLayer({ instructions: "", adhdMode: false });
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => response(chatResponse()));
+    const result = await runFastResponseProvider({
+      ...input({ provider: "openrouter", method: "api_key" }),
+      companyInstructions,
+    }, { fetch });
+    expect(result.text).toBe(ack);
+    expect(fetch).toHaveBeenCalledOnce();
+    const messages = JSON.parse(String(fetch.mock.calls[0]![1]?.body)).messages;
+    expect(messages[0].role).toBe("system");
+    const systemText = messages[0].content[0].text;
+    expect(systemText).toContain(HOW_TO_WRITE_SECTION);
+    expect(systemText).toContain("Return only a brief positive acknowledgement");
+    expect(JSON.stringify(messages[1].content)).toContain("Fix the border");
   });
   it("bounds unicode input and drops old context first", () => {
     const prompt = fastResponsePrompt({

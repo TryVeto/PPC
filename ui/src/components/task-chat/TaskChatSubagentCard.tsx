@@ -3,6 +3,7 @@ import { Bot, ChevronRight } from "lucide-react";
 import { MarkdownBody } from "@/components/MarkdownBody";
 import { useSecondTick } from "@/hooks/useSecondTick";
 import { cn } from "@/lib/utils";
+import { RunningStatus } from "../StatusBadge";
 import { useTaskChatExpansion } from "./expansion-state";
 import type {
   TaskChatActivityPhaseItem,
@@ -38,15 +39,12 @@ const STATUS_LABEL: Record<TaskChatSubagentStatus, string> = {
 };
 
 export function TaskChatSubagentStatusDot({ status }: { status: TaskChatSubagentStatus }) {
+  if (status === "running") return <span data-subagent-status={status}><RunningStatus /></span>;
   return (
     <span className="relative flex size-5 shrink-0 items-center justify-center" data-subagent-status={status}>
-      {status === "running" ? (
-        <span className="absolute size-2 rounded-full bg-(--status-agent-running) opacity-60 motion-safe:animate-ping" aria-hidden />
-      ) : null}
       <span
         className={cn(
           "relative size-2 rounded-full",
-          status === "running" && "bg-(--status-agent-running)",
           status === "completed" && "bg-(--status-task-icon-done)",
           status === "failed" && "bg-(--status-task-icon-blocked)",
           status === "cancelled" && "bg-muted-foreground",
@@ -145,7 +143,9 @@ export function TaskChatSubagentCard({
         aria-controls={open ? bodyId : undefined}
       >
         <span className="flex h-5 shrink-0 items-center">
-          {nested ? <TaskChatSubagentStatusDot status={subagent.status} /> : (
+          {nested ? (
+            !running && <TaskChatSubagentStatusDot status={subagent.status} />
+          ) : (
             <span className="flex size-5 items-center justify-center text-muted-foreground"><Bot className="size-3.5" aria-hidden /></span>
           )}
         </span>
@@ -164,7 +164,7 @@ export function TaskChatSubagentCard({
         </span>
         <span className="flex h-5 shrink-0 items-center gap-1.5">
           <SubagentMeta subagent={subagent} />
-          {!nested ? <TaskChatSubagentStatusDot status={subagent.status} /> : null}
+          {!nested || running ? <TaskChatSubagentStatusDot status={subagent.status} /> : null}
           <ChevronRight className={cn("size-3.5 text-muted-foreground", open && "rotate-90")} aria-hidden />
         </span>
       </button>

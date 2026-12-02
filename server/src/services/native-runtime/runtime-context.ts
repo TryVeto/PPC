@@ -1,5 +1,8 @@
+import { selectTurnSkills } from "../skill-selector.js";
+import { logger } from "../../middleware/logger.js";
+import type { AdapterRuntimeEvent } from "../../adapters/index.js";
 import { skillExecutionContent } from "../skill-execution-content.js";
-import { companyInstructionsLayer, withCompanyInstructions } from "../company-instructions.js";
+import { composeCompanyInstructionsLayer, composeLegacyCompanyInstructionsLayer, readCompanyInstructionHistory, readCompanyInstructions, withCompanyInstructions } from "../company-instructions.js";
 import { withRuntimeAssetUse, removeRuntimeAssetTree } from "./runtime-asset-retention.js";
 import { cachedSkillAsset, rememberSkillAsset } from "./skill-asset-cache.js";
 import { verifyFileManifest, type FileManifestEntry } from "../file-manifest-cache.js";
@@ -164,12 +167,15 @@ export async function materializeAsset(files: AssetFile[]): Promise<NativeRuntim
   });
 }
 
-async function materializeInstructionBundle(db: Db, agent: RuntimeAgent, agentFiles = false) {
+async function materializeInstructionBundle(db: Db, agent: RuntimeAgent, agentFiles = false, recoveryLayer?: string) {
+  const prependInstructions = (content: string) => recoveryLayer === undefined
+    ? withCompanyInstructions(agent.companyId, content)
+    : `${recoveryLayer}${content}`;
   if (agentFiles) {
     const current = await agentInstructionRevisionService(db).readCommittedForRuntime({ companyId: agent.companyId, agentId: agent.id });
     if (!current) throw new Error("Configured instruction entry is missing");
     const entryPath = safeRelativePath(current.revision.entryFile, "instruction entry path");
-    const content = await withCompanyInstructions(agent.companyId, current.content);
+    const content = await prependInstructions(current.content);
     return { entryPath, bundle: await materializeAsset([{ path: entryPath, content: Buffer.from(content, "utf8"), mode: 0o444 }]) };
   }
   const exported = await agentInstructionsService(db).exportFiles(agent, { rejectSymlinks: true });
@@ -187,7 +193,7 @@ async function materializeInstructionBundle(db: Db, agent: RuntimeAgent, agentFi
   if (!(entryPath in exported.files)) throw new Error(`configured instruction entry is missing: ${entryPath}`);
   // Company instructions (Settings > Instructions) run ahead of the agent's own.
   // Only this run's read-only copy changes; the agent's files stay as they are.
-  exported.files[entryPath] = await withCompanyInstructions(agent.companyId, exported.files[entryPath]!);
+  exported.files[entryPath] = await prependInstructions(exported.files[entryPath]!);
   const files = Object.entries(exported.files).map(([relativePath, content]) => ({ path: safeRelativePath(relativePath, "instruction path"), content: Buffer.from(content, "utf8"), mode: 0o444 }));
   return { entryPath, bundle: await materializeAsset(files) };
 }
@@ -225,17 +231,26 @@ export async function rehydratePinnedInstructionAsset(
   if (await localRuntimeAssetPresent(pinned)) return context;
   const matches = (bundle: NativeRuntimeAssetReference) => bundle.digest === pinned.digest
     && bundle.manifestDigest === pinned.manifestDigest && bundle.fileCount === pinned.fileCount && bundle.totalBytes === pinned.totalBytes;
+  const settings = await readCompanyInstructions(binding.companyId).catch(() => ({ instructions: "", adhdMode: false }));
+  const history = await readCompanyInstructionHistory(binding.companyId).catch(() => []);
+  // Recreate the admitted bytes from the retained settings and both older
+  // layouts. Never substitute a newer guide into a pinned asset.
+  const layers = [""];
+  for (const version of [settings, ...history]) {
+    layers.push(composeCompanyInstructionsLayer(version),
+      composeCompanyInstructionsLayer({ ...version, writingGuide: "" }),
+      composeLegacyCompanyInstructionsLayer(version));
+  }
+  const prefixes = [...new Set(layers)].map(layer => Buffer.from(layer, "utf8"));
   if (pinned.fileCount === 1) {
     const rows = await db.select({ contentBase64: agentInstructionRevisions.contentBase64 }).from(agentInstructionRevisions)
       .where(and(eq(agentInstructionRevisions.companyId, binding.companyId), eq(agentInstructionRevisions.agentId, binding.agentId),
         eq(agentInstructionRevisions.entryFile, context.instructions.entryPath)))
       .orderBy(desc(agentInstructionRevisions.createdAt)).limit(500);
-    const layer = await companyInstructionsLayer(binding.companyId).catch(() => "");
     for (const row of rows) {
       const raw = Buffer.from(row.contentBase64, "base64");
-      // A run pinned before or after company instructions were set may hold either form.
-      const candidates = layer ? [Buffer.concat([Buffer.from(layer, "utf8"), raw]), raw] : [raw];
-      for (const content of candidates) {
+      for (const prefix of prefixes) {
+        const content = prefix.length ? Buffer.concat([prefix, raw]) : raw;
         if (singleFileAssetDigest(context.instructions.entryPath, content) !== pinned.digest) continue;
         const bundle = await materializeAsset([{ path: context.instructions.entryPath, content, mode: 0o444 }]);
         if (matches(bundle)) return { ...context, instructions: { ...context.instructions, bundle } };
@@ -244,10 +259,12 @@ export async function rehydratePinnedInstructionAsset(
   }
   const [agent] = await db.select().from(agents).where(and(eq(agents.companyId, binding.companyId), eq(agents.id, binding.agentId)));
   if (agent) {
-    for (const agentFiles of [true, false]) {
-      const rebuilt = await materializeInstructionBundle(db, agent, agentFiles).catch(() => null);
-      if (rebuilt && rebuilt.entryPath === context.instructions.entryPath && matches(rebuilt.bundle)) {
-        return { ...context, instructions: { ...context.instructions, bundle: rebuilt.bundle } };
+    for (const layer of new Set(layers)) {
+      for (const agentFiles of pinned.fileCount === 1 ? [true, false] : [false]) {
+        const rebuilt = await materializeInstructionBundle(db, agent, agentFiles, layer).catch(() => null);
+        if (rebuilt && rebuilt.entryPath === context.instructions.entryPath && matches(rebuilt.bundle)) {
+          return { ...context, instructions: { ...context.instructions, bundle: rebuilt.bundle } };
+        }
       }
     }
   }
@@ -300,6 +317,18 @@ export async function rehydratePinnedSkillAssets(
   return { ...context, skills };
 }
 
+type RuntimeBinding = { companyId: string; runId: string; agentId: string };
+const freshlyPreparedContexts = new WeakMap<NativeRuntimeContextSnapshot, { binding: RuntimeBinding; skills: string }>();
+
+/** Only the in-memory context from fresh runtime selection can skip recovery.
+ * The receipt includes bundle paths, which the portable context digest omits. */
+export function notePreparedRuntimeContext(binding: RuntimeBinding, context: NativeRuntimeContextSnapshot) {
+  freshlyPreparedContexts.set(context, {
+    binding: { companyId: binding.companyId, runId: binding.runId, agentId: binding.agentId },
+    skills: JSON.stringify(context.skills),
+  });
+}
+
 /**
  * The admitted context names every skill by digest, so the Runner's copy is
  * described without local files. Pinned skill files are rehydrated on this
@@ -310,8 +339,13 @@ export async function prepareRuntimeContextSource(
   db: Db,
   binding: { companyId: string; runId: string; agentId: string },
   context: NativeRuntimeContextSnapshot,
-  options: { deferUntilStaged: boolean },
+  options: { deferUntilStaged: boolean; reusePrepared?: boolean },
 ) {
+  const prepared = options.reusePrepared && freshlyPreparedContexts.get(context);
+  if (prepared && prepared.binding.runId === binding.runId && prepared.binding.companyId === binding.companyId
+    && prepared.binding.agentId === binding.agentId && prepared.skills === JSON.stringify(context.skills)) {
+    return { described: context, forStaging: async () => context };
+  }
   // Defer only when preparation already checked access to every admitted skill:
   // each one is pinned to its exact version in the run's saved selection.
   const pinned = options.deferUntilStaged && context.skills.length > 0
@@ -330,14 +364,15 @@ export async function prepareRuntimeContextSource(
   };
 }
 
-export async function materializeSelectedSkills(runtimeConfig: Record<string, unknown>, entries: PaperclipSkillEntry[], omitLegacy: boolean) {
+export async function materializeSelectedSkills(runtimeConfig: Record<string, unknown>, entries: PaperclipSkillEntry[], omitLegacy: boolean, selectedKeys?: ReadonlySet<string>) {
   const desiredKeys = resolvePaperclipDesiredSkillNames(runtimeConfig, entries).filter(
-    (key) => !omitLegacy || key !== PAPERCLIP_OPERATIONAL_SKILL_KEY,
+    (key) => (!omitLegacy || key !== PAPERCLIP_OPERATIONAL_SKILL_KEY) && (!selectedKeys || selectedKeys.has(key)),
   );
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   return Promise.all(desiredKeys.sort().map(async (key) => {
     const entry = byKey.get(key);
     if (!entry) throw new Error(`assigned runtime skill is missing from the company library: ${key}`);
+    if (entry.sourceDeferred) throw new Error(`assigned runtime skill source has not been prepared: ${key}`);
     if (entry.sourceStatus === "missing") throw new Error(entry.missingDetail ?? `assigned runtime skill source is missing: ${key}`);
     const bundle = await materializeSkillAsset(entry.source);
     return { key: entry.key, runtimeName: safeRelativePath(entry.runtimeName, `runtime name for ${key}`), versionId: entry.versionId ?? entry.currentVersionId ?? null, bundle };
@@ -405,12 +440,73 @@ export async function resolveNativeRuntimeMcpSnapshot(input: { db: Db; agent: Pi
   return { assignmentSetId: `sha256:${assignmentDigest}`, digest: assignmentDigest, bindingId: assignment.connections.length ? `native-mcp:${input.runId}` : null };
 }
 
-export async function buildNativeRuntimeContext(input: { db: Db; agent: RuntimeAgent; runId: string; runtimeConfig: Record<string, unknown>; runtimeSkillEntries: PaperclipSkillEntry[]; instructionWorkingCopy?: { rootPath: string; entryPath: string; kind?: "agent_files" } }): Promise<NativeRuntimeContextSnapshot> {
+type RuntimeContextInput = {
+  db: Db;
+  agent: RuntimeAgent;
+  runId: string;
+  runtimeConfig: Record<string, unknown>;
+  runtimeSkillEntries: PaperclipSkillEntry[];
+  instructionWorkingCopy?: { rootPath: string; entryPath: string; kind?: "agent_files" };
+  prepareDeferredSkillSources?: (versions: Map<string, string | null>) => Promise<PaperclipSkillEntry[]>;
+  skillSelection?: Omit<Parameters<typeof selectTurnSkills>[1], "companyId" | "candidates"> & {
+    onEvent: (event: AdapterRuntimeEvent) => Promise<void>;
+  };
+};
+
+async function selectRuntimeSkillKeys(input: RuntimeContextInput): Promise<ReadonlySet<string> | undefined> {
+  if (!input.skillSelection) return undefined;
+  const { onEvent, ...turn } = input.skillSelection;
+  const entries = new Map(input.runtimeSkillEntries.map(entry => [entry.key, entry]));
+  const candidates = resolvePaperclipDesiredSkillNames(input.runtimeConfig, input.runtimeSkillEntries)
+    .filter(key => input.agent.adapterType !== "paperclip_runner" || key !== PAPERCLIP_OPERATIONAL_SKILL_KEY)
+    .map(key => entries.get(key) ?? { key, runtimeName: key });
+  const selection = await selectTurnSkills(input.db, { ...turn, companyId: input.agent.companyId, candidates });
+  if (selection.fallbackReason) {
+    logger.warn({ runId: input.runId, reason: selection.fallbackReason }, "Skill selection fell back to the assigned set");
+  }
+  // Keep each nested array below the run log's per-array truncation limit.
+  const skills = [];
+  for (let index = 0; index < selection.skills.length; index += 40) {
+    skills.push(selection.skills.slice(index, index + 40));
+  }
+  try {
+    await onEvent({
+      eventType: "runtime_context.skill_selection",
+      stream: "system",
+      level: selection.fallbackReason ? "warn" : "info",
+      message: `Selected ${selection.skills.length} of ${candidates.length} runtime skills`,
+      payload: { assignedCount: candidates.length, selectedCount: selection.skills.length,
+        skills, ...(selection.fallbackReason ? { fallbackReason: selection.fallbackReason } : {}) },
+    });
+  } catch {
+    logger.warn({ runId: input.runId }, "Could not record runtime skill selection");
+  }
+  return selection.fallbackReason ? undefined : new Set(selection.skills.map(skill => skill.key));
+}
+
+async function resolveSelectedSkillSources(input: RuntimeContextInput, keys: ReadonlySet<string> | undefined) {
+  const deferred = input.runtimeSkillEntries.filter(entry => entry.sourceDeferred && (!keys || keys.has(entry.key)));
+  if (!deferred.length || !input.prepareDeferredSkillSources) return input.runtimeSkillEntries;
+  const prepared = await input.prepareDeferredSkillSources(new Map(deferred.map(entry => [entry.key, entry.versionId ?? null])));
+  const byKey = new Map(prepared.map(entry => [entry.key, entry]));
+  // Missing or newly inaccessible entries remain deferred and fail closed.
+  return input.runtimeSkillEntries.map(entry => byKey.get(entry.key) ?? entry);
+}
+
+export async function buildNativeRuntimeContext(input: RuntimeContextInput): Promise<NativeRuntimeContextSnapshot> {
   const preconfigured = input.runtimeConfig.homeMode === "preconfigured";
   const emptyMcpDigest = sha256("preconfigured");
+  const selectedKeys = preconfigured ? undefined : measureRunPhase("runtime_context.skill_selection", () => selectRuntimeSkillKeys(input));
   const [instructions, skills, mcp] = await Promise.all([
     measureRunPhase("runtime_context.instructions", () => materializeInstructionBundle(input.db, input.agent, input.instructionWorkingCopy?.kind === "agent_files")),
-    measureRunPhase("runtime_context.skills", () => preconfigured ? [] : materializeSelectedSkills(input.runtimeConfig, input.runtimeSkillEntries, input.agent.adapterType === "paperclip_runner")),
+    (async () => {
+      const keys = await selectedKeys;
+      return measureRunPhase("runtime_context.skills", async () => {
+        if (preconfigured) return [];
+        const entries = await resolveSelectedSkillSources(input, keys);
+        return materializeSelectedSkills(input.runtimeConfig, entries, input.agent.adapterType === "paperclip_runner", keys);
+      });
+    })(),
     measureRunPhase("runtime_context.mcp", () => preconfigured ? { assignmentSetId: `sha256:${emptyMcpDigest}`, digest: emptyMcpDigest, bindingId: null } : resolveNativeRuntimeMcpSnapshot({ db: input.db, agent: input.agent, runId: input.runId })),
   ]);
   const snapshot = {

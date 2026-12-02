@@ -10,7 +10,7 @@ import { describeError } from "../api/errors";
 import { useIssueRowDetails } from "../hooks/useIssueRowDetails";
 import { IssueRowDetailsNotice } from "../components/IssueRowDetailsNotice";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "@/lib/router";
+import { Link, useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { deriveOriginatingActor, INBOX_MINE_ISSUE_STATUS_FILTER, isHeartbeatRunVisibleInMine } from "@paperclipai/shared";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "@/hooks/useSharedPolling";
@@ -222,6 +222,7 @@ import {
   taskDateGroupSeparator,
   type TaskDateGroup,
 } from "../lib/task-date-groups";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
 
 const INBOX_HEARTBEAT_RUN_LIMIT = 200;
@@ -727,10 +728,19 @@ export interface InboxSurfaceProps {
 export function Inbox(props: InboxSurfaceProps = {}) {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const coordinator = useCoordinatorPresentation();
-  if (!streamlinedUiEnabled && !coordinator) return <LegacyInbox />;
+  const channelsFirst = useChannelsFirstLayout();
+  const location = useLocation();
   // The standalone /inbox page is the thread inbox (Wonder "Titan app"); Tasks
   // still hosts the work-item inbox through these props.
   const hosted = props.tab !== undefined || props.toolbarContext !== undefined || props.surfaceLabel !== undefined;
+  if (channelsFirst && !hosted) {
+    return (
+      <div className="channels-first-inbox contents">
+        {location.pathname.endsWith("/inbox/blocked") ? <StreamlinedInbox tab="blocked" /> : <InboxThreads channelsFirst />}
+      </div>
+    );
+  }
+  if (!streamlinedUiEnabled && !coordinator) return <LegacyInbox />;
   return hosted ? <StreamlinedInbox {...props} /> : <InboxThreads />;
 }
 
@@ -756,12 +766,26 @@ function StreamlinedInbox({
   const experimentalSettingsLoaded = experimentalSettings !== undefined;
   const [searchQuery, setSearchQuery] = useState("");
   const normalizedSearchQuery = searchQuery.trim();
-  const [filterPreferences, setFilterPreferences] = useState<StreamlinedInboxViewState>(
-    () => loadInboxCollectionPreferences(selectedCompanyId).viewState,
-  );
+  const [inboxParams, setInboxParams] = useSearchParams();
+  const filterParam = inboxParams.get("filters");
+  const filterPreferences = useMemo(() => {
+    if (filterParam) {
+      try {
+        return normalizeInboxCollectionViewState(JSON.parse(filterParam));
+      } catch {
+        return DEFAULT_INBOX_FILTER_PREFERENCES;
+      }
+    }
+    return loadInboxCollectionPreferences(selectedCompanyId).viewState;
+  }, [filterParam, selectedCompanyId]);
   const [groupBy, setGroupBy] = useState<InboxWorkItemGroupBy>(() => loadInboxWorkItemGroupBy());
   const [blockedGroupBy, setBlockedGroupBy] = useState<BlockedInboxGroupBy>("none");
-  const [blockedSortBy, setBlockedSortBy] = useState<BlockedInboxSort>("most_recent");
+  const blockedSortBy: BlockedInboxSort = BLOCKED_SORT_OPTIONS.find(([value]) => value === inboxParams.get("sort"))?.[0] ?? "most_recent";
+  const setBlockedSortBy = (value: BlockedInboxSort) => {
+    const next = new URLSearchParams(inboxParams);
+    next.set("sort", value);
+    setInboxParams(next);
+  };
   const [visibleIssueColumns, setVisibleIssueColumns] = useState<InboxIssueColumn[]>(
     () => loadInboxCollectionPreferences(selectedCompanyId).columns,
   );
@@ -862,7 +886,6 @@ function StreamlinedInbox({
     if (previousSelectedCompanyIdRef.current !== selectedCompanyId) {
       previousSelectedCompanyIdRef.current = selectedCompanyId;
       const preferences = loadInboxCollectionPreferences(selectedCompanyId);
-      setFilterPreferences(preferences.viewState);
       setVisibleIssueColumns(preferences.columns);
       setCollapsedGroupKeys(loadCollapsedInboxGroupKeys(selectedCompanyId));
       setCollapsedInboxParents(loadCollapsedInboxParentIds(selectedCompanyId));
@@ -1835,16 +1858,11 @@ function StreamlinedInbox({
   }, [setIssueColumns, visibleIssueColumns]);
   const updateFilterPreferences = useCallback(
     (updater: (previous: StreamlinedInboxViewState) => StreamlinedInboxViewState) => {
-      setFilterPreferences((previous) => {
-        const next = updater(previous);
-        saveTaskCollectionPreferences(inboxCollectionPreferenceLocation(selectedCompanyId), {
-          viewState: next,
-          columns: visibleIssueColumns,
-        });
-        return next;
-      });
+      const next = new URLSearchParams(inboxParams);
+      next.set("filters", JSON.stringify(updater(filterPreferences)));
+      setInboxParams(next);
     },
-    [selectedCompanyId, visibleIssueColumns],
+    [filterPreferences, inboxParams, setInboxParams],
   );
   const updateIssueFilters = useCallback((patch: Partial<IssueFilterState>) => {
     updateFilterPreferences((previous) => ({
@@ -1874,8 +1892,9 @@ function StreamlinedInbox({
 
   const approveMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.approve(id),
-    onSuccess: (_approval, id) => {
+    onSuccess: (approval, id) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
       navigate(`/approvals/${id}?resolved=approved`);
     },
@@ -1886,8 +1905,9 @@ function StreamlinedInbox({
 
   const rejectMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.reject(id),
-    onSuccess: () => {
+    onSuccess: (approval) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === approval.id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
     },
     onError: (err) => {
@@ -2693,7 +2713,7 @@ function StreamlinedInbox({
         tabs={toolbarContext ? undefined : (
           <InboxTabBar<InboxTab>
             value={tab}
-            onChange={(value) => navigate(`/inbox/${value}`)}
+            onChange={(value) => navigate({ pathname: `/inbox/${value}`, search: location.search })}
             items={inboxTabItems}
           />
         )}
@@ -3108,11 +3128,10 @@ function StreamlinedInbox({
                       data-issue-id={issue.id}
                       data-issue-row-details={issue.id}
                       data-selected={selected ? "true" : undefined}
-                      className={
-                        isArchiving
-                          ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                          : "transition-all duration-200 ease-out"
-                      }
+                      className={cn(
+                        "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                        isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                      )}
                       link={(
                         <Link
                           to={createIssueDetailPath(issuePathId)}
@@ -3325,10 +3344,13 @@ function StreamlinedInbox({
                     if (item.kind === "approval") {
                       const approvalKey = `approval:${item.approval.id}`;
                       const isArchiving = archivingNonIssueIds.has(approvalKey);
+                      const pendingStatus = approveMutation.isPending && approveMutation.variables === item.approval.id
+                        ? "approved"
+                        : rejectMutation.isPending && rejectMutation.variables === item.approval.id ? "rejected" : null;
                       const row = (
                         <ApprovalInboxRow
                           key={approvalKey}
-                          approval={item.approval}
+                          approval={pendingStatus ? { ...item.approval, status: pendingStatus } : item.approval}
                           selected={isSelected}
                           requesterName={agentName(item.approval.requestedByAgentId)}
                           onApprove={() => approveMutation.mutate(item.approval.id)}
@@ -3338,11 +3360,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(approvalKey, isSelected, canArchiveFromTab ? (
@@ -3376,11 +3397,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(runKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(runKey, isSelected, canArchiveFromTab ? (
@@ -3411,11 +3431,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(joinKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(joinKey, isSelected, canArchiveFromTab ? (

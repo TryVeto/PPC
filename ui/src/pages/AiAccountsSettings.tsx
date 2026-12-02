@@ -77,7 +77,7 @@ export const AI_PROVIDER_PAGE_DETAILS: AiProviderPage[] = [
 
 const STATUS: Record<AiManagedConnectionSummary["status"], { label: string; tone: string }> = {
   connected: { label: "Connected", tone: "text-(--status-task-done)" },
-  needs_attention: { label: "Needs attention", tone: "text-amber-600 dark:text-amber-400" },
+  needs_attention: { label: "Needs attention", tone: "text-(--rf-held)" },
   expired: { label: "Signed out", tone: "text-destructive" },
   revoked: { label: "Revoked", tone: "text-destructive" },
 };
@@ -344,11 +344,11 @@ export function AiProviderPanel({ companyId, page }: { companyId: string; page: 
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-x-2 text-(length:--sz-15px)">
                         <span className={cn("font-medium text-foreground", ANALYTICS_MASK_CLASS)}>{account.name}</span>
-                        {account.isDefault ? <span className={account.status === "connected" ? "font-mono text-micro uppercase tracking-eyebrow text-(--rf-held)" : "text-compact text-muted-foreground"}>{account.status === "connected" ? "In use" : "Default, not working"}</span> : null}
+                        {account.isDefault ? <span className={account.status === "connected" ? "text-micro text-(--rf-held)" : "text-compact text-muted-foreground"}>{account.status === "connected" ? "In use" : "Default, not working"}</span> : null}
                       </p>
                       <p className={cn("flex flex-wrap items-baseline gap-x-2 text-compact text-muted-foreground", ANALYTICS_MASK_CLASS)}>
                         <span>{providerLine(account)}{account.accountLabel ? ` · ${account.accountLabel}` : ""}</span>
-                        <span className="font-mono text-micro uppercase tracking-eyebrow" title={account.ownership === "shared" ? "Shared with all agents" : undefined}>
+                        <span className="text-micro" title={account.ownership === "shared" ? "Shared with all agents" : undefined}>
                           {account.ownership === "shared" ? "Shared" : "Personal"}
                           {account.ownership === "shared" && <span className="sr-only"> with all agents</span>}
                         </span>
@@ -374,7 +374,7 @@ export function AiProviderPanel({ companyId, page }: { companyId: string; page: 
             })}
             {list.length === 0 ? (
               <div className="flex flex-col items-start gap-2 rounded-xl border border-dashed border-input p-5">
-                <p className="font-mono text-micro uppercase tracking-eyebrow text-muted-foreground">No accounts yet</p>
+                <p className="text-micro text-muted-foreground">No accounts yet</p>
                 <p className="text-compact text-muted-foreground">Add one below. New accounts are shared with every agent unless you change it.</p>
               </div>
             ) : null}

@@ -1,3 +1,4 @@
+import { companyGuardrailsPrompt } from "./company-guardrails.js";
 import { registerHeldPreparationResumer } from "./interrupted-preparation-hold-settlement.js";
 import { antigravitySwarmQuotaScope } from "./antigravity-swarm.js";
 import { registerCompletedTurnCleanupResumer } from "./native-runtime/completed-turn-cleanup-hold-settlement.js";
@@ -72,6 +73,7 @@ import { executeHeartbeatRuntime, NativeSessionResumeScheduledError, NativeWorks
 import { preserveNativeFailedWorkspace } from "./native-runtime/native-failed-workspace-recovery.js";
 import { startOverdueWorkspaceRecovery } from "./workspace-recovery.js";
 import { nativeRunHasNoWorkspaceAccess } from "./workspace-restore-recovery-state.js";
+import { disableCodexProjectInstructionsForAgent } from "./company-instructions.js";
 import { prepareAndSelectHeartbeatRuntime } from "./heartbeat/runtime-selection.js";
 import { createHeartbeatRunCompletion } from "./heartbeat/run-completion.js";
 import { crashPoint } from "@paperclipai/shared/crash-points";
@@ -327,6 +329,8 @@ import {
 } from "./ai-connection-runtime.js";
 import { aiConnectionBindingSchema, aiRuntimeConnectionBindingSchema, parseModelRouterPolicy, type AiConnectionRouterSelection, type ModelRouterDecisionRecord } from "@paperclipai/shared";
 import { modelRouterService } from "./model-router.js";
+import { companyJobTypeModelService, type JobTypeRoutingOutcome } from "./job-type-models.js";
+import { jobTypeDecisionMessage, persistJobTypeDecision } from "./heartbeat/job-type-routing.js";
 import { aiConnectionRouterService, AiConnectionPoolExhausted, applyAiConnectionRouterTaskSettings } from "./ai-connection-router.js";
 import {
   getExecutionBlocker,
@@ -388,6 +392,7 @@ import {
   agents,
   agentWakeupRequests,
   chatActions,
+  companies,
   heartbeatRuns,
   environmentLeases,
   issueComments,
@@ -397,6 +402,7 @@ import {
   projectWorkspaces,
 } from "@paperclipai/db";
 import { conflict, HttpError, notFound } from "../errors.js";
+import { withCompanyReasoningEffort } from "./heartbeat/company-reasoning-effort.js";
 
 import { logger } from "../middleware/logger.js";
 import { publishLiveEvent } from "./live-events.js";
@@ -2303,6 +2309,7 @@ export function heartbeatService(
       const runtime = await timePreparation("runtime_state", () => ensureRuntimeState(agent));
       if (runtime.sessionId && await runContentDeleted(db, agent.companyId, runtime.lastRunId)) runtime.sessionId = null;
       const context = parseObject(run.contextSnapshot);
+      context.paperclipCompanyGuardrails = await companyGuardrailsPrompt(db, agent.companyId);
       // Workspace recovery can restart the failed run's sandbox to save its
       // files while this replay prepares. Wait for that stop to settle; the
       // retry authority still decides each attempt.
@@ -2382,7 +2389,9 @@ export function heartbeatService(
       const taskKey = deriveTaskKeyWithHeartbeatFallback(context, null);
       const sessionCodec = getAdapterSessionCodec(agent.adapterType);
       const issueId = readNonEmptyString(context.issueId);
+      const issueStateRouting = parseObject(parseObject(run.resultJson).issueStateRouting);
       let freshWorkspace = await timePreparation("workspace_selection", async () => {
+        if (issueStateRouting.rework === true) return null;
         const readiness = await readFreshWorkspaceReadiness(db, run);
         if (issueId && canApplyTaskWorkspaceSelectionAtAdmission({ admittedInput: parseObject(run.runnerProfileJson).nativeExecutionInput, restarting: Boolean(runOptions.nativeRestartRecovery), hasLeaseOwner: Boolean(runOptions.nativeLeaseOwner) })) {
           const changed = await executionWorkspacesSvc.applyPendingTaskWorkspaceSelection({ companyId: agent.companyId,
@@ -2424,6 +2433,7 @@ export function heartbeatService(
         issueId &&
         issueContext &&
         !dependencyResponse &&
+        issueStateRouting.reviewReply !== true &&
         isResolvedInteractionContinuationWakeContext(context)
       ) {
         try {
@@ -2464,11 +2474,13 @@ export function heartbeatService(
         }
         issueContext = await timePreparation("issue_context", () => getIssueExecutionContext(agent.companyId, issueId));
       }
+      const routedTodoCheckout = issueStateRouting.checkoutTodo === true
+        && issueContext?.status === "todo" && issueContext.assigneeAgentId === agent.id
+        && (issueDependencyReadiness?.isDependencyReady ?? true);
       if (
         issueId &&
         issueContext &&
-        !isResolvedInteractionContinuationWakeContext(context) &&
-        shouldAutoCheckoutIssueForWake({
+        (routedTodoCheckout || (!isResolvedInteractionContinuationWakeContext(context) && shouldAutoCheckoutIssueForWake({
           contextSnapshot: context,
           issueStatus: issueContext.status,
           issueAssigneeAgentId: issueContext.assigneeAgentId,
@@ -2476,13 +2488,13 @@ export function heartbeatService(
           isDependencyReady:
             issueDependencyReadiness?.isDependencyReady ?? true,
           agentId: agent.id,
-        })
+        })))
       ) {
         try {
           await timePreparation("issue_checkout", () => issuesSvc.checkout(
             issueId,
             agent.id,
-            typeof context.workspaceReconstructionActionId === "string" ? ["todo"] : ["todo", "backlog", "blocked"],
+            routedTodoCheckout || typeof context.workspaceReconstructionActionId === "string" ? ["todo"] : ["todo", "backlog", "blocked"],
             run.id,
           ));
           context[PAPERCLIP_HARNESS_CHECKOUT_KEY] = true;
@@ -2807,7 +2819,42 @@ export function heartbeatService(
         config = { ...config, homeMode: sshAuthentication === "host" ? "preconfigured" : "isolated" };
       }
       const preconfiguredHome = agent.adapterType === "paperclip_runner" && config.homeMode === "preconfigured";
-      const requestedAiBinding = preconfiguredHome || sshAuthentication === "host" ? undefined : persistedRouterPoolId ? { mode: "router" as const, connectionId: persistedRouterPoolId } : agent.runtimeConfig?.aiConnection ? aiRuntimeConnectionBindingSchema.parse(agent.runtimeConfig.aiConnection) : undefined;
+      let jobTypeRouting: JobTypeRoutingOutcome | null = null;
+      if (issueContext && taskKey && !externalProvider && !preconfiguredHome && sshAuthentication !== "host") {
+        try {
+          jobTypeRouting = await companyJobTypeModelService(db).route({
+            companyId: agent.companyId, agentId: agent.id, adapterType: agent.adapterType,
+            responsibleUserId, taskKey, issueId: issueContext.id,
+            task: {
+              title: issueContext.title, description: issueContext.description, status: issueContext.status,
+              priority: issueContext.priority, workMode: issueContext.workMode, isConversation: isConversation(issueContext),
+            },
+            humanModelOverride: Boolean(readNonEmptyString(issueAssigneeOverrides?.adapterConfig?.model)),
+            hasSession: Boolean(taskSession?.sessionDisplayId || taskSession?.sessionParamsJson ||
+              run.sessionIdBefore || context.resumeSessionDisplayId || context.resumeSessionParams),
+            recovering: routerHasPersistedInput,
+            persisted: context.jobTypeModelDecision,
+          });
+          if (jobTypeRouting && (!routerHasPersistedInput || !context.jobTypeModelDecision)) {
+            context.jobTypeModelDecision = jobTypeRouting.record;
+          }
+        } catch (error) {
+          jobTypeRouting = null;
+          logger.warn({ runId: run.id, err: error }, "Auto model selection failed; using the configured model");
+        }
+      }
+      if (jobTypeRouting?.config) {
+        config = { ...config, ...jobTypeRouting.config };
+        // Native runtime selection reads the agent's profile. Use a run-local
+        // copy so backend selection and the managed connection agree.
+        agent = { ...agent, adapterConfig: config };
+        if (issueAssigneeOverrides) {
+          const overrides = { ...issueAssigneeOverrides.adapterConfig };
+          for (const key of Object.keys(jobTypeRouting.config)) delete overrides[key];
+          issueAssigneeOverrides = { ...issueAssigneeOverrides, adapterConfig: overrides };
+        }
+      }
+      const requestedAiBinding = jobTypeRouting?.binding ?? (preconfiguredHome || sshAuthentication === "host" ? undefined : persistedRouterPoolId ? { mode: "router" as const, connectionId: persistedRouterPoolId } : agent.runtimeConfig?.aiConnection ? aiRuntimeConnectionBindingSchema.parse(agent.runtimeConfig.aiConnection) : undefined);
       let aiBinding = requestedAiBinding?.mode === "router" ? undefined : requestedAiBinding;
       const originalAiIssueOverrides = issueAssigneeOverrides;
       if (requestedAiBinding?.mode === "router") {
@@ -2868,7 +2915,7 @@ export function heartbeatService(
       }
       // Per-task model routing on the agent's own connection. A pool router
       // already chose a member's model, so the two never stack.
-      const modelRouterPolicy = requestedAiBinding?.mode === "router" ? null : parseModelRouterPolicy(parseObject(agent.runtimeConfig).modelRouter);
+      const modelRouterPolicy = jobTypeRouting?.binding || requestedAiBinding?.mode === "router" ? null : parseModelRouterPolicy(parseObject(agent.runtimeConfig).modelRouter);
       if (modelRouterPolicy && issueContext && taskKey) {
         try {
           const persistedDecision = parseObject(context.modelRouterDecision);
@@ -2921,6 +2968,26 @@ export function heartbeatService(
         } catch (error) {
           // Routing is an optimisation; a failure leaves the run on its configured model.
           logger.warn({ runId: run.id, err: error }, "Model router failed; using the configured model");
+        }
+      }
+      if (jobTypeRouting && !routerHasPersistedInput) {
+        try {
+          const record = jobTypeRouting.record;
+          if (record.version === 2 && !record.target) {
+            const overrides = issueAssigneeOverrides?.adapterConfig;
+            record.chosenModel = readNonEmptyString(overrides?.model) ?? readNonEmptyString(config.model);
+            record.chosenEffort = readNonEmptyString(overrides?.modelReasoningEffort) ?? readNonEmptyString(overrides?.effort)
+              ?? readNonEmptyString(config.modelReasoningEffort) ?? readNonEmptyString(config.reasoningEffort) ?? readNonEmptyString(config.effort);
+          }
+          await persistJobTypeDecision(db, run, record);
+          await appendRunEvent(run, {
+            eventType: "lifecycle", stream: "system", level: "info",
+            message: jobTypeDecisionMessage(jobTypeRouting.record,
+              readNonEmptyString(issueAssigneeOverrides?.adapterConfig?.model) ?? readNonEmptyString(config.model)),
+            payload: { ...jobTypeRouting.record },
+          });
+        } catch (error) {
+          logger.warn({ runId: run.id, err: error }, "Could not log the Auto model selection");
         }
       }
       if (isConversation(issueContext)) {
@@ -2991,8 +3058,13 @@ export function heartbeatService(
         policy: { trustPreset, experimentalInstanceSettings, recovering: Boolean(runOptions.nativeRestartRecovery || runOptions.nativeLeaseOwner) },
         services: { issuesSvc, getPinnedSkillTestContext },
       }));
+      const companyEffort = routerHasPersistedInput ? undefined : await db
+        .select({ effort: companies.defaultReasoningEffort })
+        .from(companies)
+        .where(eq(companies.id, agent.companyId))
+        .then((rows) => rows[0]?.effort);
       const selectWorkspace = async () => {
-        const sourceWorkspaceConfig = buildExecutionWorkspaceAdapterConfig({
+        const workspaceConfig = buildExecutionWorkspaceAdapterConfig({
           agentConfig: config,
           projectPolicy: projectExecutionWorkspacePolicy,
           issueSettings: issueExecutionWorkspaceSettings,
@@ -3004,6 +3076,7 @@ export function heartbeatService(
             ...(requestedAiBinding?.mode === "router" ? parseObject(parseObject(context.aiRouterSelection).runtimeConfig) : {}),
           },
         });
+        const sourceWorkspaceConfig = withCompanyReasoningEffort(agent.adapterType, workspaceConfig, companyEffort);
         const selection = await timePreparation("environment_selection", () => selectHeartbeatEnvironment(db, {
           run, agent,
           task: { issueRef, issueContext, issueId, context, executionProjectId, workspaceProjectContext, boundSourceWorkspace,
@@ -3036,7 +3109,7 @@ export function heartbeatService(
       let { mergedConfig, configSnapshot } = executionConfiguration;
       const { runScopedMentionedSkillKeys, githubSelection, useHostGitHub,
         resolvedConfig, configuredTaskEnvironment, secretKeys, secretManifest,
-        runtimeSkillEntries, nativeRunnerPreparationSpans, agentIdentity, observability,
+        runtimeSkillEntries, nativeRunnerPreparationSpans, agentIdentity, observability, requiredRuntimeSkillKeys, prepareDeferredSkillSources,
       } = executionConfiguration;
       let { runtimeConfig } = executionConfiguration;
       const resolvedFailureSecrets = readFailureReportSecrets();
@@ -3714,6 +3787,9 @@ export function heartbeatService(
           target: executionTarget,
           workspaceId: persistedExecutionWorkspace?.id ?? null,
         });
+        if (agent.adapterType === "codex_local" || agent.adapterType === "paperclip_runner") {
+          runtimeConfig = { ...runtimeConfig, disableCodexProjectInstructions: await disableCodexProjectInstructionsForAgent(agent) };
+        }
         const hasInstructionFilesystem = nativeRuntimeResolution.kind !== "native"
           ? adapter.supportsInstructionsBundle === true
           : nativeRuntimeHasInstructionFilesystem(nativeRuntimeResolution.profile.backend);
@@ -3760,6 +3836,8 @@ export function heartbeatService(
           config: {
             runtimeConfig,
             runtimeSkillEntries,
+            requiredRuntimeSkillKeys,
+            prepareDeferredSkillSources,
             runScopedMentionedSkillKeys,
             configuredSecretNames: configuredSecretEnvironment(
               configuredEnvironmentProjection(configuredTaskEnvironment, secretKeys),

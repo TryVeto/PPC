@@ -1,5 +1,6 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { AgentQueueWaitChip } from "./AgentQueueWait";
+import { RunningStatus } from "./StatusBadge";
 import type { IssueWaiting } from "../lib/liveIssueIds";
 import type { AvatarAgent } from "./AgentAvatar";
 import type { ReactNode } from "react";
@@ -225,29 +226,8 @@ export function InboxIssueMetaLeading({
       {isLive && waiting ? (
         <AgentQueueWaitChip queue={waiting.queue} />
       ) : isLive && (
-        <Badge variant="ghost"
-          className={cn(
-            "px-1.5 sm:gap-1.5 sm:px-2",
-            "bg-(--rf-live-bg)",
-          )}
-        >
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-pulse rounded-full bg-(--rf-live) opacity-75" />
-            <span
-              className={cn(
-                "relative inline-flex h-2 w-2 rounded-full",
-                "bg-(--rf-live)",
-              )}
-            />
-          </span>
-          <span
-            className={cn(
-              "hidden text-(length:--text-micro) font-medium sm:inline",
-              "text-(--rf-live)",
-            )}
-          >
-            Live
-          </span>
+        <Badge variant="ghost" className="bg-(--status-running-background) px-1.5 sm:px-2">
+          <RunningStatus />
         </Badge>
       )}
       {showSubtreeLiveChip && !isLive && subtreeLiveCount > 0 && (
@@ -266,7 +246,7 @@ export function InboxIssueMetaLeading({
             aria-hidden="true"
           />
           <span className="hidden text-(length:--text-micro) font-medium text-muted-foreground sm:inline">
-            {subtreeLiveCount} live below
+            {subtreeLiveCount} running below
           </span>
         </Badge>
       )}

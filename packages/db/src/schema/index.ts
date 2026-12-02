@@ -323,3 +323,6 @@ export { channels, channelMembers, channelThreads, channelThreadStates } from ".
 export { linearProjectLinks, linearIssueSyncs, linearCommentSyncs } from "./linear_bridge.js";
 
 export { retroPrompts, retros, retroSuggestions, retroChangeBatches } from "./retros.js";
+export { wikiPages } from "./wiki_pages.js";
+export * from "./company_guardrail_spend.js";
+export { companyJobTypeModels } from "./company_job_type_models.js";

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Ban, Check, ChevronDown, ChevronLeft, ChevronUp, Clock, Ellipsis, ExternalLink, Send } from "lucide-react";
 import { modKeyLabel } from "@/lib/nav-shortcuts";
+import { deriveInitials } from "@/lib/initials";
 import { HotkeyTooltip } from "@/components/HotkeyTooltip";
 import { Kbd } from "@/components/Kbd";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -25,7 +26,7 @@ function BarIcon({ label, keyHint, onClick, disabled, children }: { label: strin
         aria-keyshortcuts={keyHint}
         disabled={disabled}
         onClick={onClick}
-        className="flex size-8 items-center justify-center rounded-full border border-(--rf-hairline-strong) text-muted-foreground transition-[background-color,scale] hover:bg-(--rf-raised) hover:text-foreground enabled:active:scale-[0.97] disabled:opacity-40"
+        className="button-press flex size-8 items-center justify-center rounded-full border border-(--rf-hairline-strong) text-muted-foreground transition-(--tp-background-color-scale) hover:bg-(--rf-raised) hover:text-foreground disabled:opacity-40"
       >
         {children}
       </button>
@@ -42,7 +43,7 @@ function NavIcon({ label, keyHint, onClick, disabled, children }: { label: strin
         aria-label={label}
         disabled={disabled}
         onClick={onClick}
-        className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,scale] hover:bg-(--rf-raised) hover:text-foreground enabled:active:scale-[0.97] disabled:opacity-40"
+        className="button-press flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-(--tp-background-color-scale) hover:bg-(--rf-raised) hover:text-foreground disabled:opacity-40"
       >
         {children}
       </button>
@@ -80,13 +81,13 @@ export function InboxThreadView({ thread, pos, total, onBack, onNav, onDone, onL
             aria-keyshortcuts="Escape"
             aria-label="Back to inbox"
             onClick={onBack}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[background-color,scale] hover:bg-(--rf-raised) hover:text-foreground active:scale-[0.97]"
+            className="button-press flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-(--tp-background-color-scale) hover:bg-(--rf-raised) hover:text-foreground"
           >
             <ChevronLeft className="size-4" />
           </button>
         </HotkeyTooltip>
-        <span className="hidden shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-(--rf-ink-3) sm:inline">Inbox /</span>
-        <span className="min-w-0 max-w-[380px] truncate font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{thread.title}</span>
+        <span className="hidden shrink-0 text-micro font-medium text-muted-foreground sm:inline">Inbox /</span>
+        <span className="min-w-0 max-w-[380px] truncate text-micro font-medium text-muted-foreground">{thread.title}</span>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {total > 0 && pos > 0 ? (
             <span className="hidden w-14 text-right font-mono text-xs tabular-nums text-(--rf-ink-3) sm:inline">{pos} of {total}</span>
@@ -150,10 +151,6 @@ export function InboxThreadView({ thread, pos, total, onBack, onNav, onDone, onL
   );
 }
 
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).map((word) => word[0]).join("").slice(0, 2).toUpperCase() || "?";
-}
-
 /** One message in the thread: a bordered card with who, when and the text. */
 export function InboxMessageCard({ who, at, children, me = false }: { who: string; at?: string | null; children: ReactNode; me?: boolean }) {
   return (
@@ -166,7 +163,7 @@ export function InboxMessageCard({ who, at, children, me = false }: { who: strin
             me ? "bg-foreground font-semibold text-background" : "border border-(--rf-hairline-strong) text-muted-foreground",
           )}
         >
-          {initials(who)}
+          {deriveInitials(who) || "?"}
         </span>
         <span className="text-sm font-medium text-foreground">{who}</span>
         {at ? (
@@ -328,7 +325,7 @@ export function InboxReplyBox({
           disabled={busy}
           data-empty={!body.trim() || undefined}
           onClick={() => { if (body.trim()) void send(); else area?.focus(); }}
-          className="inline-flex h-9 items-center gap-2 rounded-lg bg-foreground px-4 text-[13px] font-medium text-background transition-[opacity,scale] hover:opacity-90 active:scale-[0.97] data-[empty]:opacity-40"
+          className="button-press inline-flex h-9 items-center gap-2 rounded-lg bg-foreground px-4 text-[13px] font-medium text-background transition-(--tp-opacity-scale) hover:opacity-90 data-[empty]:opacity-40"
         >
           <Send className="size-3.5" />
           {sendLabel}

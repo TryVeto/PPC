@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type {
@@ -965,7 +966,7 @@ function AccountIssueDocumentsSection({
     if (!element) return;
     hasScrolledToHashRef.current = true;
     setHighlightDocumentKey(documentKey);
-    element.scrollIntoView({ behavior: "smooth", block: "center" });
+    element.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
     const timer = setTimeout(() => setHighlightDocumentKey((current) => current === documentKey ? null : current), 3000);
     return () => clearTimeout(timer);
   }, [documentSubject.legacyPlanDocument, documentHashTarget, sortedDocuments]);
@@ -1203,7 +1204,7 @@ function AccountIssueDocumentsSection({
         <div
           id="document-plan"
           className={cn(
-            "rounded-lg border border-(--rf-held)/30 bg-(--rf-held-bg) p-3 transition-colors duration-1000",
+            "rounded-lg border border-(--rf-held)/30 bg-(--rf-held-bg) p-3 transition-colors duration-(--ui-motion-duration-max)",
             highlightDocumentKey === "plan" && "border-primary/50 bg-primary/5",
           )}
         >
@@ -1256,7 +1257,7 @@ function AccountIssueDocumentsSection({
               key={doc.id}
               id={`document-${doc.key}`}
               className={cn(
-                "rounded-lg border border-border p-3 transition-colors duration-1000",
+                "rounded-lg border border-border p-3 transition-colors duration-(--ui-motion-duration-max)",
                 highlightDocumentKey === doc.key && "border-primary/50 bg-primary/5",
               )}
             >
