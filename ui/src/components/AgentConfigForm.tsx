@@ -69,7 +69,7 @@ import {
   resolveLocalDefaultEnvironmentId,
   resolveManagedSandboxEnvironmentId,
 } from "../lib/adapter-test-environment";
-import { environmentDisplayLabel } from "../lib/managed-sandbox-environment";
+import { environmentDisplayLabel, PAPERCLIP_SERVER_ENVIRONMENT_LABEL } from "../lib/managed-sandbox-environment";
 import { adapterCuratesModelOrder, extractModelName, extractProviderId } from "../lib/model-utils";
 import { queryKeys } from "../lib/queryKeys";
 import { useCompany } from "../context/CompanyContext";
@@ -1175,7 +1175,7 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
     ? environmentDisplayLabel(instanceDefaultEnvironment)
     : managedSandboxOnly
       ? "Paperclip Sandbox"
-      : "Local";
+      : PAPERCLIP_SERVER_ENVIRONMENT_LABEL;
 
   const modelProvider = adapterType === "opencode_local" && aiConnectionBindingSchema.safeParse(currentAiConnection).data?.provider === "openrouter" ? "openrouter" : runnerProvider;
   const runnerAcpxAgent = adapterType === "paperclip_runner" && runnerProvider === "acpx"
