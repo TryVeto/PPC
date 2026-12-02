@@ -8,6 +8,7 @@ import {
   asNumber,
   asString,
   parseObject,
+  joinPromptSections,
   readPaperclipIssueWorkModeFromContext,
   selectPaperclipPromptSections,
   isPaperclipRecoveryWakePayload,
@@ -347,6 +348,7 @@ function buildInput(ctx: AdapterExecutionContext, paperclipApiUrl: string | null
     // Hermes gateway owns the execution contract below; retain the old
     // gateway prompt shape and avoid adding a second contract on resume.
     includeExecutionContract: false,
+    includeCompanyInstructions: false,
   });
   const wakePayloadJson = paperclipWakeCommentsArePromptOwned(ctx.context)
     ? null
@@ -405,7 +407,7 @@ function buildRunBody(ctx: AdapterExecutionContext, sessionKey: string | null): 
   return {
     ...payloadTemplate,
     input,
-    instructions,
+    instructions: joinPromptSections([nonEmpty(ctx.context.companyInstructions) ?? "", instructions]),
     ...(sessionKey ? { session_id: sessionKey } : {}),
   };
 }

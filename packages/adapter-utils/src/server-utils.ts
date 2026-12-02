@@ -2286,20 +2286,27 @@ export function selectPaperclipPromptSections(
   options: {
     resumedSession?: boolean;
     includeCommunicationGuidance?: boolean;
+    includeCompanyInstructions?: boolean;
     /** @deprecated Generic execution instructions are no longer injected. */
     includeExecutionContract?: boolean;
     nativeWakeReaderAvailable?: boolean;
   } = {},
 ): { taskContextNote: string; wakePrompt: string } {
-  const taskContextNote = selectPaperclipTaskMarkdown(context, options);
+  const taskBrief = selectPaperclipTaskMarkdown(context, options);
+  const companyInstructions = options.includeCompanyInstructions === false
+    ? "" : asString(context?.companyInstructions, "").trim();
   return {
-    taskContextNote: joinPromptSections([asString(context?.paperclipCompanyGuardrails, "").trim(), taskContextNote]),
+    taskContextNote: joinPromptSections([
+      asString(context?.paperclipCompanyGuardrails, "").trim(),
+      companyInstructions,
+      taskBrief,
+    ]),
     wakePrompt: renderPaperclipWakePrompt(context?.paperclipWake, {
       resumedSession: options.resumedSession,
       includeExecutionContract: options.includeExecutionContract,
       nativeWakeReaderAvailable: options.nativeWakeReaderAvailable,
       conversationMode: context?.conversationMode === true,
-      suppressIssueDescription: taskContextNote.length > 0,
+      suppressIssueDescription: taskBrief.length > 0,
     }),
   };
 }

@@ -1,3 +1,4 @@
+import { repoInstructionFilesSchema, updateCompanyInstructionsSchema } from "@paperclipai/shared";
 import { companyGuardrailsSchema } from "@paperclipai/shared";
 import { createAgentSetupProgressSchema, setAgentSetupChecklistSchema, updateAgentSetupItemSchema, finishAgentSetupSchema } from "@paperclipai/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@paperclipai/shared";
@@ -8055,25 +8056,42 @@ registry.registerPath({
 
 // ─── Company instructions ────────────────────────────────────────────────────
 
+const companyInstructionsResponse = z.object({
+  companyId: z.string(),
+  instructions: z.string(),
+  adhdMode: z.boolean(),
+  writingGuide: z.string(),
+  repoInstructionFiles: repoInstructionFilesSchema,
+  updatedAt: z.string().nullable(),
+  updatedByUserId: z.string().nullable(),
+  maxChars: z.number(),
+  adhdRules: z.array(z.string()),
+  defaultWritingGuide: z.string(),
+  defaultAdapterPromptTemplate: z.string(),
+  nativeTurnGuidance: z.string(),
+  layer: z.string(),
+  systemPrompt: z.object({ revision: z.string(), text: z.string() }),
+});
+
 registry.registerPath({
   method: "get",
   path: "/api/companies/{companyId}/instructions",
   tags: ["company-instructions"],
   summary: "Get the company instructions every agent reads, with the composed layer and system prompt",
   request: { params: z.object({ companyId: z.string() }) },
-  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+  responses: { 200: r.ok(companyInstructionsResponse), 401: r.unauthorized, 403: r.forbidden },
 });
 
 registry.registerPath({
   method: "put",
   path: "/api/companies/{companyId}/instructions",
   tags: ["company-instructions"],
-  summary: "Replace the company instructions (board only)",
+  summary: "Update the company instructions and system prompt settings (board only)",
   request: {
     params: z.object({ companyId: z.string() }),
-    body: jsonBody(z.object({ instructions: z.string().optional(), adhdMode: z.boolean().optional() })),
+    body: jsonBody(updateCompanyInstructionsSchema),
   },
-  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
+  responses: { 200: r.ok(companyInstructionsResponse), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden },
 });
 
 // ─── Feedback ────────────────────────────────────────────────────────────────

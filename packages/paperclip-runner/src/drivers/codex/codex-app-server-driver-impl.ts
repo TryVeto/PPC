@@ -869,6 +869,7 @@ export class CodexAppServerDriver implements HarnessDriver {
       this.#options.instructionWorkingCopyRoot,
       [],
       this.#options.disableWebSearch,
+      this.#options.disableProjectInstructions,
     );
     if (rtk) args.splice(args.length - 1, 0, ...codexRtkSessionArgs(rtk));
     return new ProcessCodexAppServerTransport({

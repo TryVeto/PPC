@@ -353,6 +353,11 @@ impl AcpxProviderDescriptor {
                     || !matches!(effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max")
             })
             || (self.grok_disable_web_search.is_some() && self.agent != "grok")
+            || self
+                .provider_policy
+                .as_ref()
+                .and_then(|policy| policy.disable_codex_project_instructions)
+                .is_some_and(|disabled| !disabled || self.agent != "codex")
             || self.grok_effort.as_ref().is_some_and(|effort| {
                 self.agent != "grok"
                     || !matches!(

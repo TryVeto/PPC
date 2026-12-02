@@ -962,6 +962,7 @@ export async function selectHeartbeatRuntime(db: Db, input: HeartbeatRuntimeSele
                     }
                   : null,
               ...nativeProvider,
+              disableCodexProjectInstructions: runtimeConfig.disableCodexProjectInstructions === true,
               // The swarm's only instruction: the verified request, in its own field (never task.prompt).
               ...(antigravitySwarm ? { antigravitySwarmRequest: antigravitySwarm.request } : {}),
               lifecyclePolicy: effectiveLifecyclePolicy,

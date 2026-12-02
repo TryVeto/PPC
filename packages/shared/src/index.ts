@@ -3214,6 +3214,7 @@ export * from "./agent-setup-progress.js";
 export { antigravitySwarmAvailable, antigravitySwarmWorkModeAllows, isAntigravityAgent, parseLeadingUserCommand, SWARM_REQUEST_MAX_CHARS, type LeadingUserCommand } from "./leading-user-command.js";
 export * from "./cloud-inference.js";
 export * from "./upstream-failure-codes.js";
+export { COMPANY_INSTRUCTIONS_MAX_CHARS, repoInstructionFilesSchema, resolveRepoInstructionFiles, updateCompanyInstructionsSchema, type RepoInstructionFiles, type UpdateCompanyInstructions } from "./company-instructions.js";
 
 export * from "./retros.js";
 export * from "./wiki.js";

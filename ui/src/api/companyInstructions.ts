@@ -1,3 +1,4 @@
+import type { RepoInstructionFiles, UpdateCompanyInstructions } from "@paperclipai/shared";
 import { api } from "./client";
 
 /** Settings > Instructions: the text every agent in the company reads first on every run. */
@@ -5,6 +6,11 @@ export interface CompanyInstructions {
   companyId: string;
   instructions: string;
   adhdMode: boolean;
+  writingGuide: string;
+  repoInstructionFiles: RepoInstructionFiles;
+  defaultWritingGuide: string;
+  defaultAdapterPromptTemplate: string;
+  nativeTurnGuidance: string;
   updatedAt: string | null;
   updatedByUserId: string | null;
   maxChars: number;
@@ -14,10 +20,7 @@ export interface CompanyInstructions {
   systemPrompt: { revision: string; text: string };
 }
 
-export interface UpdateCompanyInstructions {
-  instructions?: string;
-  adhdMode?: boolean;
-}
+export type { UpdateCompanyInstructions };
 
 export const companyInstructionsApi = {
   get: (companyId: string) => api.get<CompanyInstructions>(`/companies/${companyId}/instructions`),
