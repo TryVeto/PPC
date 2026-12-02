@@ -23,6 +23,7 @@ export function createToken() {
 export const CONFIG_REVISION_FIELDS = [
   "name",
   "role",
+  "agentType",
   "title",
   "icon",
   "appearance",
@@ -83,7 +84,7 @@ export interface UpdateAgentOptions {
   claudeLogin?: ClaudeLoginContext;
 }
 
-export type CreateAgentData = Omit<typeof agents.$inferInsert, "companyId" | "lifecycleState" | "lifecycleRequiredPluginIds" | "lifecycleHolds" | "lifecycleVersion" | "lifecycleError" | "lifecycleOperation"> & { runner?: AgentRunnerChoice };
+export type CreateAgentData = Omit<typeof agents.$inferInsert, "companyId" | "isDefault" | "lifecycleState" | "lifecycleRequiredPluginIds" | "lifecycleHolds" | "lifecycleVersion" | "lifecycleError" | "lifecycleOperation"> & { runner?: AgentRunnerChoice };
 export type AgentConfigurationRecord = typeof agents.$inferSelect;
 export const AGENT_CONFIGURATION_FIELDS = [...CONFIG_REVISION_FIELDS, "permissions"] as const;
 export type AgentConfigurationPatch = Partial<Pick<typeof agents.$inferInsert, typeof AGENT_CONFIGURATION_FIELDS[number]>>;
@@ -142,6 +143,7 @@ export function buildConfigSnapshot(
   return {
     name: row.name,
     role: row.role,
+    agentType: row.agentType,
     title: row.title,
     icon: row.icon,
     appearance: row.appearance,
@@ -265,6 +267,7 @@ export function configPatchFromSnapshot(snapshot: unknown): Partial<typeof agent
   return {
     name: snapshot.name,
     role: snapshot.role,
+    ...(snapshot.agentType === "primary" || snapshot.agentType === "subagent" ? { agentType: snapshot.agentType } : {}),
     title: typeof snapshot.title === "string" || snapshot.title === null ? snapshot.title : null,
     ...(typeof snapshot.icon === "string" || snapshot.icon === null ? { icon: snapshot.icon } : {}),
     ...(appearance.success ? { appearance: appearance.data } : {}),

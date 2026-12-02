@@ -1456,6 +1456,8 @@ export function agentRoutes(
       companyId: agent.companyId,
       name: agent.name,
       role: agent.role,
+      agentType: agent.agentType,
+      isDefault: agent.isDefault,
       title: agent.title,
       status: agent.status,
       trustPreset: LOW_TRUST_REVIEW_PRESET,
@@ -3051,6 +3053,7 @@ export function agentRoutes(
     return {
       ...agentConfigurationSpec(agent),
       configurationRevision: agentConfigurationRevision(agent),
+      agentType: agent.agentType,
       metadata: redactEventPayload(agent.metadata),
       id: agent.id,
       companyId: agent.companyId,
@@ -4272,6 +4275,8 @@ export function agentRoutes(
         companyId: agent.companyId,
         name: agent.name,
         role: agent.role,
+        agentType: agent.agentType,
+        isDefault: agent.isDefault,
         title: agent.title,
         status: agent.status,
         keyScope: req.actor.keyScope,
@@ -4649,7 +4654,7 @@ export function agentRoutes(
           approval = await approvalsSvc.create(companyId, {
             type: "hire_agent", requestedByAgentId: null, requestedByUserId: req.actor.userId ?? null,
             status: "pending", payload: {
-              name: setupAgent.name, role: setupAgent.role, title: setupAgent.title, icon: setupAgent.icon,
+              name: setupAgent.name, role: setupAgent.role, agentType: setupAgent.agentType, title: setupAgent.title, icon: setupAgent.icon,
               appearance: setupAgent.appearance, reportsTo: setupAgent.reportsTo, capabilities: setupAgent.capabilities,
               adapterType: setupAgent.adapterType, adapterConfig, runtimeConfig, desiredSkills,
               budgetMonthlyCents: setupAgent.budgetMonthlyCents, metadata: redactEventPayload(setupAgent.metadata ?? {}) ?? {},
@@ -4890,6 +4895,7 @@ export function agentRoutes(
           payload: {
             name: normalizedHireInput.name,
             role: normalizedHireInput.role,
+            agentType: agent.agentType,
             title: normalizedHireInput.title ?? null,
             icon: normalizedHireInput.icon ?? null,
             appearance: agent.appearance,
@@ -5702,6 +5708,16 @@ export function agentRoutes(
     // available to the sweeper if this process exits or dispatch is deferred.
     await connectionIntentDeliveryService(db, heartbeat).tryDeliver(interactionId);
     res.json(completed);
+  });
+
+  router.post("/agents/:id/make-default", async (req, res) => {
+    assertBoard(req);
+    const agent = await getAccessibleResource(req, res, svc.getById(req.params.id as string), "Agent not found");
+    if (!agent) return;
+    await assertBoardCanManageAgentsForCompany(req, agent.companyId);
+    const actor = getActorInfo(req);
+    const result = await svc.makeDefault(agent.companyId, agent.id, actor.actorId);
+    res.json(redactAgentRowForResponse(result));
   });
 
   router.patch("/agents/:id", (req, _res, next) => {

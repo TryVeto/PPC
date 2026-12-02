@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useEffect, useRef, useState, type ComponentProps,
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CircleAlert, Inbox, PenLine, Plus, X } from "lucide-react";
 import type { Agent } from "@paperclipai/shared";
+import { agentsApi } from "@/api/agents";
 import { issuesApi } from "@/api/issues";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
   useSessionPanes,
   type SessionPane,
 } from "@/lib/session-panes";
+import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { pickDefaultSessionAgent } from "@/lib/sessions";
 import { cn } from "@/lib/utils";
 import { PaperclipLoading } from "@/components/AnimatedPaperclipIcon";
@@ -58,9 +60,10 @@ export const FRESH_PANE_SUGGESTIONS = [
   { label: "Draft today's follow-ups", icon: PenLine },
 ] as const;
 
-/** New sessions from a blank pane go to the Chief of Staff, else the usual default. */
+/** Blank panes use the company default before the Chief of Staff shortcut. */
 export function freshPaneAgent(agents: readonly Agent[], state: Pick<SessionsState, "sessions">): Agent | null {
-  return agents.find((agent) => /chief of staff/i.test(agent.name) && agent.status !== "terminated")
+  return companyDefaultAgent(agents)
+    ?? agents.find((agent) => isPrimaryAgent(agent) && /chief of staff/i.test(agent.name) && agent.status !== "terminated")
     ?? pickDefaultSessionAgent(agents, state.sessions);
 }
 
@@ -88,12 +91,18 @@ export function FreshSessionPane({ pane, focused, state, onStarted }: {
     setSending(true);
     setError(null);
     try {
-      const issue = await issuesApi.create(state.companyId, {
+      const companyId = state.companyId;
+      const roster = state.agents.length > 0 ? state.agents : await queryClient.ensureQueryData({
+        queryKey: queryKeys.agents.list(companyId),
+        queryFn: () => agentsApi.list(companyId),
+      });
+      const target = freshPaneAgent(roster, state);
+      const issue = await issuesApi.create(companyId, {
         title: titleFrom(message),
         description: message,
         status: "todo",
         priority: "medium",
-        ...(agent ? { assigneeAgentId: agent.id } : {}),
+        ...(target ? { assigneeAgentId: target.id } : {}),
         idempotencyKey: `session-pane:${pane.id}:${message.length}`,
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.issues.list(state.companyId) });

@@ -3711,6 +3711,13 @@
       "when": 1796198993021,
       "tag": "0531_personal_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1796235323219,
+      "tag": "0532_agent_types",
+      "breakpoints": true
     }
   ]
 }

@@ -1,21 +1,17 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
-import type { Agent, Issue } from "@paperclipai/shared";
+import type { Issue } from "@paperclipai/shared";
 import { agentChatsApi } from "@/api/agentChats";
 import { agentsApi } from "@/api/agents";
 import { issuesApi } from "@/api/issues";
 import { usePrimaryAgentPresentation } from "@/components/primary-agent/PrimaryAgentPresentation";
 import { Button } from "@/components/ui/button";
 import { useAccountBoundMutation } from "@/hooks/useAccountBoundMutation";
+import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentChatUnavailableReason } from "@/lib/agent-chat-availability";
 import { queryKeys } from "@/lib/queryKeys";
 import { contextualChatMessage, useChatRailPageContext } from "./pageContext";
-
-function defaultChatAgent(agents: Agent[] | undefined, primaryAgentId: string | null | undefined) {
-  return agents?.find(agent => agent.id === primaryAgentId
-    && agent.status !== "terminated" && agent.status !== "pending_approval");
-}
 
 interface Draft {
   text: string;
@@ -36,7 +32,9 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
   const client = useQueryClient();
   const primary = usePrimaryAgentPresentation(companyId);
   const agents = useQuery({ queryKey: queryKeys.agents.list(companyId), queryFn: () => agentsApi.list(companyId) });
-  const agent = defaultChatAgent(agents.data, primary?.primaryAgentId);
+  const companyDefault = companyDefaultAgent(agents.data ?? []);
+  const agent = companyDefault ?? agents.data?.find(candidate => candidate.id === primary?.primaryAgentId
+    && isPrimaryAgent(candidate) && candidate.status !== "terminated" && candidate.status !== "pending_approval");
   const context = useChatRailPageContext(companyId, userId);
   const send = useAccountBoundMutation({
     mutationFn: async (draft: Draft, { assertCurrentAccount }) => {
@@ -57,7 +55,7 @@ export function ChatRailComposer({ companyId, userId, onPin, onStarted }: {
     onSuccess: onStarted,
   });
   const unavailable = agent ? agentChatUnavailableReason(agent) : null;
-  const waiting = agents.isPending || primary?.loading || context.loading;
+  const waiting = agents.isPending || (!companyDefault && primary?.loading) || context.loading;
   const canStart = !!agent && !waiting && !context.error && !unavailable && !!text.trim();
   const canSend = !send.isPending && (!!draft.current?.sentChat || canStart);
   const placeholder = agent ? `Ask ${agent.name}…` : "Ask an agent…";

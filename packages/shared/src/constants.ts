@@ -52,6 +52,9 @@ export const AGENT_ADAPTER_TYPES = [
 ] as const;
 export type AgentAdapterType = (typeof AGENT_ADAPTER_TYPES)[number] | (string & {});
 
+export const AGENT_TYPES = ["primary", "subagent"] as const;
+export type AgentType = (typeof AGENT_TYPES)[number];
+
 export const AGENT_ROLES = [
   "ceo",
   "cto",

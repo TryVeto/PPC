@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agentsApi } from "@/api/agents";
 import { agentChatsApi } from "@/api/agentChats";
 import { api } from "@/api/client";
 import { issuesApi } from "@/api/issues";
@@ -31,7 +32,7 @@ vi.mock("@/api/agentChats", () => ({
 }));
 vi.mock("@/api/issues", () => ({ issuesApi: { addComment: vi.fn() } }));
 vi.mock("@/api/agents", () => ({
-  agentsApi: { list: async () => [{ id: "agent-id", name: "Planner", status: "idle", adapterType: "claude_local" }] },
+  agentsApi: { list: vi.fn() },
 }));
 vi.mock("@/api/projects", () => ({
   projectsApi: { get: async () => ({ id: "project-id", companyId: "company-id", name: "Tuolomne" }) },
@@ -51,6 +52,9 @@ describe("company chat rail", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixtures.pinnedIds = ["old", "weekly", "planning"];
+    vi.mocked(agentsApi.list).mockResolvedValue([
+      { id: "agent-id", name: "Planner", status: "idle", adapterType: "claude_local" },
+    ] as Awaited<ReturnType<typeof agentsApi.list>>);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -123,7 +127,16 @@ describe("company chat rail", () => {
     expect(api.put).toHaveBeenLastCalledWith("/companies/company-id/chat-rail", { issueId: "weekly", pinned: false });
   });
 
-  it("sends the current project's title and ID to the default agent, then pins and opens the new chat", async () => {
+  it.each([
+    { target: "agent-id", companyDefault: false },
+    { target: "company-default-id", companyDefault: true },
+  ])("sends the project context to $target and pins the chat", async ({ target, companyDefault }) => {
+    if (companyDefault) {
+      vi.mocked(agentsApi.list).mockResolvedValue([
+        { id: "agent-id", name: "Planner", status: "idle", adapterType: "claude_local" },
+        { id: "company-default-id", name: "Company default", status: "idle", adapterType: "claude_local", agentType: "primary", isDefault: true },
+      ] as Awaited<ReturnType<typeof agentsApi.list>>);
+    }
     await render();
     await click("Agent");
     await vi.waitFor(() => expect(host.querySelector("[role=dialog]")?.textContent).toContain("Tuolomne"));
@@ -134,7 +147,7 @@ describe("company chat rail", () => {
     });
     await click("Send message");
     await vi.waitFor(() => expect(host.querySelector("[role=dialog]")?.textContent).toContain("Chat transcript for What changed?"));
-    expect(agentChatsApi.startThread).toHaveBeenCalledWith("company-id", "agent-id", expect.any(String), "What changed?");
+    expect(agentChatsApi.startThread).toHaveBeenCalledWith("company-id", target, expect.any(String), "What changed?");
     expect(issuesApi.addComment).toHaveBeenCalledWith(
       "fresh", "Page context: Project Tuolomne (ID: project-id)\n\nWhat changed?", undefined, undefined, undefined, expect.any(String),
     );

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_TYPES } from "./constants.js";
 import { resolveAgentAppearance } from "./agent-appearance.js";
 import type { Agent } from "./types/agent.js";
 import { createAgentSchema } from "./validators/agent.js";
@@ -19,7 +20,7 @@ export const agentConfigurationSpecSchema = objectWithoutDefaults(createAgentSch
   defaultEnvironmentId: true,
   budgetMonthlyCents: true,
   metadata: true,
-})).required().strict();
+})).required().extend({ agentType: z.enum(AGENT_TYPES).optional() }).strict();
 
 export const agentConfigurationDocumentSchema = z.object({
   apiVersion: z.literal("paperclip/v1"),
@@ -44,6 +45,7 @@ export function agentConfigurationSpec(agent: AgentConfigurationSource) {
   return {
     name: agent.name,
     role: agent.role,
+    ...(agent.agentType === "subagent" ? { agentType: agent.agentType } : {}),
     title: agent.title,
     icon: agent.icon,
     appearance: resolveAgentAppearance(agent.appearance, agent.id),

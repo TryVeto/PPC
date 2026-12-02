@@ -113,6 +113,17 @@ describe("default agent for a new session", () => {
     ])?.id).toBe("cos");
   });
 
+  it("uses the company default ahead of the latest session and Chief of Staff", () => {
+    const roster = agents.map(candidate => candidate.id === "first" ? { ...candidate, isDefault: true } : candidate);
+    expect(pickDefaultSessionAgent(roster, [issue("a", { assigneeAgentId: "cos" })])?.id).toBe("first");
+  });
+
+  it("skips a subagent on the most recent session", () => {
+    const worker = { ...agents[0]!, id: "worker", agentType: "subagent" as const };
+    expect(pickDefaultSessionAgent([worker, ...agents], [issue("a", { assigneeAgentId: worker.id })])?.id).toBe("cos");
+    expect(pickDefaultSessionAgent([worker], [])).toBeNull();
+  });
+
   it("skips agents that cannot work and falls back to the Chief of Staff", () => {
     expect(pickDefaultSessionAgent(agents, [issue("a", { assigneeAgentId: "gone" })])?.id).toBe("cos");
     expect(pickDefaultSessionAgent([agents[0]!], [])?.id).toBe("first");

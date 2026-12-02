@@ -33,6 +33,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { AgentSkillsTab } from "./agent-skills/AgentSkillsTab";
+import { AgentTypeSetting } from "@/components/agents/AgentTypeSetting";
 import { AgentConfigForm } from "../components/AgentConfigForm";
 import { PageTabBar } from "../components/PageTabBar";
 import { adapterLabels, roleLabels, help } from "../components/agent-config-primitives";
@@ -1703,6 +1704,7 @@ export function ConfigurationTab({
 
   return (
     <div className="space-y-6">
+      {content === "configuration" && <AgentTypeSetting key={agent.id} agent={agent} disabled={isConfigSaving} />}
       <AgentConfigForm
         mode="edit"
         agent={agent}

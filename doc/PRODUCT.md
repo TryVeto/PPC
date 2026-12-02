@@ -508,6 +508,10 @@ See [iMessage Photon](connections/IMESSAGE-PHOTON.md) for the implementation
 contract, setup, recovery, boundaries, and qualification status.
 ### Persistent agent conversations
 
+Primary agents appear in chat and New session pickers. Subagents are available for agent handoffs and task assignment. Agents settings and the org chart show both types.
+
+An operator can choose one primary agent as the company default. That agent is preselected for new chats and sessions. Explicit selections take precedence. When the company has no default, each entry point keeps its existing selection order. Move the default to another primary agent before changing the current default to a subagent.
+
 Agents can deliver proactive task and routine results into their own chat with
 the task's responsible human. A morning PR digest arrives as an agent message
 with a source-task link and unread indicators, even before the first human

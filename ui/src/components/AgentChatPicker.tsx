@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Agent } from "@paperclipai/shared";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +31,7 @@ export function AgentChatPicker({ open, onOpenChange, trigger, ...props }: Agent
           {props.existingChatAgentIds && <p className="mt-2 text-sm text-muted-foreground">One conversation per agent. Pick up where you left off.</p>}
         </div>
         {/* The dialog unmounts its content on close, so each search starts empty. */}
-        <AgentChatPickerResults key={String(open)} {...props} onComplete={() => onOpenChange(false)} />
+        <AgentChatPickerResults key={String(open)} {...props} agents={props.agents.filter(isPrimaryAgent)} onComplete={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

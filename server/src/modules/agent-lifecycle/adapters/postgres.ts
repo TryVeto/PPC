@@ -186,6 +186,7 @@ async function changeLockedAgent(tx: Db, effects: LifecycleEffects, agent: Lifec
   const [updated] = await tx.update(agents).set({
     lifecycleHolds: holds, lifecycleState: next, lifecycleVersion: agent.lifecycleVersion + 1, lifecycleError: null,
     lifecycleOperation: operation, status,
+    ...(status === "terminated" ? { isDefault: false } : {}),
     pauseReason: holds[0] ?? null,
     pausedAt: next === "pausing" ? new Date() : next === "ready" ? null : agent.pausedAt,
     updatedAt: new Date(),

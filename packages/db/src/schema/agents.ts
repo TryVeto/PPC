@@ -1,4 +1,5 @@
-import type { AgentAppearance, AgentLifecycleState, AgentLifecycleOperation } from "@paperclipai/shared";
+import type { AgentAppearance, AgentLifecycleState, AgentLifecycleOperation, AgentType } from "@paperclipai/shared";
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   pgTable,
@@ -10,6 +11,9 @@ import {
   jsonb,
   index,
   unique,
+  uniqueIndex,
+  boolean,
+  check,
 } from "drizzle-orm/pg-core";
 import { companies } from "./companies.js";
 import { environments } from "./environments.js";
@@ -20,6 +24,8 @@ export const agents = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     companyId: uuid("company_id").notNull().references(() => companies.id),
     name: text("name").notNull(),
+    agentType: text("agent_type").$type<AgentType>().notNull().default("primary"),
+    isDefault: boolean("is_default").notNull().default(false),
     role: text("role").notNull().default("general"),
     title: text("title"),
     icon: text("icon"),
@@ -54,6 +60,9 @@ export const agents = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    agentTypeCheck: check("agents_agent_type_check", sql`${table.agentType} in ('primary', 'subagent')`),
+    defaultPrimaryCheck: check("agents_default_primary_check", sql`not ${table.isDefault} or ${table.agentType} = 'primary'`),
+    companyDefaultUq: uniqueIndex("agents_company_default_uq").on(table.companyId).where(sql`${table.isDefault}`),
     companyIdUq: unique("agents_company_id_uq").on(table.companyId, table.id),
     lifecycleWorkIdx: index("agents_lifecycle_work_idx").on(table.lifecycleState, table.updatedAt, table.id),
     companyStatusIdx: index("agents_company_status_idx").on(table.companyId, table.status),
