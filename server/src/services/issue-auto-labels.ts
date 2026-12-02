@@ -5,6 +5,9 @@ import { logger } from "../middleware/logger.js";
 import { logActivity } from "./activity-log.js";
 import { decisionModelService, defineDecisionFeature, type DecisionContext } from "./decision-models.js";
 import { subscribeAllCompanyLiveEvents } from "./live-events.js";
+import type { createDeliveryWorkCoordinator } from "./delivery-work-coordinator.js";
+import { DELIVERY_QUEUES } from "./delivery-work-notifications.js";
+import { registerIdleLocalWorkProbe, type IdleLocalWork } from "./idle-local-work.js";
 
 /** Jev reads each new task and adds the labels whose descriptions fit it. */
 export const issueAutoLabelFeature = defineDecisionFeature("issue_labels.auto_assign", { background: true });
@@ -178,111 +181,222 @@ export function issueAutoLabelService(db: Db, options: { decide?: Decide } = {})
     return rows.map(row => row.companyId);
   }
 
-  return { labelIssue, status, unlabeledIssueIds, companiesWithAutoLabels };
+  /** Recent tasks Jev hasn't looked at, in companies with labels Jev may add, newest first. */
+  async function recentUnlabeledIssues(since: Date, limit: number) {
+    const companyIds = await companiesWithAutoLabels();
+    if (companyIds.length === 0) return [];
+    return db
+      .select({ id: issues.id, companyId: issues.companyId })
+      .from(issues)
+      .where(and(
+        inArray(issues.companyId, companyIds),
+        isNull(issues.hiddenAt),
+        gte(issues.createdAt, since),
+        notExists(db.select({ one: sql`1` }).from(issueAutoLabels).where(eq(issueAutoLabels.issueId, issues.id))),
+      ))
+      .orderBy(desc(issues.createdAt))
+      .limit(limit);
+  }
+
+  return { labelIssue, status, unlabeledIssueIds, companiesWithAutoLabels, recentUnlabeledIssues };
 }
 
+/** Let the creator finish writing a new task before Jev reads it. */
+const SETTLE_DELAY_MS = 5_000;
+/** Retry delay while the coordinator can't run us (idle drain, standby). */
+const PAUSED_RETRY_MS = 30_000;
+/** First retry after a temporary outage; it doubles per failure up to the max. */
+const OUTAGE_RETRY_MS = 5 * 60_000;
+const MAX_OUTAGE_RETRY_MS = 60 * 60_000;
+const ERROR_RETRY_MS = 60_000;
+const MAX_ERROR_ATTEMPTS = 3;
+const CATCH_UP_WINDOW_MS = 24 * 60 * 60_000;
+const CATCH_UP_LIMIT = 100;
+/**
+ * Reasons that clear without anyone changing a setting: a connection comes
+ * back, a budget period resets. Tasks stay queued and retry at a deadline.
+ * Every other reason needs a person to turn something on; those tasks stay
+ * unlabeled in the database and are picked up by backfill or startup catch-up.
+ */
+const TEMPORARY_UNAVAILABLE_REASONS = new Set(["connection_unavailable", "budget_blocked"]);
+
 type AutoLabelQueue = {
-  enqueue: (companyId: string, issueId: string) => boolean;
+  /** Returns true when the task is waiting for Jev after this call. */
+  enqueue: (companyId: string, issueId: string, options?: { delayMs?: number; retryNow?: boolean }) => boolean;
   size: () => number;
 };
 
 let activeQueue: AutoLabelQueue | null = null;
 
-/** Queue tasks for Jev. Returns how many were queued, or null when the labeler isn't running. */
+/** Queue tasks for Jev. Returns how many are queued, or null when the labeler isn't running. */
 export async function queueAutoLabelBackfill(db: Db, companyId: string, limit: number) {
   if (!activeQueue) return null;
   const rows = await issueAutoLabelService(db).unlabeledIssueIds(companyId, limit);
   let queued = 0;
-  for (const row of rows) if (activeQueue.enqueue(row.companyId, row.id)) queued += 1;
+  // A person asked for this, so a company waiting out an outage tries again now.
+  for (const row of rows) if (activeQueue.enqueue(row.companyId, row.id, { retryNow: true })) queued += 1;
   return queued;
 }
 
+type LabelerService = Pick<ReturnType<typeof issueAutoLabelService>, "labelIssue" | "recentUnlabeledIssues">;
+
+/**
+ * Jev's labeler runs on the shared delivery coordinator. New tasks arrive by
+ * live event, wait out a short settle delay as a registered deadline, and are
+ * labeled in one tracked run. A temporary outage keeps the company's tasks and
+ * registers its retry deadline. With nothing queued the worker has no deadline
+ * and makes no queries. The `issue_auto_labels` rows are the durable truth:
+ * startup reconstructs recent unlabeled tasks from them.
+ */
 export function startIssueAutoLabeler(
   db: Db,
-  options: { isPaused?: () => boolean; concurrency?: number; decide?: Decide } = {},
+  options: {
+    coordinator: Pick<ReturnType<typeof createDeliveryWorkCoordinator>, "register">;
+    canRun?: () => boolean;
+    concurrency?: number;
+    decide?: Decide;
+    service?: LabelerService;
+    subscribe?: (listener: (event: LiveEvent) => void) => () => void;
+  },
 ) {
-  const service = issueAutoLabelService(db, { decide: options.decide });
+  const service: LabelerService = options.service ?? issueAutoLabelService(db, { decide: options.decide });
+  const canRun = options.canRun ?? (() => true);
   const concurrency = Math.max(1, options.concurrency ?? 2);
-  const pending: Array<{ companyId: string; issueId: string }> = [];
-  const queued = new Set<string>();
-  const unavailableCompanies = new Map<string, number>();
+  const entries = new Map<string, { companyId: string; dueAt: number; attempts: number }>();
+  const outages = new Map<string, { until: number; failures: number }>();
+  let needsCatchUp = true;
   let running = 0;
   let stopped = false;
 
-  function pump() {
-    while (!stopped && running < concurrency && pending.length > 0) {
-      if (options.isPaused?.()) {
-        setTimeout(pump, 30_000).unref?.();
+  const readyAt = (entry: { companyId: string; dueAt: number }) =>
+    Math.max(entry.dueAt, outages.get(entry.companyId)?.until ?? 0);
+  const dueIssueIds = (now: number) =>
+    Array.from(entries).filter(([, entry]) => readyAt(entry) <= now).map(([issueId]) => issueId);
+
+  function dropCompany(companyId: string) {
+    for (const [issueId, entry] of entries) if (entry.companyId === companyId) entries.delete(issueId);
+  }
+
+  function recordOutage(companyId: string) {
+    const now = Date.now();
+    const current = outages.get(companyId);
+    // Tasks already in flight when the outage began don't stretch the backoff.
+    if (current && current.until > now) return;
+    const failures = (current?.failures ?? 0) + 1;
+    outages.set(companyId, { until: now + Math.min(OUTAGE_RETRY_MS * 2 ** (failures - 1), MAX_OUTAGE_RETRY_MS), failures });
+  }
+
+  async function labelOne(issueId: string, signal: AbortSignal) {
+    const entry = entries.get(issueId);
+    // Another task's result may have started this company's outage backoff.
+    if (!entry || readyAt(entry) > Date.now()) return;
+    running += 1;
+    try {
+      const result = await service.labelIssue(entry.companyId, issueId, { signal });
+      if (signal.aborted) return;
+      if (result.status === "unavailable") {
+        if (TEMPORARY_UNAVAILABLE_REASONS.has(String(result.reason ?? ""))) recordOutage(entry.companyId);
+        else dropCompany(entry.companyId);
         return;
       }
-      const next = pending.shift()!;
-      running += 1;
-      void (async () => {
-        try {
-          // Skip quickly while a company has Jev off, so a burst of tasks doesn't retry each one.
-          const until = unavailableCompanies.get(next.companyId);
-          if (until && until > Date.now()) return;
-          const result = await service.labelIssue(next.companyId, next.issueId);
-          if (result.status === "unavailable") unavailableCompanies.set(next.companyId, Date.now() + 5 * 60_000);
-          else unavailableCompanies.delete(next.companyId);
-        } catch (err) {
-          logger.warn({ err, issueId: next.issueId }, "auto-labeling a task failed");
-        } finally {
-          queued.delete(next.issueId);
-          running -= 1;
-          pump();
-        }
-      })();
+      outages.delete(entry.companyId);
+      if (entries.get(issueId) === entry) entries.delete(issueId);
+    } catch (err) {
+      if (signal.aborted) return;
+      logger.warn({ err, issueId }, "auto-labeling a task failed");
+      if (entries.get(issueId) !== entry) return;
+      if (entry.attempts + 1 >= MAX_ERROR_ATTEMPTS) entries.delete(issueId);
+      else entries.set(issueId, { ...entry, attempts: entry.attempts + 1, dueAt: Date.now() + ERROR_RETRY_MS * 2 ** entry.attempts });
+    } finally {
+      running -= 1;
     }
   }
 
+  const worker = options.coordinator.register(DELIVERY_QUEUES.issueAutoLabels, {
+    retryMs: PAUSED_RETRY_MS,
+    async run(signal) {
+      if (stopped || !canRun()) return;
+      if (needsCatchUp) {
+        // Catch up on tasks created while the server was down. A failure
+        // throws, and the coordinator retries this at its retry deadline.
+        const rows = await service.recentUnlabeledIssues(new Date(Date.now() - CATCH_UP_WINDOW_MS), CATCH_UP_LIMIT);
+        for (const row of rows) {
+          if (!entries.has(row.id)) entries.set(row.id, { companyId: row.companyId, dueAt: Date.now(), attempts: 0 });
+        }
+        needsCatchUp = false;
+      }
+      const issueIds = dueIssueIds(Date.now());
+      let next = 0;
+      const lane = async () => {
+        while (!signal.aborted && !stopped && next < issueIds.length) await labelOne(issueIds[next++]!, signal);
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, issueIds.length) }, lane));
+    },
+    hasPending: async () => !stopped && canRun() && (needsCatchUp || dueIssueIds(Date.now()).length > 0),
+    nextRunAt: () => {
+      if (stopped) return null;
+      let next: number | null = needsCatchUp ? Date.now() : null;
+      for (const entry of entries.values()) {
+        const at = readyAt(entry);
+        if (next === null || at < next) next = at;
+      }
+      if (next === null) return null;
+      // Work that is due but can't run now waits for the paused retry, never a tight loop.
+      return canRun() ? next : Math.max(next, Date.now() + PAUSED_RETRY_MS);
+    },
+    onStop: () => { stopped = true; },
+  });
+
+  /**
+   * Idle admission: due or running work blocks sleep. Tasks waiting out an
+   * outage don't, because their retry is a maintenance hint over durable
+   * rows that startup catch-up restores.
+   */
+  function idleWork(): IdleLocalWork {
+    if (stopped) return "none";
+    if (needsCatchUp || running > 0) return "present";
+    for (const entry of entries.values()) {
+      const outage = outages.get(entry.companyId);
+      if (!outage || outage.until <= Date.now()) return "present";
+    }
+    return "none";
+  }
+  const unregisterProbe = registerIdleLocalWorkProbe(idleWork);
+
   const queue: AutoLabelQueue = {
-    enqueue(companyId, issueId) {
-      if (stopped || queued.has(issueId)) return false;
-      queued.add(issueId);
-      pending.push({ companyId, issueId });
-      pump();
+    enqueue(companyId, issueId, enqueueOptions = {}) {
+      if (stopped) return false;
+      const now = Date.now();
+      if (enqueueOptions.retryNow) outages.delete(companyId);
+      const existing = entries.get(issueId);
+      const dueAt = now + Math.max(0, enqueueOptions.delayMs ?? 0);
+      if (!existing) entries.set(issueId, { companyId, dueAt, attempts: 0 });
+      else if (enqueueOptions.retryNow) entries.set(issueId, { ...existing, dueAt: Math.min(existing.dueAt, dueAt) });
+      worker.wake();
       return true;
     },
-    size: () => pending.length + running,
+    size: () => entries.size,
   };
   activeQueue = queue;
 
-  const unsubscribe = subscribeAllCompanyLiveEvents((event: LiveEvent) => {
+  const unsubscribe = (options.subscribe ?? subscribeAllCompanyLiveEvents)((event: LiveEvent) => {
     if (event.type !== "activity.logged") return;
     const payload = (event.payload ?? {}) as Record<string, unknown>;
     if (payload.action !== "issue.created" || typeof payload.entityId !== "string") return;
-    // Let the creator finish writing the task before Jev reads it.
-    const issueId = payload.entityId;
-    setTimeout(() => queue.enqueue(event.companyId, issueId), 5_000).unref?.();
+    queue.enqueue(event.companyId, payload.entityId, { delayMs: SETTLE_DELAY_MS });
   });
 
-  // Catch up on tasks created while the server was down.
-  void (async () => {
-    try {
-      const companyIds = await service.companiesWithAutoLabels();
-      if (companyIds.length === 0) return;
-      const since = new Date(Date.now() - 24 * 60 * 60_000);
-      const rows = await db
-        .select({ id: issues.id, companyId: issues.companyId })
-        .from(issues)
-        .where(and(
-          inArray(issues.companyId, companyIds),
-          isNull(issues.hiddenAt),
-          gte(issues.createdAt, since),
-          notExists(db.select({ one: sql`1` }).from(issueAutoLabels).where(eq(issueAutoLabels.issueId, issues.id))),
-        ))
-        .orderBy(desc(issues.createdAt))
-        .limit(100);
-      for (const row of rows) queue.enqueue(row.companyId, row.id);
-    } catch (err) {
-      logger.warn({ err }, "auto-label catch-up failed");
-    }
-  })();
-
-  return () => {
-    stopped = true;
-    if (activeQueue === queue) activeQueue = null;
-    unsubscribe();
+  return {
+    ready: worker.ready,
+    enqueue: queue.enqueue,
+    size: queue.size,
+    idleWork,
+    async stop() {
+      stopped = true;
+      if (activeQueue === queue) activeQueue = null;
+      unsubscribe();
+      unregisterProbe();
+      await worker.stop();
+    },
   };
 }

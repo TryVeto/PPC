@@ -1614,10 +1614,12 @@ async function startServerWithDatabaseTeardown(
   });
   server.on("close", stopChannelThreadEngine);
   // Jev adds fitting labels to each new task; people can still edit them by hand.
-  const stopIssueAutoLabeler = startIssueAutoLabeler(db as any, {
-    isPaused: () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped,
+  // Its queue and retry deadlines live on the shared delivery coordinator.
+  const issueAutoLabeler = startIssueAutoLabeler(db as any, {
+    coordinator: deliveryWork,
+    canRun: () => !isIdleTaskDrainActive() && !isWarmStandby() && !heartbeatSchedulerStopped,
   });
-  server.on("close", stopIssueAutoLabeler);
+  server.on("close", () => { void issueAutoLabeler.stop(); });
   const cleanupInspectionRuntime = environmentRuntimeService(db as any, { pluginWorkerManager });
   const environmentCustomImages = environmentCustomImageService(db as any, { pluginWorkerManager });
   const historicalCleanup = historicalCleanupVerificationService(db as any, {
