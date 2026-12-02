@@ -93,10 +93,11 @@ it("coalesces a newly seen message into the pending retry", async () => {
   await render([first, second]);
   expect(markRead).toHaveBeenCalledTimes(2);
 });
-it("respects the server retry delay for a rate-limited read", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+it("respects the server retry delay for a rate-limited read after reconnecting", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   markRead.mockRejectedValueOnce(new ApiError("Rate limited", 429, {}, { retryAfterMs: 2_000 }));
   await render();
+  await act(async () => { window.dispatchEvent(new Event("online")); });
   await act(async () => { await vi.advanceTimersByTimeAsync(1_999); });
   expect(markRead).toHaveBeenCalledTimes(1);
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
