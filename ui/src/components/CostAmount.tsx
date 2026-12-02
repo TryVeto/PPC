@@ -11,7 +11,8 @@ export function CostAmount({
   unpricedEventCount,
   showUnavailableCount = false,
   suffix,
-}: Pick<CostByAgent, "costCents"> & Partial<Pick<CostByAgent, "eventCount" | "estimatedEventCount">> & {
+}: Partial<Pick<CostByAgent, "eventCount" | "estimatedEventCount">> & {
+  costCents: number | null;
   unpricedEventCount?: number;
   showUnavailableCount?: boolean;
   suffix?: ReactNode;
@@ -20,7 +21,7 @@ export function CostAmount({
   return (
     <div className="flex flex-col items-end gap-1 text-right">
       <div className="whitespace-nowrap font-mono font-medium tabular-nums">
-        {entirelyUnpriced ? "—" : formatCents(costCents)}
+        {costCents === null ? "Unknown" : entirelyUnpriced ? "—" : formatCents(costCents)}
         {suffix}
       </div>
       <CostEstimateLabel eventCount={eventCount} estimatedEventCount={estimatedEventCount} />
