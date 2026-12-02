@@ -3034,6 +3034,9 @@ async function listLastEditorsBySkillId(
   return editors;
 }
 
+export type MarketplaceSkillAuthorization = (db: Db, action: "skills.import" | "skills.remove",
+  skill: Pick<CompanySkill, "key" | "sourceType" | "sourceLocator"> & { id?: string }) => Promise<void>;
+
 export function companySkillService(db: Db, options: { actor?: AuthorizationActor; packageDb?: Db; lockDb?: Db } = {}) {
   const packageDb = options.packageDb ?? db;
   const managedContent = managedSkillContent(db, packageDb);
@@ -6634,6 +6637,7 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
 
   async function prepareMarketplaceSkillImport(
     companyId: string, repositoryUrl: string, commitSha: string, directory: string, skillPaths: string[],
+    authorize?: MarketplaceSkillAuthorization,
   ) {
     if (!isPinnedCommitRef(commitSha)) throw unprocessable("Marketplace commit must be pinned.");
     if (skillPaths.length === 0) return async (_tx: DbOrTransaction) => [];
@@ -6643,10 +6647,12 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     if (skills.length !== skillPaths.length || new Set(skills.map(skill => skill.key)).size !== skills.length) {
       throw unprocessable("The pinned plugin skill paths must resolve to distinct company skill keys.");
     }
+    for (const skill of skills) await authorize?.(db, "skills.import", skill);
     const snapshots = await snapshotRemoteImports(skills);
     return async (tx: DbOrTransaction) => {
       const result: Array<{ id: string; key: string; owned: boolean }> = [];
       for (const skill of skills) {
+        await authorize?.(tx as unknown as Db, "skills.import", skill);
         const existing = await getByKey(companyId, skill.key, tx, { includeFolderPath: false });
         if (existing) {
           const current = getSkillMeta(existing);

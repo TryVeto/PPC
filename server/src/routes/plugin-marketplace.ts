@@ -1,9 +1,13 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Db } from "@paperclipai/db";
-import { marketplaceSourceInput } from "@paperclipai/shared";
+import { marketplaceSourceInput, normalizeSkillPolicySourceLocator } from "@paperclipai/shared";
 import { badRequest, forbidden, notFound } from "../errors.js";
 import { validate } from "../middleware/validate.js";
+import { companySkillMutationAuthorizer } from "./company-skill-mutation-authz.js";
+import { normalizeSkillPolicySourceType } from "../services/company-skill-policy.js";
+import { skillAccessRequestContext } from "../services/skill-access.js";
+import type { MarketplaceSkillAuthorization } from "../services/company-skills.js";
 import { accessService } from "../services/access.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
 import { pluginMarketplaceService } from "../services/plugin-marketplace.js";
@@ -13,12 +17,22 @@ export function pluginMarketplaceRoutes(db: Db) {
   const router = Router({ mergeParams: true });
   const market = pluginMarketplaceService(db);
   const access = accessService(db);
+  const authorize = companySkillMutationAuthorizer(db);
   const company = (req: Request) => req.params.companyId as string;
   function actor(req: Request) {
     const info = getActorInfo(req);
     if (info.actorType !== "user") throw forbidden("Board access required.");
     return info;
   }
+  function authorizeSkill(req: Request): MarketplaceSkillAuthorization {
+    return (transaction, action, skill) => authorize(req, company(req), action, {
+      skillId: skill.id,
+      skillKey: skill.key,
+      sourceType: normalizeSkillPolicySourceType(skill.sourceType),
+      ...(skill.sourceLocator ? { sourceLocator: normalizeSkillPolicySourceLocator(skill.sourceLocator) } : {}),
+    }, transaction);
+  }
+  router.use(skillAccessRequestContext);
   router.use(async (req, _res, next) => {
     assertBoard(req);
     if (!z.uuid().safeParse(company(req)).success) throw badRequest("Invalid company ID.");
@@ -51,10 +65,10 @@ export function pluginMarketplaceRoutes(db: Db) {
   router.post("/installs", validate(z.object({
     sourceId: z.string().min(1).max(100), name: z.string().min(1).max(255), commitSha: z.string().regex(/^[a-f\d]{40}$/i),
   })), async (req, res) => {
-    res.status(201).json(await market.install(company(req), actor(req), req.body.sourceId, req.body.name, req.body.commitSha));
+    res.status(201).json(await market.install(company(req), actor(req), req.body.sourceId, req.body.name, req.body.commitSha, authorizeSkill(req)));
   });
   router.delete("/installs/:id", async (req, res) => {
-    await market.uninstall(company(req), actor(req), req.params.id as string);
+    await market.uninstall(company(req), actor(req), req.params.id as string, authorizeSkill(req));
     res.status(204).end();
   });
   return router;

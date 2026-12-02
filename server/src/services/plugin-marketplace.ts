@@ -4,7 +4,7 @@ import { pluginMarketplaces, toolConnections, type Db } from "@paperclipai/db";
 import { parseGitHubSkillRepositoryUrl, type MarketplaceInstall, type PluginMarketplace } from "@paperclipai/shared";
 import { HttpError, conflict, notFound, unprocessable } from "../errors.js";
 import { logActivity, publishActivity, type ActivityPublication } from "./activity-log.js";
-import { companySkillService } from "./company-skills.js";
+import { companySkillService, type MarketplaceSkillAuthorization } from "./company-skills.js";
 import { refreshMarketplaceCatalog } from "./plugin-marketplace-catalog.js";
 import { withSkillVersionCacheLock } from "./skill-version-cache.js";
 import { toolAccessService } from "./tool-access.js";
@@ -94,7 +94,7 @@ export function pluginMarketplaceService(db: Db) {
         return { result: null, id };
       });
     },
-    async install(companyId: string, actor: MarketplaceActor, sourceId: string, name: string, commitSha: string) {
+    async install(companyId: string, actor: MarketplaceActor, sourceId: string, name: string, commitSha: string, authorize?: MarketplaceSkillAuthorization) {
       const baseline = await read(companyId);
       const existing = baseline.installs.find(pack => pack.sourceId === sourceId && pack.plugin.name === name);
       if (existing) return existing;
@@ -102,7 +102,7 @@ export function pluginMarketplaceService(db: Db) {
       if (!plugin || plugin.unavailable || !plugin.commitSha) throw unprocessable("This plugin is unavailable.");
       if (plugin.commitSha !== commitSha) throw conflict("The plugin revision changed. Review the current preview before installing.");
       const importSkills = await companySkillService(db).prepareMarketplaceSkillImport(
-        companyId, plugin.repositoryUrl, commitSha, plugin.directory, plugin.skills,
+        companyId, plugin.repositoryUrl, commitSha, plugin.directory, plugin.skills, authorize,
       );
       return change(companyId, actor, "installed", async (state, tx, events) => {
         const previous = state.installs.find(pack => pack.sourceId === sourceId && pack.plugin.name === name);
@@ -142,7 +142,7 @@ export function pluginMarketplaceService(db: Db) {
         return { result: pack, id: pack.id };
       });
     },
-    async uninstall(companyId: string, actor: MarketplaceActor, id: string) {
+    async uninstall(companyId: string, actor: MarketplaceActor, id: string, authorize?: MarketplaceSkillAuthorization) {
       return withSkillVersionCacheLock(db, companyId, () => change(companyId, actor, "uninstalled", async (state, tx, events) => {
         const pack = state.installs.find(item => item.id === id);
         if (!pack) throw notFound("Installed pack not found.");
@@ -151,6 +151,13 @@ export function pluginMarketplaceService(db: Db) {
           const otherPack = state.installs.find(item => item.id !== id && item.skillIds.includes(skillId));
           if (otherPack) otherPack.ownedSkillIds.push(skillId);
           else remove.push(skillId);
+        }
+        const skills = companySkillService(tx, { packageDb: db, lockDb: db });
+        if (authorize) {
+          for (const skillId of remove) {
+            const skill = await skills.getById(companyId, skillId);
+            if (skill) await authorize(tx, "skills.remove", skill);
+          }
         }
         for (const item of pack.connections) {
           if (!item.id) continue;
@@ -164,7 +171,7 @@ export function pluginMarketplaceService(db: Db) {
             details: { marketplacePackId: pack.id },
           }, events);
         }
-        await companySkillService(tx, { packageDb: db, lockDb: db }).deleteSkills(companyId, remove);
+        await skills.deleteSkills(companyId, remove);
         state.installs = state.installs.filter(item => item.id !== id);
         return { result: null, id };
       }));

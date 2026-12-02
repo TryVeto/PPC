@@ -21,6 +21,7 @@ import {
 import { parseFrontmatterMarkdown } from "@paperclipai/shared";
 import { createFullDatabaseResponseCapture, installDatabaseResponseCapture } from "./helpers/full-database-response-capture.js";
 import {
+  EMBEDDED_POSTGRES_TEST_TIMEOUT_MS,
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
@@ -67,7 +68,7 @@ describeEmbeddedPostgres("companySkillService.list", () => {
     process.env.PAPERCLIP_INSTANCE_ID = "default";
     db = createDb(tempDb.connectionString);
     svc = companySkillService(db);
-  }, process.env.PAPERCLIP_TEST_POSTGRES_ADMIN_URL ? 90_000 : 20_000);
+  }, EMBEDDED_POSTGRES_TEST_TIMEOUT_MS);
 
   afterEach(async () => {
     for (const skill of await db.select().from(companySkills)) {
@@ -127,6 +128,10 @@ describeEmbeddedPostgres("companySkillService.list", () => {
       const actor = { actorType: "user", actorId: "local-board" } as const;
       const source = await marketplace.add(companyId, actor, { repositoryUrl: "https://github.com/example/packs", ref: "main" });
       await expect(marketplace.install(companyId, actor, source.id, "example", "b".repeat(40))).rejects.toThrow(/revision changed/i);
+      await expect(marketplace.install(companyId, actor, source.id, "example", sha, async () => {
+        throw new Error("Skill import denied by policy");
+      })).rejects.toThrow("Skill import denied by policy");
+      expect((await marketplace.read(companyId)).installs).toEqual([]);
       const pack = await marketplace.install(companyId, actor, source.id, "example", sha);
       expect(await marketplace.install(companyId, actor, source.id, "example", sha)).toEqual(pack);
       const [installed] = await db.select().from(companySkills).where(eq(companySkills.id, pack.ownedSkillIds[0]!));
@@ -137,6 +142,10 @@ describeEmbeddedPostgres("companySkillService.list", () => {
       expect(pack.connections).toEqual([{ name: "remote", id: draft.id }, { name: "local", id: null }]);
       expect(JSON.stringify(await db.select().from(pluginMarketplaces))).not.toMatch(/ignored-hook|ignored-credential|ignored-local|ignored\.sh/);
       expect(fetch.mock.calls.filter(([url]) => url.endsWith("/commits/main"))).toHaveLength(1);
+      await expect(marketplace.uninstall(companyId, actor, pack.id, async () => {
+        throw new Error("Skill removal denied by policy");
+      })).rejects.toThrow("Skill removal denied by policy");
+      expect((await db.select().from(toolConnections).where(eq(toolConnections.id, draft.id)))[0]?.status).toBe("draft");
       await marketplace.uninstall(companyId, actor, pack.id);
       expect((await db.select().from(companySkills).where(eq(companySkills.companyId, companyId))).map(skill => skill.slug)).toEqual(["existing"]);
       expect((await marketplace.read(companyId)).installs).toEqual([]);
