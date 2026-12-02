@@ -4,10 +4,10 @@ import type { HeartbeatRun, RoutineRunSummary } from "@paperclipai/shared";
 import { Activity, CircleDotDashed } from "lucide-react";
 import { agentsApi } from "@/api/agents";
 import { heartbeatsApi } from "@/api/heartbeats";
-import { routinesApi } from "@/api/routines";
 import { EmptyState } from "@/components/EmptyState";
 import { QueryErrorState, useQueryView, type QueryViewState } from "@/components/QueryView";
 import { StatusBadge } from "@/components/StatusBadge";
+import { LOOP_RUN_HISTORY_LIMIT, loopRunHistoryQuery } from "@/components/routine-page/RoutineRunHistory";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -122,7 +122,7 @@ function RoutineScopedRuns({
           );
         })}
       </ul>
-      <p className="text-xs text-muted-foreground">Showing the {RUN_LIMIT} most recent loop runs.</p>
+      <p className="text-xs text-muted-foreground">Showing the {LOOP_RUN_HISTORY_LIMIT} most recent loop runs.</p>
     </div>
   );
 }
@@ -157,8 +157,7 @@ export function AuditRuns({
     enabled: !routineId,
   });
   const routineRuns = useQuery({
-    queryKey: [...queryKeys.routines.runs(routineId ?? ""), "audit"],
-    queryFn: () => routinesApi.listRuns(routineId!, RUN_LIMIT),
+    ...loopRunHistoryQuery(routineId ?? ""),
     enabled: Boolean(routineId),
     refetchInterval: 15_000,
   });
