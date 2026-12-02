@@ -59,7 +59,7 @@ html:root {
   --rf-overlay-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.12);
   --rf-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --rf-hover-ms: 150ms;
-  --rf-reveal-ms: 300ms;
+  --rf-reveal-ms: var(--ui-motion-duration-max);
 }
 
 html.dark {

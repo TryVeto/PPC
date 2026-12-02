@@ -331,7 +331,7 @@ function CommentCard({
     <div
       key={comment.id}
       id={`comment-${comment.id}`}
-      className={`border p-3 overflow-hidden min-w-0 rounded-sm transition-colors duration-1000 ${
+      className={`border p-3 overflow-hidden min-w-0 rounded-sm transition-colors duration-(--ui-motion-duration-max) ${
         isQueued
           ? "border-(--rf-held)/70 bg-(--rf-held-bg) dark:border-(--rf-held)/40 dark:bg-(--rf-held-bg)"
           : isHighlighted && !isDeleted

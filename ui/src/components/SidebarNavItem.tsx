@@ -80,8 +80,8 @@ export function SidebarNavItem({
 }: SidebarNavItemProps) {
   const { isMobile, setSidebarOpen } = useSidebar();
   const { hash } = useLocation();
-  const matchesSection = to === "/overview#needs-you" ? hash === "#needs-you"
-    : to === "/overview" ? hash !== "#needs-you" : true;
+  const matchesSection = to === "/home#needs-you" ? hash === "#needs-you"
+    : to === "/home" ? hash !== "#needs-you" : true;
   const ariaCurrent = active === undefined ? (matchesSection ? undefined : false) : (active ? "page" : false);
   const hasBadge = badge != null && badge > 0;
   const hasLive = liveCount != null && liveCount > 0;

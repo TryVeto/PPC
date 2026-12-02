@@ -25,7 +25,7 @@ export function ChannelStatus({ tone, children }: {
   children: React.ReactNode;
 }) {
   return <span data-tone={tone} className="channel-status">
-    {tone && <span aria-hidden className={tone === "running" ? "motion-safe:animate-pulse" : undefined} />}
+    {tone && <span aria-hidden />}
     {children}
   </span>;
 }

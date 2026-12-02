@@ -3,6 +3,7 @@ import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Loader2, MessagesSquare, Plus, Send, Users } from "lucide-react";
+import { RunningStatus } from "@/components/StatusBadge";
 import type { Agent, AgentRoom, AgentRoomDetail, AgentRoomMessage } from "@paperclipai/shared";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
@@ -400,7 +401,7 @@ function RoomListItem({ room, active }: { room: AgentRoom; active: boolean }) {
       className={cn("block rounded-md px-3 py-2 text-sm hover:bg-accent", active && "bg-accent")}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
-        {room.activeAgentId ? <Loader2 className="size-3 animate-spin text-muted-foreground" /> : null}
+        {room.activeAgentId ? <RunningStatus /> : null}
         <span className="text-xs text-muted-foreground">{relativeTime(room.lastMessageAt ?? room.updatedAt)}</span>
       </div>
       <div className="truncate text-xs text-muted-foreground">

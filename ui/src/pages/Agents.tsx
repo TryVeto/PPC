@@ -8,7 +8,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentChatPin, useAgentChatPins } from "@/components/AgentChatPin";
 import { useAgentChatEnabled } from "../hooks/useAgentChatEnabled";
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { Link, useNavigate, useLocation } from "@/lib/router";
+import { Link, useNavigate, useLocation, useSearchParams } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
 import { agentsApi, type OrgNode } from "../api/agents";
 import { builtInAgentsApi, type BuiltInAgentState } from "../api/builtInAgents";
@@ -216,13 +216,17 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
   const pathSegment = location.pathname.split("/").pop() ?? "all";
   const requestedTab: FilterTab = isFilterTab(pathSegment) ? pathSegment : "all";
   const previewTasks = import.meta.env.DEV && new URLSearchParams(location.search).get("orgTasks") === "demo";
-  const [view, setView] = useState<AgentsView>(() => previewTasks ? "org" : useRosterViews ? initialView : "org");
+  const [viewParams, setViewParams] = useSearchParams();
+  const requestedView = viewParams.get("view");
+  const view = previewTasks ? "org" : requestedView === "org" || requestedView === "list" ? requestedView : useRosterViews ? initialView : "org";
   const forceListView = !useRosterViews && isMobile;
   const effectiveView: AgentsView = forceListView ? "list" : view;
 
-  useEffect(() => {
-    setView(previewTasks ? "org" : useRosterViews ? initialView : "org");
-  }, [initialView, useRosterViews, previewTasks]);
+  const setView = (nextView: AgentsView) => {
+    const next = new URLSearchParams(viewParams);
+    next.set("view", nextView);
+    setViewParams(next);
+  };
 
   const { data: instanceSettings } = useQuery({
     queryKey: queryKeys.instance.settings,

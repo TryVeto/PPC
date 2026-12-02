@@ -10,7 +10,7 @@ import { describeError } from "../api/errors";
 import { useIssueRowDetails } from "../hooks/useIssueRowDetails";
 import { IssueRowDetailsNotice } from "../components/IssueRowDetailsNotice";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "@/lib/router";
+import { Link, useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { deriveOriginatingActor, INBOX_MINE_ISSUE_STATUS_FILTER, isHeartbeatRunVisibleInMine } from "@paperclipai/shared";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "@/hooks/useSharedPolling";
@@ -766,12 +766,26 @@ function StreamlinedInbox({
   const experimentalSettingsLoaded = experimentalSettings !== undefined;
   const [searchQuery, setSearchQuery] = useState("");
   const normalizedSearchQuery = searchQuery.trim();
-  const [filterPreferences, setFilterPreferences] = useState<StreamlinedInboxViewState>(
-    () => loadInboxCollectionPreferences(selectedCompanyId).viewState,
-  );
+  const [inboxParams, setInboxParams] = useSearchParams();
+  const filterParam = inboxParams.get("filters");
+  const filterPreferences = useMemo(() => {
+    if (filterParam) {
+      try {
+        return normalizeInboxCollectionViewState(JSON.parse(filterParam));
+      } catch {
+        return DEFAULT_INBOX_FILTER_PREFERENCES;
+      }
+    }
+    return loadInboxCollectionPreferences(selectedCompanyId).viewState;
+  }, [filterParam, selectedCompanyId]);
   const [groupBy, setGroupBy] = useState<InboxWorkItemGroupBy>(() => loadInboxWorkItemGroupBy());
   const [blockedGroupBy, setBlockedGroupBy] = useState<BlockedInboxGroupBy>("none");
-  const [blockedSortBy, setBlockedSortBy] = useState<BlockedInboxSort>("most_recent");
+  const blockedSortBy: BlockedInboxSort = BLOCKED_SORT_OPTIONS.find(([value]) => value === inboxParams.get("sort"))?.[0] ?? "most_recent";
+  const setBlockedSortBy = (value: BlockedInboxSort) => {
+    const next = new URLSearchParams(inboxParams);
+    next.set("sort", value);
+    setInboxParams(next);
+  };
   const [visibleIssueColumns, setVisibleIssueColumns] = useState<InboxIssueColumn[]>(
     () => loadInboxCollectionPreferences(selectedCompanyId).columns,
   );
@@ -872,7 +886,6 @@ function StreamlinedInbox({
     if (previousSelectedCompanyIdRef.current !== selectedCompanyId) {
       previousSelectedCompanyIdRef.current = selectedCompanyId;
       const preferences = loadInboxCollectionPreferences(selectedCompanyId);
-      setFilterPreferences(preferences.viewState);
       setVisibleIssueColumns(preferences.columns);
       setCollapsedGroupKeys(loadCollapsedInboxGroupKeys(selectedCompanyId));
       setCollapsedInboxParents(loadCollapsedInboxParentIds(selectedCompanyId));
@@ -1845,16 +1858,11 @@ function StreamlinedInbox({
   }, [setIssueColumns, visibleIssueColumns]);
   const updateFilterPreferences = useCallback(
     (updater: (previous: StreamlinedInboxViewState) => StreamlinedInboxViewState) => {
-      setFilterPreferences((previous) => {
-        const next = updater(previous);
-        saveTaskCollectionPreferences(inboxCollectionPreferenceLocation(selectedCompanyId), {
-          viewState: next,
-          columns: visibleIssueColumns,
-        });
-        return next;
-      });
+      const next = new URLSearchParams(inboxParams);
+      next.set("filters", JSON.stringify(updater(filterPreferences)));
+      setInboxParams(next);
     },
-    [selectedCompanyId, visibleIssueColumns],
+    [filterPreferences, inboxParams, setInboxParams],
   );
   const updateIssueFilters = useCallback((patch: Partial<IssueFilterState>) => {
     updateFilterPreferences((previous) => ({
@@ -2705,7 +2713,7 @@ function StreamlinedInbox({
         tabs={toolbarContext ? undefined : (
           <InboxTabBar<InboxTab>
             value={tab}
-            onChange={(value) => navigate(`/inbox/${value}`)}
+            onChange={(value) => navigate({ pathname: `/inbox/${value}`, search: location.search })}
             items={inboxTabItems}
           />
         )}

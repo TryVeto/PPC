@@ -5,6 +5,8 @@ import { CreateRoomDialog, roomKeys } from "./AgentRooms";
 import { ChannelLoadError, ChannelSkeleton, ChannelStatus } from "@/components/channel-workspace/ChannelStates";
 import { OpenChannelPaneContext } from "@/components/channel-workspace/ChannelPaneContext";
 import type { ChannelProjection } from "@/components/channel-workspace/ChannelHome";
+import { NeedsYouPanel } from "@/components/dashboard/NowPanel";
+import { deriveInitials } from "@/lib/initials";
 import { useResolvedViewerId } from "@/hooks/useResolvedViewerId";
 import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
@@ -66,8 +68,7 @@ const channelKeys = {
 };
 
 function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1]![0] : "")).toUpperCase() || "?";
+  return deriveInitials(name) || "?";
 }
 
 function plainText(body: string) {
@@ -793,7 +794,7 @@ function ThreadRow({
         <span className="flex items-center gap-2">
           <span className={cn("truncate text-[15px]", thread.unreadCount > 0 && "font-semibold")}>{thread.title}</span>
           {showChannel ? <span className="shrink-0 text-xs text-muted-foreground">#{thread.channelName}</span> : null}
-          {thread.activeAgentId ? channelsFirst ? <ChannelStatus tone="running">Running</ChannelStatus> : <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
+          {thread.activeAgentId ? <ChannelStatus tone="running">Running</ChannelStatus> : null}
         </span>
         <span className="truncate text-[13px] text-muted-foreground">
           {thread.authorName && thread.preview ? `${first?.kind === "user" && first.id === viewerId ? "You" : thread.authorName}: ${thread.preview}` : thread.preview ?? ""}
@@ -1171,6 +1172,7 @@ export function Channels({ projection }: { projection?: ChannelProjection } = {}
     enabled: !!selectedCompanyId,
   });
   const channels = channelsQuery.data ?? [];
+  const channelLanding = channelsFirst && !projection && !params.section;
   if (channelsFirst && !projection && (!params.section || params.section === "chats")) {
     const primary = channels.find((channel) => channel.joined && channel.name === "general") ?? channels.find((channel) => channel.joined);
     section = primary ? "c" : "browse";
@@ -1361,9 +1363,11 @@ export function Channels({ projection }: { projection?: ChannelProjection } = {}
 
   if (channelsFirst) {
     return <Suspense fallback={<ChannelSkeleton />}>
-      <ChannelHome key={workspaceKey} sidebar={collapsed ? null : sidebar} content={content} companyId={selectedCompanyId}
+      <ChannelHome key={workspaceKey} sidebar={collapsed ? null : sidebar} content={channelLanding
+        ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><div className="max-h-1/2 shrink-0 overflow-y-auto px-4 py-3"><NeedsYouPanel companyId={selectedCompanyId} /></div>{content}</div>
+        : content} companyId={selectedCompanyId}
         companyPrefix={selectedCompany?.issuePrefix ?? ""} viewerId={userId} agents={agentsById}
-        label={projection === "conference" ? "Conference room" : currentRoom?.name ?? (currentChannel ? `#${currentChannel.name}` : projection === "direct" ? "Agent chats" : projection === "rooms" ? "Rooms" : "Channels")}
+        label={projection === "conference" ? "Board chat" : currentRoom?.name ?? (currentChannel ? `#${currentChannel.name}` : projection === "direct" ? "Agent chats" : projection === "rooms" ? "Rooms" : "Channels")}
         projection={projection} projectionId={projectionId} channel={currentChannel ?? undefined} room={currentRoom}
         rootIds={currentRoom ? [currentRoom.issueId] : threadDetail?.companyId === selectedCompanyId ? [threadDetail.issueId] : roots}
         settings={settingsKey === workspaceKey} setSettings={(open) => setSettingsKey(open ? workspaceKey : null)}

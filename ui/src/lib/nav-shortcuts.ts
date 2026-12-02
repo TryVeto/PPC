@@ -32,8 +32,8 @@ export interface NavShortcut {
 
 export const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: "home", key: "h", label: "Home", path: "/home" },
-  { id: "inbox", key: "i", label: "Needs you", path: "/overview#needs-you" },
-  { id: "approvals", key: "p", label: "Needs you", path: "/overview#needs-you" },
+  { id: "inbox", key: "i", label: "Needs you", path: "/home#needs-you" },
+  { id: "approvals", key: "p", label: "Needs you", path: "/home#needs-you" },
   { id: "tasks", key: "t", label: "Tasks", path: "/issues" },
   { id: "projects", key: "b", label: "Projects", path: "/projects" },
   { id: "loops", key: "l", label: "Routines", path: "/routines" },

@@ -550,9 +550,9 @@ type PluginStatusBadgeProps = {
 
 function PluginSdkStatusBadge({ label, status }: PluginStatusBadgeProps) {
   const className = {
-    ok: "border-emerald-300 bg-emerald-50 text-emerald-700",
-    warning: "border-amber-300 bg-amber-50 text-amber-800",
-    error: "border-red-300 bg-red-50 text-red-700",
+    ok: "border-(--rf-done)/30 bg-(--rf-done-bg) text-(--rf-done)",
+    warning: "border-(--rf-held)/30 bg-(--rf-held-bg) text-(--rf-held)",
+    error: "border-(--rf-failed)/30 bg-(--rf-failed-bg) text-(--rf-failed)",
     info: "border-slate-300 bg-slate-50 text-slate-700",
     pending: "border-slate-300 bg-slate-50 text-slate-600",
   }[status];

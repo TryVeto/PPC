@@ -4,8 +4,10 @@ import { expect, waitFor, within } from "storybook/test";
 import { prepareFixtureApi } from "../../support/capability-gaps/api";
 import { storybookAuthSession, storybookEmptyCostSummary } from "../../fixtures/paperclipData";
 import { Layout } from "@/components/Layout";
+import { Layout as ClassicLayout } from "@/components/Layout.production";
 import { Route, Routes } from "@/lib/router";
 import CombinedDashboard from "@/pages/CombinedDashboard";
+import { Home } from "@/pages/Home";
 import { PluginLauncherProvider } from "@/plugins/launchers";
 
 const companyId = "company-storybook";
@@ -55,12 +57,13 @@ function attentionFeed(): AttentionFeed {
   } as AttentionFeed;
 }
 
-function RoutedDashboardPage() {
+function RoutedDashboardPage({ classic = false }: { classic?: boolean }) {
   return (
     <PluginLauncherProvider>
       <Routes>
-        <Route path="/:companyPrefix" element={<Layout />}>
+        <Route path="/:companyPrefix" element={classic ? <ClassicLayout /> : <Layout />}>
           <Route path="overview" element={<CombinedDashboard />} />
+          <Route path="home" element={<Home />} />
         </Route>
       </Routes>
     </PluginLauncherProvider>
@@ -100,6 +103,17 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const HomeAttention: Story = {
+  parameters: { initialEntries: ["/PAP/home#needs-you"] },
+  play: expectCompactNeedsYou,
+};
+
+export const ClassicHomeAttention: Story = {
+  args: { classic: true },
+  parameters: { initialEntries: ["/PAP/home#needs-you"] },
+  play: expectCompactNeedsYou,
+};
 
 async function expectCompactNeedsYou() {
   const list = document.querySelector<HTMLElement>("#needs-you");
