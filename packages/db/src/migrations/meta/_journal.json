@@ -3659,8 +3659,15 @@
     {
       "idx": 524,
       "version": "7",
-      "when": 1796164419630,
-      "tag": "0524_smart_lord_hawal",
+      "when": 1796171964780,
+      "tag": "0524_wiki_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 525,
+      "version": "7",
+      "when": 1796171964781,
+      "tag": "0525_smart_lord_hawal",
       "breakpoints": true
     }
   ]
