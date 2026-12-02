@@ -184,7 +184,7 @@ function LegacySidebarRail() {
           icon={House}
           shortcut={navShortcutKeys("home")}
         />
-        <SidebarNavItem compact to="/home#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
+        <SidebarNavItem compact to="/inbox" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
         <SidebarNavItem
           compact
           to="/issues"

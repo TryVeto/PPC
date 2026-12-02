@@ -138,7 +138,7 @@ export function Sidebar() {
           {showResponsibilities ? (
             <SidebarNavItem to="/responsibilities" label="Responsibilities" icon={Compass} />
           ) : null}
-          <SidebarNavItem to="/home#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
+          <SidebarNavItem to="/inbox" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
           {showStatusCards ? (
             <SidebarNavItem to="/status" label="Status" icon={LayoutGrid} textBadge="beta" />
           ) : null}

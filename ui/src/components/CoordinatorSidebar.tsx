@@ -210,7 +210,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
   })), [recents, work]);
   const navItems: SidebarDestination[] = [
     { to: "/home", label: "Home", shortcut: "home", icon: House, group: "main" },
-    { to: "/home#needs-you", label: "Needs you", shortcut: "inbox", icon: Inbox, group: "main", badge: attentionCount, badgeLabel: "need attention" },
+    { to: "/inbox", label: "Inbox", shortcut: "inbox", icon: Inbox, group: "main", badge: attentionCount, badgeLabel: "need attention" },
     { to: "/issues", label: "Tasks", shortcut: "tasks", icon: CircleCheck, group: "main" },
     { to: "/chats", label: "Chat", shortcut: "chats", icon: MessageCircle, group: "main", badge: work.agentTotal.needsAttention, badgeLabel: "need attention" },
     { to: "/sessions", label: "Sessions", shortcut: "sessions", icon: MessagesSquare, group: "main", badge: work.sessionTotal.needsAttention, badgeLabel: "need attention" },
