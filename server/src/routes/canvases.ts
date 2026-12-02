@@ -4,6 +4,7 @@ import { canvasAddSchema, canvasCreateSchema, canvasSaveSchema } from "@papercli
 import { z } from "zod";
 import { badRequest } from "../errors.js";
 import { validate } from "../middleware/validate.js";
+import { projectToolContext } from "../services/project-tool-context.js";
 import { canvasService } from "../services/canvases.js";
 import { assertBoard, assertCompanyAccess, getActorInfo } from "./authz.js";
 
@@ -20,13 +21,21 @@ function canvasId(req: Request) {
   return result.data;
 }
 
+async function assertCanvasWriteMode(db: Db, req: Request) {
+  if (req.actor.type === "agent" && req.actor.source === "agent_jwt") {
+    await projectToolContext(db, req.actor, true, "Canvas");
+  }
+}
+
 export function canvasRoutes(db: Db) {
   const router = Router();
   const canvases = canvasService(db);
 
   router.get("/companies/:companyId/canvases", async (req, res) => { res.json(await canvases.list(scope(req))); });
   router.post("/companies/:companyId/canvases", validate(canvasCreateSchema), async (req, res) => {
-    res.status(201).json(await canvases.create(scope(req), req.body.title, getActorInfo(req)));
+    const companyId = scope(req);
+    await assertCanvasWriteMode(db, req);
+    res.status(201).json(await canvases.create(companyId, req.body.title, getActorInfo(req)));
   });
   router.get("/companies/:companyId/canvases/:canvasId", async (req, res) => {
     const companyId = scope(req);
@@ -39,7 +48,9 @@ export function canvasRoutes(db: Db) {
     res.json(await canvases.save(companyId, canvasId(req), req.body, getActorInfo(req)));
   });
   router.post("/companies/:companyId/canvases/:canvasId/add", validate(canvasAddSchema), async (req, res) => {
-    res.status(201).json(await canvases.add(scope(req), canvasId(req), req.body, getActorInfo(req)));
+    const companyId = scope(req);
+    await assertCanvasWriteMode(db, req);
+    res.status(201).json(await canvases.add(companyId, canvasId(req), req.body, getActorInfo(req)));
   });
 
   return router;

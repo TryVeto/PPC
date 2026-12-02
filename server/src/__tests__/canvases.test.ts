@@ -4,6 +4,7 @@ import type { CanvasElement } from "@paperclipai/shared";
 import express from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { forbidden } from "../errors.js";
 import { errorHandler } from "../middleware/error-handler.js";
 import { canvasRoutes } from "../routes/canvases.js";
 import { projectToolRoutes } from "../routes/project-tools.js";
@@ -76,9 +77,16 @@ describe("company Canvas API and runtime MCP", () => {
     const stored = await request(app).get(`${collection}/${canvasId}`).expect(200);
     for (const element of stored.body.scene.elements) expect(element.customData).toMatchObject({ agentId, agentName: "Dana" });
 
-    projectContext.mockResolvedValue({ run: { companyId, agentId }, issue: { workMode: "ask" } });
+    projectContext.mockImplementation(async (_db, _actor, write: boolean) => {
+      if (write) throw forbidden("Canvas creation is unavailable in Ask or Plan mode");
+      return { run: { companyId, agentId }, issue: { workMode: "ask" } };
+    });
     expect((await mcp("tools/list")).body.result.tools.map((tool: { name: string }) => tool.name)).not.toContain("canvas_add");
     expect((await mcp("tools/call", { name: "canvas_add", arguments: { canvasId } })).body.result.isError).toBe(true);
+    await request(app).post(`${collection}/${canvasId}/add`).set("x-test-agent", "1")
+      .send({ content: { type: "note", text: "Cannot add this note in Ask mode" } }).expect(403);
+    await request(app).post(collection).set("x-test-agent", "1").send({ title: "Cannot create in Ask mode" }).expect(403);
+    expect((await request(app).get(`${collection}/${canvasId}`).expect(200)).body.revision).toBe(1);
   });
 });
 
