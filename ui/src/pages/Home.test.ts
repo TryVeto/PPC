@@ -1,6 +1,6 @@
 import type { Agent } from "@paperclipai/shared";
 import { describe, expect, it } from "vitest";
-import { defaultHomeAgentId, firstName, greetingFor } from "./Home";
+import { defaultHomeAgentId, firstName, greetingFor, homeTaskCreatedToast } from "./Home";
 
 const agent = (fields: Partial<Agent>) => ({ status: "idle", role: "engineer", ...fields }) as Agent;
 
@@ -36,5 +36,21 @@ describe("home default agent", () => {
     expect(defaultHomeAgentId(agents, [], null)).toBe("ceo");
     expect(defaultHomeAgentId([agent({ id: "only" })], [], null)).toBe("only");
     expect(defaultHomeAgentId([], [], null)).toBe("");
+  });
+});
+
+describe("home task creation confirmation", () => {
+  const task = { id: "task-id", identifier: "DEMO-42", status: "todo" as const, executionRunId: null };
+
+  it("confirms assignment and links to the task when the first run has not started", () => {
+    expect(homeTaskCreatedToast({ ...task, assigneeAgentId: "agent-id" }, "DEMO")).toEqual({
+      title: "Created DEMO-42 and assigned it",
+      tone: "success",
+      action: { label: "Open DEMO-42", href: "/DEMO/issues/DEMO-42" },
+    });
+  });
+
+  it("confirms creation when no agent was assigned", () => {
+    expect(homeTaskCreatedToast({ ...task, assigneeAgentId: null }, "DEMO").title).toBe("Created DEMO-42");
   });
 });
