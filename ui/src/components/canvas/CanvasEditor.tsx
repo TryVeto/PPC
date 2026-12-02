@@ -137,7 +137,7 @@ export function CanvasEditor({ canvas, userId, conflict, onReload }: {
   }, [canvas.companyId, userId]);
 
   const busy = save.state === "reloading" || save.state === "conflict";
-  return <section aria-label="Canvas editor" className="flex h-full min-h-0 min-w-0 flex-col gap-3">
+  return <section aria-label="Canvas editor" className="flex h-[calc(100dvh_-_var(--sz-calc-14)_-_var(--sz-80px))] min-h-0 min-w-0 flex-col gap-3 md:h-full">
     <header className="flex shrink-0 flex-wrap items-center gap-2">
       <Input aria-label="Canvas title" value={title} maxLength={200} className="w-auto grow text-lg font-semibold md:grow-0"
         onChange={event => setTitle(event.target.value)} onBlur={rename} onKeyDown={event => {
