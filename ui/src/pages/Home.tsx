@@ -17,6 +17,7 @@ import { newTaskChipClassName } from "../components/NewTaskComposerChips";
 import { EmptyState } from "../components/EmptyState";
 import { NeedsYouPanel } from "../components/dashboard/NowPanel";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
+import { bindAccount } from "../lib/account-scope";
 import { isAgentTaskTarget } from "../lib/company-members";
 import { getRecentAssigneeSelectionIds, trackRecentAssignee } from "../lib/recent-assignees";
 import { getLastProjectId, trackRecentProject } from "../lib/recent-projects";
@@ -70,6 +71,7 @@ function HomeComposer({ companyId }: { companyId: string }) {
   const { companies } = useCompany();
   const primaryAgent = usePrimaryAgentPresentation(companyId);
   const inputRef = useRef<HTMLInputElement>(null);
+  const createRequest = useRef<{ intent: string; idempotencyKey: string; isCurrentScope: () => boolean } | null>(null);
   const { key: locationKey, state } = useLocation();
   const focusFromNewSession = state?.focusHomeComposer === true;
   useEffect(() => {
@@ -120,11 +122,14 @@ function HomeComposer({ companyId }: { companyId: string }) {
       queryClient.invalidateQueries({ queryKey: queryKeys.sidebarBadges(companyId) });
       const prefix = (companies.find((company) => company.id === companyId)?.issuePrefix ?? "").trim();
       const ref = issue.identifier ?? issue.id;
+      const assignee = agentOptions.find((agent) => agent.id === issue.assigneeAgentId);
       pushToast({
-        title: issue.assigneeAgentId ? `Created ${ref}, started work` : `Created ${ref}`,
+        title: `Created ${ref}`,
+        ...(issue.assigneeAgentId ? { body: `Assigned to ${assignee?.label ?? "an agent"}` } : {}),
         tone: "success",
         action: prefix ? { label: `Open ${ref}`, href: `/${prefix}/issues/${ref}` } : undefined,
       });
+      createRequest.current = null;
       setTitle("");
       inputRef.current?.focus();
     },
@@ -141,12 +146,23 @@ function HomeComposer({ companyId }: { companyId: string }) {
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (!trimmed || create.isPending) return;
-    create.mutate({ title: trimmed, agentId: effectiveAgentId, projectId: effectiveProjectId, idempotencyKey: createUuid() });
+    const intent = JSON.stringify([trimmed, effectiveAgentId, effectiveProjectId]);
+    let request = createRequest.current;
+    // A disconnected client can miss the response after the task was accepted.
+    if (request?.intent !== intent || !request.isCurrentScope()) {
+      request = { intent, idempotencyKey: createUuid(), isCurrentScope: bindAccount(queryClient).isCurrentScope };
+      createRequest.current = request;
+    }
+    create.mutate({ title: trimmed, agentId: effectiveAgentId, projectId: effectiveProjectId, idempotencyKey: request.idempotencyKey });
+  };
+  const changeTitle = (nextTitle: string) => {
+    if (nextTitle.trim() !== trimmed) createRequest.current = null;
+    setTitle(nextTitle);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape" && title) {
       event.preventDefault();
-      setTitle("");
+      changeTitle("");
     }
   };
   const openFullComposer = () => {
@@ -167,7 +183,7 @@ function HomeComposer({ companyId }: { companyId: string }) {
         ref={inputRef}
         autoFocus
         value={title}
-        onChange={(event) => setTitle(event.target.value)}
+        onChange={(event) => changeTitle(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Task name"
         aria-label="Task name"
@@ -191,7 +207,10 @@ function HomeComposer({ companyId }: { companyId: string }) {
           noneLabel="No agent"
           searchPlaceholder="Search agents..."
           emptyMessage="No agents found."
-          onChange={(id) => setAgentId(id)}
+          onChange={(id) => {
+            if (id !== effectiveAgentId) createRequest.current = null;
+            setAgentId(id);
+          }}
           className={cn(newTaskChipClassName, "max-w-48")}
           triggerTestId="home-composer-agent"
           renderTriggerValue={(option) => (
@@ -209,7 +228,10 @@ function HomeComposer({ companyId }: { companyId: string }) {
           noneAtTop
           searchPlaceholder="Search projects..."
           emptyMessage="No projects found."
-          onChange={(id) => setProjectId(id)}
+          onChange={(id) => {
+            if (id !== effectiveProjectId) createRequest.current = null;
+            setProjectId(id);
+          }}
           className={cn(newTaskChipClassName, "max-w-48")}
           triggerTestId="home-composer-project"
           renderTriggerValue={(option) => (
@@ -223,7 +245,7 @@ function HomeComposer({ companyId }: { companyId: string }) {
         {title ? (
           <button
             type="button"
-            onClick={() => { setTitle(""); inputRef.current?.focus(); }}
+            onClick={() => { changeTitle(""); inputRef.current?.focus(); }}
             aria-label="Clear"
             className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
           >
@@ -288,7 +310,7 @@ export function Home() {
           {name ? `${greeting}, ${name}` : greeting}
         </h1>
         <div className="mt-6">
-          <HomeComposer companyId={selectedCompanyId} />
+          <HomeComposer key={JSON.stringify([session?.user.id, selectedCompanyId])} companyId={selectedCompanyId} />
         </div>
       </section>
     </div>
