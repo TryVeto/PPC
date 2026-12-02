@@ -32,11 +32,13 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
   // Only a real failure blocks the entry redirect; an outage waits it out below.
   const blockingError = agentsView.kind === "error" ? agents.error : sessionView.kind === "error" ? session.error : null;
   const reconnecting = agentsView.kind === "reconnecting" || sessionView.kind === "reconnecting" || chatsView.kind === "reconnecting";
+  const primaryAgents = (agents.data ?? []).filter(isPrimaryAgent);
+  const defaultAgent = companyDefaultAgent(primaryAgents);
   const firstId = recentIds[0];
-  const firstAgent = agents.data?.find(agent => agent.id === firstId && isPrimaryAgent(agent));
-  // An empty chat with an active agent can reopen from the roster alone. A
-  // missing agent or a saved issue needs history to validate that visit.
-  const needsHistory = !!firstId && (!firstAgent || !!recordedAgentChatIssueId(companyId ?? "", userId, firstId));
+  const firstAgent = primaryAgents.find(agent => agent.id === firstId);
+  // When a company default is set, resume recent conversations only if they
+  // have history. An empty visit is still a new chat.
+  const needsHistory = !!firstId && (Boolean(defaultAgent) || !firstAgent || !!recordedAgentChatIssueId(companyId ?? "", userId, firstId));
   const resolvingRecent = recentIds.length > 0 && !blockingError && (!agents.isFetched || !session.isFetched || (needsHistory && !chats.isFetched && !chats.error));
   const recentChatPath = loaded && enabled && companyId && !blockingError && !resolvingRecent
     ? recentIds.map(id => {
@@ -45,13 +47,12 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
       const savedIssueId = recordedAgentChatIssueId(companyId, userId, id);
       // A deleted or inaccessible issue must not silently reopen as a new chat.
       if (savedIssueId && chats.isSuccess && historyIssue?.id !== savedIssueId) return null;
+      if (defaultAgent && !historyIssue) return null;
       if (agent && (isPrimaryAgent(agent) || historyIssue)) return `/chats/${encodeURIComponent(agentRouteRef(agent))}`;
       if (historyIssue) return `/chats/${encodeURIComponent(id)}`;
       return null;
     }).find((path): path is string => path !== null)
     : undefined;
-  const primaryAgents = (agents.data ?? []).filter(isPrimaryAgent);
-  const defaultAgent = companyDefaultAgent(primaryAgents);
   const primaryAgent = defaultAgent ?? primaryAgents.find(agent => agent.id === primary?.primaryAgentId
     && agent.status !== "terminated" && agent.status !== "pending_approval");
   const entryPath = recentChatPath ?? (loaded && enabled && !blockingError && !resolvingRecent

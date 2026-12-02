@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type 
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CircleAlert, Inbox, PenLine, Plus, X } from "lucide-react";
 import type { Agent } from "@paperclipai/shared";
+import { agentsApi } from "@/api/agents";
 import { issuesApi } from "@/api/issues";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
@@ -74,12 +75,18 @@ export function FreshSessionPane({ pane, focused, state, onStarted }: {
     setSending(true);
     setError(null);
     try {
-      const issue = await issuesApi.create(state.companyId, {
+      const companyId = state.companyId;
+      const roster = state.agents.length > 0 ? state.agents : await queryClient.ensureQueryData({
+        queryKey: queryKeys.agents.list(companyId),
+        queryFn: () => agentsApi.list(companyId),
+      });
+      const target = freshPaneAgent(roster, state);
+      const issue = await issuesApi.create(companyId, {
         title: titleFrom(message),
         description: message,
         status: "todo",
         priority: "medium",
-        ...(agent ? { assigneeAgentId: agent.id } : {}),
+        ...(target ? { assigneeAgentId: target.id } : {}),
         idempotencyKey: `session-pane:${pane.id}:${message.length}`,
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.issues.list(state.companyId) });
