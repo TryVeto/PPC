@@ -9,7 +9,11 @@ import { slackSelectionMessage } from "./cards.js";
 
 export class PaperclipSlackAdapter extends SlackAdapter {
   /** Current bot-authorized audience for an outbound guardrail check. */
-  async guardrailAudience(threadId: string) {
+  async guardrailAudience(threadId: string): Promise<{
+    channel: { id?: unknown; user?: unknown; is_im?: unknown; is_mpim?: unknown; is_ext_shared?: unknown; is_pending_ext_shared?: unknown };
+    userEmail(user: string): Promise<string | null | undefined>;
+    members(): Promise<string[]>;
+  }> {
     const { channel } = this.decodeThreadId(threadId);
     const result = await this._client.conversations.info(await this.withToken({ channel }));
     if (!result.channel || result.channel.id !== channel) throw new Error("Slack conversation is unavailable");

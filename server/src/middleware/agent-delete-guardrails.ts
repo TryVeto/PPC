@@ -9,6 +9,9 @@ export function agentDeleteGuardrails(db: Db): RequestHandler {
     // Removing a per-viewer read marker is an inbox preference.
     if (/^\/issues\/[^/]+\/read\/?$/.test(req.path)) return next();
     const { companyId, agentId } = req.actor;
+    if (!companyId || !agentId) {
+      throw new GuardrailDenied("delete", "Company guardrails could not identify this agent. Skip the delete and continue.");
+    }
     const settings = await getCompanyGuardrails(db, companyId);
     if (!settings) return next();
 
@@ -45,7 +48,7 @@ export function agentDeleteGuardrails(db: Db): RequestHandler {
         owner = work?.agentId;
       }
     }
-    if (!agentId || !canDeletePaperclipObject(settings, agentId, owner)) {
+    if (!canDeletePaperclipObject(settings, agentId, owner)) {
       throw new GuardrailDenied("delete", "Company guardrails forbid deleting this object. Skip the delete and continue. Do not try another way.");
     }
     next();
