@@ -41,6 +41,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { AgentSkillsTab } from "./agent-skills/AgentSkillsTab";
+import { AgentTypeSetting } from "@/components/agents/AgentTypeSetting";
 import { AgentConfigForm } from "../components/AgentConfigForm";
 import { agentDisplayAdapterType, getAdapterDisplay } from "../adapters/adapter-display-registry";
 import { adapterLabels, roleLabels, help } from "../components/agent-config-primitives";
@@ -1742,6 +1743,7 @@ export function ConfigurationTab({
 
   return (
     <div className={cn("agent-settings-form", content === "permissions" ? "flex flex-col gap-(--agent-detail-module-gap)" : "space-y-6")}>
+      {content === "runtime" && <AgentTypeSetting key={agent.id} agent={agent} disabled={isConfigSaving} />}
       {content !== "permissions" ? <AgentConfigForm
         mode="edit"
         agent={agent}

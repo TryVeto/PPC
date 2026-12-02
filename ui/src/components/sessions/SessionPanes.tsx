@@ -21,6 +21,7 @@ import {
   useSessionPanes,
   type SessionPane,
 } from "@/lib/session-panes";
+import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { pickDefaultSessionAgent } from "@/lib/sessions";
 import { cn } from "@/lib/utils";
 import { PaperclipLoading } from "@/components/AnimatedPaperclipIcon";
@@ -42,9 +43,10 @@ export const FRESH_PANE_SUGGESTIONS = [
   { label: "Draft today's follow-ups", icon: PenLine },
 ] as const;
 
-/** New sessions from a blank pane go to the Chief of Staff, else the usual default. */
+/** Blank panes use the company default before the Chief of Staff shortcut. */
 export function freshPaneAgent(agents: readonly Agent[], state: Pick<SessionsState, "sessions">): Agent | null {
-  return agents.find((agent) => /chief of staff/i.test(agent.name) && agent.status !== "terminated")
+  return companyDefaultAgent(agents)
+    ?? agents.find((agent) => isPrimaryAgent(agent) && /chief of staff/i.test(agent.name) && agent.status !== "terminated")
     ?? pickDefaultSessionAgent(agents, state.sessions);
 }
 

@@ -6,6 +6,7 @@ import type {
   PauseReason,
   AgentRole,
   AgentStatus,
+  AgentType,
 } from "../constants.js";
 import type {
   CompanyMembership,
@@ -96,6 +97,9 @@ export interface AgentChainOfCommandEntry {
 
 export interface Agent {
   id: string;
+  /** Missing on responses from servers that predate agent types. */
+  agentType?: AgentType;
+  isDefault?: boolean;
   companyId: string;
   name: string;
   urlKey: string;

@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Pencil, X } from "lucide-react";
 import type { Agent } from "@paperclipai/shared";
 import { agentsApi } from "@/api/agents";
 import { describeError } from "@/api/errors";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
+import { queryKeys } from "@/lib/queryKeys";
 import { bindAccount } from "@/lib/account-scope";
 import { aiConnectionsApi } from "@/api/ai-connections";
 import { getAdapterLabel } from "@/adapters/adapter-display-registry";
@@ -13,6 +15,7 @@ import { useCloudHarnessPolicy } from "@/hooks/useCloudHarnessPolicy";
 import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { buildAgentRosterIndex } from "@/lib/agent-roster-filters";
 import { AgentStatusBadge } from "@/components/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -39,7 +42,16 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
   const [editing, setEditing] = useState<Agent[] | null>(null);
   const [notice, setNotice] = useState("");
   const accounts = useQuery({ queryKey: ["ai-connections", companyId], queryFn: () => aiConnectionsApi.list(companyId) });
+  const makeDefault = useMutation({
+    mutationFn: (agentId: string) => agentsApi.makeDefault(agentId, companyId),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.agents.list(companyId) }),
+  });
   const visible = visibleAgents;
+  const groupsByType = [
+    { title: "Primary", rows: visible.filter(isPrimaryAgent) },
+    { title: "Subagents", rows: visible.filter(agent => !isPrimaryAgent(agent)),
+      description: "Other agents call these during a session. Nobody starts a chat with them." },
+  ];
   const rosterIndex = useMemo(() => buildAgentRosterIndex(agents, accounts.data), [agents, accounts.data]);
   const selectable = visible.filter(a => !bulkAgentDisabledReason(a, cloud, harnessPolicy));
   const selectedAgents = useMemo(() => agents.filter(a => selected.includes(a.id) && !bulkAgentDisabledReason(a, cloud, harnessPolicy)), [agents, selected, cloud, harnessPolicy]);
@@ -88,13 +100,19 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
     </div>, document.body)}
     {opening && <p role="status" className="text-sm text-muted-foreground">Loading current agent settings…</p>}
     {openError && <p role="alert" className="text-sm text-destructive">{openError}</p>}
+    {makeDefault.error && <p role="alert" className="text-sm text-destructive">{describeError(makeDefault.error).body}</p>}
     {notice && <p role="status" className="flex items-center gap-2 text-sm"><Check className="size-4" aria-hidden />{notice}</p>}
     <div className="overflow-x-auto"><table aria-label="Agent roster" className="agent-roster w-full text-left text-sm">
       <thead className="text-xs text-muted-foreground [&_th]:px-3 [&_th]:py-3 [&_th]:font-normal"><tr>
         <th className="w-10"><Checkbox aria-label="Select all visible editable agents" checked={all ? true : some ? "indeterminate" : false} disabled={!selectable.length} onCheckedChange={toggleAll} /></th>
-        <th scope="col">{visible.length} {visible.length === 1 ? "agent" : "agents"}</th>{renderChat && <th scope="col"><span className="sr-only">Chat</span></th>}<th scope="col">Status</th><th scope="col">Harness</th><th scope="col">Default model</th><th scope="col">Connection</th>
+        <th scope="col">{visible.length} {visible.length === 1 ? "agent" : "agents"}</th>{renderChat && <th scope="col"><span className="sr-only">Chat</span></th>}<th scope="col">Status</th><th scope="col">Harness</th><th scope="col">Default model</th><th scope="col">Connection</th><th scope="col"><span className="sr-only">Default agent</span></th>
       </tr></thead>
-      <tbody>{visible.map(agent => {
+      {groupsByType.filter(group => group.rows.length > 0).map(group => <tbody key={group.title}>
+        <tr><th scope="rowgroup" colSpan={renderChat ? 8 : 7} className="px-3 py-3">
+          <span className="text-sm font-medium">{group.title}</span>
+          {group.description && <p className="text-xs font-normal text-muted-foreground">{group.description}</p>}
+        </th></tr>
+        {group.rows.map(agent => {
         const metadata = rosterIndex.byAgentId.get(agent.id)!;
         return <tr key={agent.id} data-state={selected.includes(agent.id) ? "selected" : undefined} className="group/agent-row border-t border-border data-[state=selected]:bg-accent/30 hover:bg-accent/50 focus-within:bg-accent/50 [&_td]:px-3 [&_td]:align-middle">
         <td title={bulkAgentDisabledReason(agent, cloud, harnessPolicy)}><Checkbox aria-label={`Select ${agent.name}`} checked={selectedAgents.some(a => a.id === agent.id)} disabled={!!bulkAgentDisabledReason(agent, cloud, harnessPolicy)} onCheckedChange={value => changeSelection(value ? [...new Set([...selected, agent.id])] : selected.filter(id => id !== agent.id))} /></td>
@@ -104,8 +122,15 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
         <td className="whitespace-nowrap text-xs">{metadata.harness.label}</td>
         <td className="text-xs">{metadata.model.label}</td>
         <td className="text-xs">{metadata.connection.label}</td>
+        <td className="whitespace-nowrap">
+          {agent.isDefault ? <Badge variant="secondary">Default</Badge>
+            : isPrimaryAgent(agent) && agent.status !== "terminated" && agent.status !== "pending_approval"
+              ? <Button type="button" variant="ghost" size="sm" aria-label={`Make ${agent.name} default`}
+                  disabled={makeDefault.isPending} onClick={() => makeDefault.mutate(agent.id)}>Make default</Button>
+              : null}
+        </td>
       </tr>;
-      })}</tbody>
+      })}</tbody>)}
     </table></div>
     {!visible.length && <p className="py-8 text-center text-sm text-muted-foreground">No agents match these filters.</p>}
     {editing && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading editor…</p>}><AgentBulkSettingsSheet companyId={companyId} agents={editing} totalSelected={selectedAgents.length} onClose={(updatedIds, complete) => {

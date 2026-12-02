@@ -61,7 +61,7 @@ function useNow(intervalMs = 30_000) {
 export function useNewSession(state: Pick<SessionsState, "agents" | "sessions">) {
   const { openNewIssue } = useDialogActions();
   const agent = pickDefaultSessionAgent(state.agents, state.sessions);
-  return { agent, start: () => openNewIssue({ status: "todo", ...(agent ? { assigneeAgentId: agent.id } : {}) }) };
+  return { agent, start: () => openNewIssue({ status: "todo", session: true, ...(agent ? { assigneeAgentId: agent.id } : {}) }) };
 }
 
 function NewSessionButton({ state, className }: { state: SessionsState; className?: string }) {

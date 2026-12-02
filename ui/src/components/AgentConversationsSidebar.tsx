@@ -8,6 +8,7 @@ import { useLocation, useNavigate } from "@/lib/router";
 import { useSidebar } from "@/context/SidebarContext";
 import { agentRouteRef } from "@/lib/utils";
 import { useQueries } from "@tanstack/react-query";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentsApi } from "@/api/agents";
 import { queryKeys } from "@/lib/queryKeys";
 import { resourceMembershipState, useResourceMemberships } from "@/hooks/useResourceMemberships";
@@ -55,7 +56,7 @@ export function AgentConversationsSidebar({ compact = false, mobileSwitcher = fa
     if (resolvedActive && !conversations.some(agent => agent.id === resolvedActive.id)) conversations.unshift(resolvedActive);
     const listedIds = new Set(conversations.map(agent => agent.id));
     const teammates = roster
-      .filter(agent => !listedIds.has(agent.id) && agent.status !== "terminated"
+      .filter(agent => isPrimaryAgent(agent) && !listedIds.has(agent.id) && agent.status !== "terminated"
         && (!memberships.isSuccess || resourceMembershipState(memberships.data, "agent", agent.id) !== "left"))
       .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));
     return {

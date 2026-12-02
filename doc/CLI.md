@@ -569,7 +569,8 @@ npx paperclipai agent list --company-id <company-id>
 npx paperclipai agent get <agent-id>
 npx paperclipai agent create --company-id <company-id> --payload-json '{"name":"Builder","adapterType":"codex_local"}'
 npx paperclipai agent hire --company-id <company-id> --payload-json '{...}'
-npx paperclipai agent update <agent-id> --payload-json '{"title":"Senior Builder"}'
+npx paperclipai agent update <agent-id> --agent-type subagent --payload-json '{}'
+npx paperclipai agent make-default <agent-id>
 npx paperclipai agent delete <agent-id> --yes
 npx paperclipai agent me
 npx paperclipai agent inbox
@@ -584,6 +585,8 @@ npx paperclipai agent heartbeat:invoke <agent-id>
 npx paperclipai agent claude-login <agent-id>
 npx paperclipai agent local-cli <agent-id-or-shortname> --company-id <company-id>
 ```
+
+`agent create`, `agent hire`, and `agent update` accept `--agent-type primary|subagent` or `agentType` in the JSON payload. New agents are primary by default. `agent list` includes both types and identifies the company default. A board operator can run `agent make-default` on a primary agent.
 
 `agent clear-error` uses the server's existing clear-error action. The server
 checks permissions and the agent state. Use it to clear an error after addressing

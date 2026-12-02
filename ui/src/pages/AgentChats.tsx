@@ -8,6 +8,7 @@ import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useAgentChatNavigation, useOpenAgentChat } from "@/hooks/useAgentChatNavigation";
 import { recordedAgentChatIssueId, useRecentAgentChats } from "@/lib/recent-agent-chats";
 import { Link, useNavigate } from "@/lib/router";
+import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentRouteRef } from "@/lib/utils";
 
 export function AgentChats() {
@@ -32,7 +33,7 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
   const blockingError = agentsView.kind === "error" ? agents.error : sessionView.kind === "error" ? session.error : null;
   const reconnecting = agentsView.kind === "reconnecting" || sessionView.kind === "reconnecting" || chatsView.kind === "reconnecting";
   const firstId = recentIds[0];
-  const firstAgent = agents.data?.find(agent => agent.id === firstId);
+  const firstAgent = agents.data?.find(agent => agent.id === firstId && isPrimaryAgent(agent));
   // An empty chat with an active agent can reopen from the roster alone. A
   // missing agent or a saved issue needs history to validate that visit.
   const needsHistory = !!firstId && (!firstAgent || !!recordedAgentChatIssueId(companyId ?? "", userId, firstId));
@@ -44,15 +45,17 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
       const savedIssueId = recordedAgentChatIssueId(companyId, userId, id);
       // A deleted or inaccessible issue must not silently reopen as a new chat.
       if (savedIssueId && chats.isSuccess && historyIssue?.id !== savedIssueId) return null;
-      if (agent) return `/chats/${encodeURIComponent(agentRouteRef(agent))}`;
+      if (agent && (isPrimaryAgent(agent) || historyIssue)) return `/chats/${encodeURIComponent(agentRouteRef(agent))}`;
       if (historyIssue) return `/chats/${encodeURIComponent(id)}`;
       return null;
     }).find((path): path is string => path !== null)
     : undefined;
-  const primaryAgent = agents.data?.find(agent => agent.id === primary?.primaryAgentId
+  const primaryAgents = (agents.data ?? []).filter(isPrimaryAgent);
+  const defaultAgent = companyDefaultAgent(primaryAgents);
+  const primaryAgent = defaultAgent ?? primaryAgents.find(agent => agent.id === primary?.primaryAgentId
     && agent.status !== "terminated" && agent.status !== "pending_approval");
   const entryPath = recentChatPath ?? (loaded && enabled && !blockingError && !resolvingRecent
-    && agents.isFetched && session.isFetched && !primary?.loading && primaryAgent
+    && agents.isFetched && session.isFetched && (defaultAgent || !primary?.loading) && primaryAgent
     ? `/chats/${encodeURIComponent(agentRouteRef(primaryAgent))}` : undefined);
   useEffect(() => {
     if (entryPath) navigate(entryPath, { replace: true });
@@ -72,7 +75,7 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
     {error ? <QueryErrorState error={error} action="load your chats" onRetry={() => { agentsView.retry(); chatsView.retry(); sessionView.retry(); }} />
       : agents.isPending || session.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading agents…</p>
       : <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {(agents.data ?? []).slice(0, 6).map(agent => <button key={agent.id} type="button" disabled={openingId !== null}
+        {primaryAgents.slice(0, 6).map(agent => <button key={agent.id} type="button" disabled={openingId !== null}
           onClick={async () => {
             setOpeningId(agent.id); setOpenError(null);
             try { await openChat(agent); } catch (error) { setOpenError(error instanceof Error ? error.message : "Couldn’t open chat. Try again."); } finally { setOpeningId(null); }
@@ -82,7 +85,7 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
         </button>)}
       </div>}
     {openError && <p role="alert" className="text-sm text-destructive">{openError}</p>}
-    {agents.data?.length === 0 && <p className="text-sm text-muted-foreground">Add an agent to start a conversation.</p>}
+    {agents.isSuccess && primaryAgents.length === 0 && <p className="text-sm text-muted-foreground">Add an agent to start a conversation.</p>}
     <Button variant="ghost" className="self-start" asChild><Link to="/agents/all">Browse all agents</Link></Button>
   </div>;
 }

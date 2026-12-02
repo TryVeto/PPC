@@ -1,6 +1,7 @@
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { agentChatsApi } from "@/api/agentChats";
 import { agentsApi } from "@/api/agents";
 import { authApi } from "@/api/auth";
@@ -104,9 +105,9 @@ export function AgentChat() {
     creating.current = null;
   }, [selectedCompanyId, userId, agent?.id]);
   useEffect(() => {
-    if (enabled && agent && session.isSuccess && chat.isSuccess)
+    if (enabled && agent && session.isSuccess && chat.isSuccess && (isPrimaryAgent(agent) || chat.data))
       recordAgentChatVisit(agent.companyId, userId, agent.id, chat.data?.id ?? null);
-  }, [enabled, agent?.id, agent?.companyId, userId, session.isSuccess, chat.isSuccess, chat.data?.id]);
+  }, [enabled, agent?.id, agent?.companyId, userId, session.isSuccess, chat.isSuccess, chat.data?.id, agent?.agentType]);
   const ensureIssue = useCallback(async () => {
     if (!agent || !selectedCompanyId) throw new Error("Agent not found");
     if (chat.data) return chat.data;
@@ -158,6 +159,9 @@ export function AgentChat() {
     return (
       <p className="text-sm text-muted-foreground">Loading conversation…</p>
     );
+  if (!chat.data && !isPrimaryAgent(agent)) {
+    return <p className="text-sm text-muted-foreground">Choose a primary agent to start a chat.</p>;
+  }
   return (
     <>
       {greetingError && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">

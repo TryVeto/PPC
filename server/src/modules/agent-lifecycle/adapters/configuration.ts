@@ -22,6 +22,9 @@ export async function updateAgentConfiguration(tx: Db, effects: LifecycleEffects
     !isDeepStrictEqual(current[key as keyof typeof current], value))) {
     throw conflict("Agent configuration changed while saving. Refresh the roster and review the changes again.");
   }
+  if (current.isDefault && data.agentType === "subagent") {
+    throw conflict("Choose another default agent before changing this agent to a subagent.");
+  }
   const patch = await effects.prepareConfiguration(tx, current, data, options);
   assertConfigurationFields(patch);
   const changed = ["adapterType", "adapterConfig", "runtimeConfig", "defaultEnvironmentId"].some(key =>

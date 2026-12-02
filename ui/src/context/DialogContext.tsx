@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { IssueWorkMode } from "@paperclipai/shared";
 
 interface NewIssueDefaults {
+  /** Limit the agent picker to primary agents when starting a session. */
+  session?: boolean;
   status?: string;
   workMode?: IssueWorkMode;
   priority?: string;

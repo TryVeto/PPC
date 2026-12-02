@@ -8,6 +8,7 @@ import {
   connectionRequestInputSchema,
   connectionsSearchInputSchema,
   createApprovalSchema,
+  createAgentSchema,
   createIssueInputSchema,
   issueThreadInteractionContinuationPolicySchema,
   requestCheckboxConfirmationPayloadSchema,
@@ -343,9 +344,16 @@ export function createToolDefinitions(client: PaperclipApiClient): ToolDefinitio
     ),
     makeTool(
       "paperclipListAgents",
-      "List agents in a company",
+      "List primary agents and subagents in a company, including their agentType and isDefault status",
       z.object({ companyId: companyIdOptional }),
       async ({ companyId }) => client.requestJson("GET", `/companies/${client.resolveCompanyId(companyId)}/agents`),
+    ),
+    makeTool(
+      "paperclipCreateAgent",
+      "Create a primary agent or subagent in a company with direct agent creation enabled",
+      createAgentSchema.extend({ companyId: companyIdOptional }),
+      async ({ companyId, ...agent }) =>
+        client.requestJson("POST", `/companies/${client.resolveCompanyId(companyId)}/agents`, { body: agent }),
     ),
     makeTool(
       "paperclipListSkills",

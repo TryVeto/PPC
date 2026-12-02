@@ -4,7 +4,7 @@ import { type BudgetServiceHooks } from "./budgets.js";
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
-import { agents, agentConfigRevisions, agentApiKeys, heartbeatRuns } from "@paperclipai/db";
+import { agents, agentConfigRevisions, agentApiKeys, companies, heartbeatRuns } from "@paperclipai/db";
 import { isUuidLike, normalizeAgentApiKeyScope, normalizeAgentUrlKey, type AgentApiKeyScope } from "@paperclipai/shared";
 
 import { conflict, notFound, unprocessable } from "../errors.js";
@@ -19,6 +19,7 @@ import {
   containsRedactedMarker,
   configPatchFromSnapshot,
 } from "../lib/agent-records.js";
+import { persistActivity, publishActivity } from "./activity-log.js";
 import { createAgentLifecycle } from "./agent-lifecycle.js";
 
 export { hasAgentShortnameCollision, deduplicateAgentName } from "../lib/agent-records.js";
@@ -43,6 +44,32 @@ export function agentService(db: Db, budgetHooks: BudgetServiceHooks = {}) {
     },
 
     getById,
+
+    async makeDefault(companyId: string, id: string, userId: string) {
+      const result = await db.transaction(async tx => {
+        // Serialize replacements so clearing the old default and setting the new
+        // one is atomic even when two operators select different agents.
+        await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for("no key update");
+        const [agent] = await tx.select().from(agents)
+          .where(and(eq(agents.companyId, companyId), eq(agents.id, id))).for("no key update");
+        if (!agent) throw notFound("Agent not found");
+        if (agent.agentType === "subagent") throw unprocessable("A subagent cannot be the company default. Choose a primary agent.");
+        if (agent.status === "terminated" || agent.status === "pending_approval") {
+          throw unprocessable("Choose a primary agent that is approved and has not been terminated.");
+        }
+        if (agent.isDefault) return null;
+
+        const [previous] = await tx.update(agents).set({ isDefault: false })
+          .where(and(eq(agents.companyId, companyId), eq(agents.isDefault, true))).returning({ id: agents.id });
+        await tx.update(agents).set({ isDefault: true }).where(and(eq(agents.companyId, companyId), eq(agents.id, id)));
+        return persistActivity(tx as unknown as Db, {
+          companyId, actorType: "user", actorId: userId, action: "agent.made_default", entityType: "agent", entityId: id,
+          details: { previousDefaultAgentId: previous?.id ?? null },
+        });
+      });
+      if (result) publishActivity(result.publication);
+      return getById(id);
+    },
 
     updatePermissions: async (id: string, permissions: Record<string, unknown> & { canCreateAgents: boolean }, options?: { actorAgentId?: string | null }) => {
       const existing = await getById(id);

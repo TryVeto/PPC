@@ -5,6 +5,7 @@ import { isWaitingToStart } from "../lib/agent-queue-wait";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "@/lib/router";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MoreHorizontal,
@@ -359,7 +360,7 @@ export function SidebarAgents({ streamlined = false }: { streamlined?: boolean }
   const visibleAgents = useMemo(() => {
     const filtered = (agents ?? []).filter(
       (a: Agent) =>
-        a.status !== "terminated" &&
+        isPrimaryAgent(a) && a.status !== "terminated" &&
         (
           !membershipsQuery.isSuccess ||
           resourceMembershipState(membershipsQuery.data, "agent", a.id) !== "left"

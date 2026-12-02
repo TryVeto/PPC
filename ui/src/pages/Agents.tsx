@@ -470,7 +470,7 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
         <AgentBulkRoster key={selectedCompanyId} companyId={selectedCompanyId}
           agents={eligibleAgents}
           visibleAgents={filtered} renderAgent={renderAgentRow} renderStatus={renderAgentStatus}
-          renderChat={agentChat.enabled ? agent => (
+          renderChat={agentChat.enabled ? agent => agent.agentType !== "subagent" && (
             // Use Radix's standard hover delay, isolated from the app's instant provider.
             <TooltipPrimitive.Provider skipDelayDuration={0}>
               <Tooltip>

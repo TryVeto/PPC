@@ -3676,6 +3676,13 @@
       "when": 1796175890485,
       "tag": "0526_chat_rail",
       "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1796176124327,
+      "tag": "0527_agent_types",
+      "breakpoints": true
     }
   ]
 }
