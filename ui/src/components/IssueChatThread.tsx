@@ -232,7 +232,7 @@ import { buildAgentMentionHref } from "@paperclipai/shared";
 import { useComposerStop } from "@/hooks/useComposerStop";
 import { useComposerSubmitKey } from "@/hooks/useComposerSubmitKey";
 import { agentUrl, cn, formatDateTime, formatShortDate } from "../lib/utils";
-import { liveBlueBadge } from "../lib/status-colors";
+import { RunningStatus } from "./StatusBadge";
 import {
   nextWorkMode,
   workModeMetaFor,
@@ -2739,17 +2739,11 @@ function IssueChatAssistantMessage({
                 </Badge>
               ) : null}
               {isRunning ? (
-                // Running chip shares the liveness-blue badge recipe with the
-                // issue header's "Live" badge (one live/running blue).
                 <Badge
                   variant="outline"
-                  className={cn(
-  "text-(length:--text-nano)",
-                    liveBlueBadge,
-                  )}
+                  className="border-(--status-agent-running)/30 bg-(--status-running-background)"
                 >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Running
+                  <RunningStatus />
                 </Badge>
               ) : null}
             </div>

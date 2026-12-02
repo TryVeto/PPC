@@ -166,7 +166,7 @@ import {
 } from "@/components/ui/avatar";
 import { AgentCapsule, AGENT_GRADIENT_COUNT } from "@/components/AgentCapsule";
 import { AgentRunCard } from "@/components/ActiveAgentsPanel";
-import { StatusBadge, IssueStatusBadge } from "@/components/StatusBadge";
+import { StatusBadge, IssueStatusBadge, RunningStatus } from "@/components/StatusBadge";
 import { StatusIcon } from "@/components/StatusIcon";
 import { EnforcementBanner } from "@/components/EnforcementBanner";
 import { ActionCard, ActionCardMobile, BindingsTable } from "@/components/actions/ActionCard";
@@ -1685,13 +1685,7 @@ export function DesignGuide() {
           <div className="text-(--rf-failed)">[12:00:12] ERROR Connection timeout to upstream service</div>
           <div className="text-(--rf-live)">[12:00:12] SYS   Retrying connection in 5s...</div>
           <div className="text-foreground">[12:00:17] INFO  Reconnected successfully</div>
-          <div className="flex items-center gap-1.5">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-(--rf-live) animate-pulse" />
-              <span className="inline-flex h-full w-full rounded-full bg-(--rf-live)" />
-            </span>
-            <span className="text-(--rf-live)">Live</span>
-          </div>
+          <RunningStatus watching />
         </div>
       </Section>
 

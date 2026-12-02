@@ -163,7 +163,7 @@ function touchCenter(a: React.Touch, b: React.Touch, container: HTMLDivElement):
 import { getAdapterLabel } from "../adapters/adapter-display-registry";
 
 const statusDotColor: Record<string, string> = {
-  running: "var(--hex-22d3ee)",
+  running: "var(--status-agent-running)",
   active: "var(--hex-4ade80)",
   paused: "var(--hex-facc15)",
   idle: "var(--hex-facc15)",

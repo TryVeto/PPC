@@ -7,11 +7,12 @@ import {
   externalObjectIconForKey,
 } from "../lib/external-objects";
 import { externalObjectStatusBadge, externalObjectStatusBadgeDefault } from "../lib/status-colors";
+import { RunningStatus } from "./StatusBadge";
 import { cn } from "../lib/utils";
 
 interface ExternalObjectStatusSummaryProps {
   summary: ExternalObjectSummary | null | undefined;
-  /** Compact mode trims everything down to the icon + count, no label text. */
+  /** Compact mode reduces padding; running keeps its visible label. */
   compact?: boolean;
   className?: string;
 }
@@ -75,7 +76,7 @@ export function ExternalObjectStatusSummary({
       data-external-status={category}
       data-external-tone={tone}
     >
-      <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
+      {category === "running" ? <RunningStatus /> : <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />}
       <span>{dominantCount > 0 ? dominantCount : total}</span>
     </span>
   );

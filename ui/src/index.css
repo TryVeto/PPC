@@ -515,17 +515,16 @@
   --pill-guy-alive-bottom: #ff0000;
 
   /* Status colors — one base hue per status, consumed by the agent / task
-     status chips and the task status icons. Mode-independent: the `.status-chip`,
-     `.status-fill` and inline icon helpers derive the light vs dark
-     fill/text/border from these via color-mix, so a single hue covers both
-     modes. Values mirror the PAP-75 brand palette (gray inert, blue liveness,
-     amber queued, violet review, green done, red blocked). */
+     status chips and the task status icons. The `.status-chip`, `.status-fill`
+     and inline icon helpers derive their fill/text/border via color-mix.
+     Running has an explicit light/dark tone to stay distinct from blue Open. */
   --status-agent-idle: #a8aeb2;
-  --status-agent-running: #2563eb;
+  --status-agent-running: var(--color-teal-700);
+  --status-running-background: color-mix(in oklab, var(--status-agent-running) 9%, transparent);
   --status-agent-paused: #f59e0b;
   --status-agent-error: #dc2626;
   /* Dashboard agent card: translucent running treatment from the Paper design. */
-  --dashboard-run-accent: oklch(62.3% 0.214 259.815);
+  --dashboard-run-accent: var(--status-agent-running);
   --dashboard-run-background: color-mix(in oklab, var(--dashboard-run-accent) 4%, transparent);
   --dashboard-run-border: color-mix(in oklab, var(--dashboard-run-accent) 25%, transparent);
   --dashboard-list-leading-width: calc(var(--spacing) * 6);
@@ -871,6 +870,8 @@
 }
 
 .dark {
+  --status-agent-running: var(--color-teal-300);
+  --status-running-background: color-mix(in oklab, var(--status-agent-running) 12%, transparent);
   --background: oklch(0.205 0 0);
   --foreground: oklch(0.985 0 0);
   --artifact-shadow-sheet: drop-shadow(0 3.406px 10px rgba(26, 26, 26, 0.18));
@@ -2056,11 +2057,7 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   }
 }
 
-/* RunTranscriptView live-tail motion (PAP-461, A3). The experimental chat-style
-   view streams its live output through RunTranscriptView; these token-driven
-   classes replace the raw Tailwind `animate-in … duration-300` / `animate-ping`
-   the tail used so its streaming affordances honor --motion-* retuning AND the
-   reduced-motion override below, exactly like the rest of the redesign. */
+/* RunTranscriptView live-tail entry motion (PAP-461, A3). */
 @keyframes tc-stream-block-in {
   from { opacity: 0; transform: translateY(0.25rem); }
   to   { opacity: 1; transform: translateY(0); }
@@ -2068,14 +2065,6 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
 
 .tc-stream-block-enter {
   animation: tc-stream-block-in var(--motion-tool-enter) var(--motion-ease-standard) both;
-}
-
-@keyframes tc-live-ping {
-  75%, 100% { transform: scale(2); opacity: 0; }
-}
-
-.tc-live-ping {
-  animation: tc-live-ping var(--motion-approval-pulse) var(--motion-ease-standard) infinite;
 }
 
 .paperclip-markdown.task-chat-reasoning-markdown,
@@ -2120,8 +2109,7 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tc-stream-block-enter,
-  .tc-live-ping {
+  .tc-stream-block-enter {
     animation: none;
   }
 }
@@ -2247,22 +2235,10 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   }
 }
 
-/* Agent heartbeat capsule motion (PAP-75).
-   `hb-pulse` marks a running agent (live); `hb-blink` marks a broken agent
-   (error). The blink alternates the fill between brand red and the page
-   background so the capsule reads as a faltering heartbeat. */
-@keyframes hb-pulse {
-  0%, 100% { opacity: 0.4; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1); }
-}
-
+/* The error capsule alternates between brand red and the page background. */
 @keyframes hb-blink {
   0%, 49.9% { background-color: #DC2626; }
   50%, 100% { background-color: var(--background); }
-}
-
-.hb-pulse {
-  animation: hb-pulse 1.6s ease-in-out infinite;
 }
 
 .hb-blink {
@@ -2270,7 +2246,6 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hb-pulse,
   .hb-blink {
     animation: none;
   }

@@ -3,6 +3,7 @@ import { NavLink } from "@/lib/router";
 import type { IssueNavigationPrefetchHandlers } from "@/hooks/useIssueNavigationPrefetch";
 import { SIDEBAR_SCROLL_RESET_STATE } from "../lib/navigation-scroll";
 import { cn } from "../lib/utils";
+import { RunningStatus } from "./StatusBadge";
 import { useSidebar } from "../context/SidebarContext";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -85,17 +86,17 @@ export function SidebarNavItem({
 
   if (compact) {
     // One status dot at most, in the colour of its meaning: red failed,
-    // blue live, amber waits on you, otherwise the neutral ink.
+    // teal running, amber waits on you, otherwise the neutral ink.
     const dotClass = alert || (hasBadge && badgeTone === "danger")
       ? "bg-(--rf-failed)"
       : hasLive
-        ? "bg-(--rf-live)"
+        ? "bg-(--status-agent-running)"
         : hasBadge
           ? badgeTone === "warning" ? "bg-(--rf-held)" : "bg-foreground"
           : null;
     const srStatus = [
       hasBadge ? (badgeLabel ? `${badge} ${badgeLabel}` : String(badge)) : null,
-      hasLive ? `${liveCount} live` : null,
+      hasLive ? `${liveCount} running` : null,
     ].filter(Boolean).join(", ");
     return (
       <HotkeyTooltip label={label} keys={shortcut}>
@@ -180,12 +181,7 @@ export function SidebarNavItem({
       {(hasLive || liveAccessory) && (
         <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           {liveAccessory}
-          {hasLive && (
-            <>
-              <span className="inline-flex h-1.5 w-1.5 rounded-full bg-(--rf-live)" aria-hidden="true" />
-              <span className="text-(length:--text-micro) font-medium tabular-nums text-(--rf-live)">{liveCount} live</span>
-            </>
-          )}
+          {hasLive && <RunningStatus className="tabular-nums" count={liveCount} />}
         </span>
       )}
       {hasBadge && badgeStyle === "dot" && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-current"

@@ -20,6 +20,7 @@ import { Link } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { timeAgo } from "@/lib/timeAgo";
 import { Button } from "@/components/ui/button";
+import { RunningStatus } from "../StatusBadge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -423,7 +424,7 @@ export function LoopRow({ routine, href, owner, recentRuns, recentRunsCapped = f
             <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
               <span className="truncate">{routine.title}</span>
               {stateLabel ? <span className="shrink-0 text-xs font-normal text-(--rf-ink-3)">{stateLabel}</span> : null}
-              {running ? <span role="img" aria-label="Running" className="size-1.5 shrink-0 rounded-full bg-(--rf-live)" /> : null}
+              {running && <RunningStatus />}
             </span>
             {summary ? <span className="truncate text-xs text-muted-foreground">{summary}</span> : null}
           </span>

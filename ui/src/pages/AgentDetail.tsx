@@ -48,7 +48,7 @@ import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { useAdapterCapabilities } from "@/adapters/use-adapter-capabilities";
 import { MarkdownEditor } from "../components/MarkdownEditor";
 import { assetsApi } from "../api/assets";
-import { StatusBadge } from "../components/StatusBadge";
+import { RunningStatus, StatusBadge } from "../components/StatusBadge";
 import { AgentLifecycleStatus, useAgentLifecycleStatus } from "../components/AgentLifecycleStatus";
 import { MarkdownBody } from "../components/MarkdownBody";
 import { CopyText } from "../components/CopyText";
@@ -86,7 +86,6 @@ import {
   XCircle,
   Clock,
   Timer,
-  Loader2,
   Slash,
   RotateCcw,
   Plus,
@@ -195,7 +194,6 @@ const AgentAdvancedTab = lazy(() => import("./AgentAdvancedTab").then(module => 
 const runStatusIcons: Record<string, { icon: typeof CheckCircle2; color: string }> = {
   succeeded: { icon: CheckCircle2, color: "text-(--rf-done)" },
   failed: { icon: XCircle, color: "text-(--rf-failed)" },
-  running: { icon: Loader2, color: "text-(--rf-live)" }, // Gallery feedback r1: running = status blue, not cyan.
   queued: { icon: Clock, color: "text-(--rf-held)" },
   scheduled_retry: { icon: Clock, color: "text-(--rf-live)" },
   timed_out: { icon: Timer, color: "text-(--rf-held)" },
@@ -937,13 +935,9 @@ export function AgentDetail() {
           {mobileLiveRun && (
             <Link
               to={`/agents/${canonicalAgentRef}/runs/${mobileLiveRun.id}`}
-              className="sm:hidden flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-(--rf-live-bg) hover:bg-(--rf-live-bg) transition-colors no-underline"
+              className={cn("flex items-center gap-1.5 rounded-full px-2 py-0.5 no-underline sm:hidden", mobileLiveRun.status === "running" ? "bg-(--status-running-background)" : "bg-muted")}
             >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-(--rf-live)" />
-              </span>
-              <span className="text-(length:--text-micro) font-medium text-(--rf-live)">Live</span>
+              {mobileLiveRun.status === "running" ? <RunningStatus /> : <span className="text-xs text-muted-foreground">Queued</span>}
             </Link>
           )}
         </AgentActionButtons>
@@ -1341,12 +1335,6 @@ function LatestRunCard({
           className="no-underline"
         >
           <h3 className="flex items-center gap-2 text-sm font-medium transition-colors hover:text-foreground">
-            {isLive && (
-              <span className="relative flex h-2 w-2">
-                <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-(--rf-live)" />
-              </span>
-            )}
             <span>{isLive ? "Live Run" : "Latest Run"}</span>
             <span className="font-mono text-xs font-normal text-muted-foreground">
               &middot; {run.id.slice(0, 8)}
@@ -1363,7 +1351,7 @@ function LatestRunCard({
         )}
       >
         <div className="flex items-center gap-2">
-          <StatusIcon className={cn("h-3.5 w-3.5", statusInfo.color, run.status === "running" && "animate-spin")} />
+          {run.status !== "running" && <StatusIcon className={cn("h-3.5 w-3.5", statusInfo.color)} />}
           <StatusBadge status={run.status} />
           {task ? (
             <>
@@ -2882,7 +2870,7 @@ function RunListItem({ run, isSelected, agentId }: { run: HeartbeatRun; isSelect
       )}
     >
       <div className="flex items-center gap-2">
-        <StatusIcon className={cn("h-3.5 w-3.5 shrink-0", statusInfo.color, run.status === "running" && "animate-spin")} />
+        {run.status === "running" ? <RunningStatus /> : <StatusIcon className={cn("h-3.5 w-3.5 shrink-0", statusInfo.color)} />}
         <span className="font-mono text-xs text-muted-foreground">
           {run.id.slice(0, 8)}
         </span>

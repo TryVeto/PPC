@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CompactIssue, HeartbeatRun } from "@paperclipai/shared";
 import { heartbeatsApi } from "@/api/heartbeats";
 import { issuesApi } from "@/api/issues";
+import { RunningStatus } from "../StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useRetryNowMutation } from "@/hooks/useRetryNowMutation";
 import { formatMonitorOffset } from "@/lib/issue-monitor";
@@ -108,12 +109,13 @@ export function NowPanel({ liveRuns, issueById, history }: {
                     <Link to={issue ? `/issues/${issue.identifier ?? issue.id}` : `/agents/${run.agentId}/runs/${run.id}`}
                       className="flex items-start gap-2.5 px-4 py-3 text-sm text-inherit no-underline transition-colors hover:bg-accent/50"
                     >
-                      <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", running ? "hb-pulse bg-(--rf-live)" : "bg-(--rf-held)")} />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-words font-medium">{issue?.title ?? run.triggerDetail ?? "Agent run"}</span>
-                        <span className="text-xs tabular-nums text-muted-foreground">
-                          {run.agentName} · {running && run.startedAt ? `started ${timeAgo(run.startedAt)}` : `${running ? "running since" : "queued"} ${timeAgo(run.createdAt)}`}
-                          {spend !== undefined && ` · ${formatCents(spend)} so far`}
+                        <span className="flex flex-wrap items-baseline gap-x-1.5 text-xs tabular-nums text-muted-foreground">
+                          {running ? <RunningStatus /> : <span className="text-(--rf-held)">Queued</span>}
+                          <span>{run.agentName} · {timeAgo(run.startedAt ?? run.createdAt)}
+                            {spend !== undefined && ` · ${formatCents(spend)} so far`}
+                          </span>
                         </span>
                         {latest && <span className="line-clamp-2 break-words text-xs text-muted-foreground" title={latest}>Latest: {latest}</span>}
                       </span>

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Puzzle, ArrowLeft, ShieldAlert, ActivitySquare, CheckCircle, XCircle, Loader2, Clock, Cpu, Webhook, CalendarClock, AlertTriangle, FolderOpen, Save } from "lucide-react";
 import type { PluginLocalFolderDeclaration } from "@paperclipai/shared";
 import { useCompany } from "@/context/CompanyContext";
+import { RunningStatus } from "@/components/StatusBadge";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useManagedSandboxOnly } from "@/hooks/useManagedSandboxOnly";
 import { Link, Navigate, useParams } from "@/lib/router";
@@ -1221,16 +1222,15 @@ function formatTimestamp(epochMs: number): string {
  * Status indicator dot for job run statuses.
  */
 function JobStatusDot({ status }: { status: string }) {
+  if (status === "running") return <RunningStatus />;
   const colorClass =
     status === "success" || status === "succeeded"
       ? "bg-(--rf-done)"
       : status === "failed"
         ? "bg-(--rf-failed)"
-        : status === "running"
-          ? "bg-(--rf-live) animate-pulse"
-          : status === "cancelled"
-            ? "bg-gray-400"
-            : "bg-(--rf-held)"; // queued, pending
+        : status === "cancelled"
+          ? "bg-gray-400"
+          : "bg-(--rf-held)"; // queued, pending
   return (
     <span
       className={`inline-block h-2 w-2 rounded-full shrink-0 ${colorClass}`}

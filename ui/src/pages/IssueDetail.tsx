@@ -230,7 +230,7 @@ import {
   visibleRunCostUsd,
   visibleRunTokenTotal,
 } from "../lib/utils";
-import { liveBlueBadge } from "../lib/status-colors";
+import { RunningStatus } from "../components/StatusBadge";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { ProjectTile } from "../components/ProjectTile";
 import { InlineEditor } from "../components/InlineEditor";
@@ -7964,13 +7964,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
         ) : hasLiveRuns && (
           <Badge
             variant="outline"
-            className={cn("gap-1.5 text-(length:--text-nano)", liveBlueBadge)}
+            className="border-(--status-agent-running)/30 bg-(--status-running-background)"
           >
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-(--rf-live)" />
-            </span>
-            Live
+            <RunningStatus />
           </Badge>
         )}
 

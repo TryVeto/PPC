@@ -1,8 +1,8 @@
 import type { AgentStatus } from "@paperclipai/shared";
 import { cn } from "@/lib/utils";
+import { RunningStatus } from "../StatusBadge";
 
 const appearances = {
-  working: { label: "Working", className: "bg-(--status-agent-running) motion-safe:animate-pulse" },
   idle: { label: "Idle", className: "bg-(--status-agent-idle)" },
   paused: { label: "Paused", className: "bg-(--status-agent-paused)" },
   error: { label: "Error", className: "bg-(--status-agent-error)" },
@@ -11,8 +11,8 @@ const appearances = {
 };
 
 export function AgentChatStatusDot({ status, working }: { status: AgentStatus; working: boolean }) {
-  const appearance = working ? appearances.working
-    : appearances[status === "active" || status === "running" ? "idle" : status];
+  if (working) return <RunningStatus />;
+  const appearance = appearances[status === "active" || status === "running" ? "idle" : status];
   return <span role="img" aria-label={appearance.label} title={appearance.label}
     className={cn("inline-block size-2 shrink-0 rounded-full", appearance.className)} />;
 }

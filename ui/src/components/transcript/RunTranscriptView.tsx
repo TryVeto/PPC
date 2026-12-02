@@ -4,6 +4,7 @@ import type { ToolRunDecision } from "@paperclipai/shared";
 import { MarkdownBody, type MarkdownExternalReferenceMap } from "../MarkdownBody";
 import { cn, formatTokens } from "../../lib/utils";
 import { runningLabelText } from "../../lib/status-colors";
+import { RunningStatus } from "../StatusBadge";
 import {
   Check,
   ChevronDown,
@@ -934,10 +935,7 @@ function TranscriptMessageBlock({
       </MarkdownBody>
       {block.streaming && (
         <div className="mt-2 inline-flex items-center gap-1 text-(length:--text-nano) font-medium italic text-muted-foreground">
-          <span className="relative flex h-1.5 w-1.5">
-            <span className="tc-live-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-70" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" />
-          </span>
+          <span className="size-1.5 rounded-full bg-current" aria-hidden />
           Streaming
         </div>
       )}
@@ -1200,7 +1198,6 @@ function TranscriptCommandGroup({
                 isRunning
                   ? "border-(--rf-live)/25 bg-blue-500/[0.08] text-(--rf-live)"
                   : "border-border/70 bg-background text-foreground/55",
-                isRunning && "animate-pulse",
               )}
             >
               <TerminalSquare className="h-3.5 w-3.5" />
@@ -1340,7 +1337,6 @@ function TranscriptToolGroup({
                     : isItemError
                       ? "border-(--rf-failed)/25 bg-red-500/[0.08] text-(--rf-failed)"
                       : "border-border/70 bg-background text-foreground/55",
-                  isItemRunning && "animate-pulse",
                 )}
               >
                 <ToolFamilyIcon name={item.name} className="h-3.5 w-3.5" />
@@ -1440,13 +1436,8 @@ function TranscriptActivityRow({
 }) {
   return (
     <div className="flex items-start gap-2">
-      {block.status === "completed" ? (
+      {block.status === "completed" && (
         <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--rf-done)" />
-      ) : (
-        <span className="relative mt-1 flex h-2.5 w-2.5 shrink-0">
-          <span className="tc-live-ping absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-70" />
-          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-(--rf-live)" />
-        </span>
       )}
       <div className={cn(
         "break-words text-foreground/80",
@@ -1454,6 +1445,7 @@ function TranscriptActivityRow({
       )}>
         {block.name}
       </div>
+      {block.status !== "completed" && <RunningStatus />}
     </div>
   );
 }

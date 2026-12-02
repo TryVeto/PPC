@@ -32,7 +32,7 @@ export const externalObjectCategoryIcon: Record<string, LucideIcon> = {
   unknown: CircleDashed,
   open: CircleDot,
   waiting: Clock,
-  running: CirclePlay,
+  running: Circle,
   succeeded: CheckCircle2,
   failed: XCircle,
   blocked: AlertOctagon,

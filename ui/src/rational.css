@@ -173,7 +173,6 @@ html.dark .coordinator-workspace {
   --status-task-icon-blocked: var(--rf-failed);
   --status-task-icon-cancelled: var(--rf-ink-3);
   --status-agent-idle: var(--rf-ink-3);
-  --status-agent-running: var(--rf-live);
   --status-agent-paused: var(--rf-held);
   --status-agent-error: var(--rf-failed);
 

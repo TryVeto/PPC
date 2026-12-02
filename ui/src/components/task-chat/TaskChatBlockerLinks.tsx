@@ -259,7 +259,7 @@ export function TaskChatLiveWorkLinks({
     >
       <div className="flex items-center gap-1.5 font-medium">
         <span className="flex h-3.5 w-3.5 items-center justify-center" aria-hidden>
-          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-(--rf-live)" />
+          <span className="h-2.5 w-2.5 rounded-full bg-(--status-agent-running)" />
         </span>
         {heading}
       </div>

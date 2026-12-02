@@ -175,7 +175,7 @@ describe("external-objects helpers", () => {
     expect(externalObjectIconForCategory("failed").displayName ?? "").toMatch(/XCircle|X/);
     expect(externalObjectIconForCategory("auth_required").displayName ?? "").toMatch(/KeyRound|Key/);
     expect(externalObjectIconForCategory("unreachable").displayName ?? "").toMatch(/CloudOff|Cloud/);
-    expect(externalObjectIconForCategory("running").displayName ?? "").toBe("CirclePlay");
+    expect(externalObjectIconForCategory("running")).not.toBe(externalObjectIconForCategory("open"));
   });
 
   it("maps provider-controlled icon keys through host-owned icons", () => {
