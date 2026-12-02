@@ -53,10 +53,12 @@ export function CostRunsTable({ companyId, from, to, reportFrom, reportTo, agent
   const runs = useInfiniteQuery({
     queryKey: [...queryKeys.costs(companyId, reportFrom, reportTo), "events", filters],
     initialPageParam: { offset: 0, from, to },
-    queryFn: async ({ pageParam }) => ({
-      ...await costsApi.events(companyId, pageParam.from, pageParam.to, { ...filters, offset: pageParam.offset }),
-      bounds: { from: pageParam.from, to: pageParam.to },
-    }),
+    queryFn: async ({ pageParam }) => {
+      const { offset } = pageParam;
+      // A refresh can reuse the saved first page parameter. Start it with the current range.
+      const bounds = offset === 0 ? { from, to } : { from: pageParam.from, to: pageParam.to };
+      return { ...await costsApi.events(companyId, bounds.from, bounds.to, { ...filters, offset }), bounds };
+    },
     getNextPageParam: (page) => page.nextOffset === null ? undefined : { ...page.bounds, offset: page.nextOffset },
   });
   const agentOptions = useMemo(() => {
