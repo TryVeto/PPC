@@ -196,3 +196,23 @@ echo "deploy queue listener discovery checks passed"
 [[ "$(cat "$scratch/wrapper-kills")" == 456 ]]
 grep -q 'BLOCKED retiring PPC processes did not exit after SIGKILL' "$scratch/wrapper-shutdown.log"
 echo "deploy queue bounded shutdown checks passed"
+
+# The drained hot-restart request runs from the prepared release, which has its
+# own dependencies, never from the deploy checkout (which may have none).
+(
+  releases="$scratch/releases"
+  checkout="$scratch/checkout-without-deps"
+  sha=0123456789012345678901234567890123456789
+  mkdir -p "$releases/$sha" "$checkout"
+  identify_server() { listener=123; }
+  wait_for_idle() { :; }
+  node() { printf '%s|%s\n' "$PWD" "$*" > "$scratch/hot-restart-call"; }
+  if (arm_restart "$sha") 2>/dev/null; then
+    echo "Armed a restart from a release that is not prepared" >&2
+    exit 1
+  fi
+  touch "$releases/$sha/.deploy-ready"
+  arm_restart "$sha"
+  [[ "$(cat "$scratch/hot-restart-call")" == "$releases/$sha|cli/node_modules/tsx/dist/cli.mjs scripts/request-hot-restart.ts --server-pid 123 --drain-required" ]]
+)
+echo "deploy queue arms the hot restart from the prepared release"
