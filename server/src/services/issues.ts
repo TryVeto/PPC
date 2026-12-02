@@ -13824,6 +13824,8 @@ export function issueService(db: Db) {
         createdAt?: Date | string | null;
         agentChatReceipt?: boolean;
         clientRequestId?: string;
+        /** Server-only channel timeline projection for a reply. */
+        channelReplySharedTo?: string;
         proactiveChatMessage?: { sourceTaskId: string; userId: string };
         /** Server-only: authenticated Paperclip messages also belong in the Slack thread. */
         mirrorToSlack?: boolean;
@@ -13916,6 +13918,9 @@ export function issueService(db: Db) {
       }
       if (options?.metadata?.agentChatReceipt || options?.metadata?.agentChatStopped) {
         throw forbidden("Agent Chat turn metadata is server-owned");
+      }
+      if (options?.metadata?.channelReplySharedTo) {
+        throw forbidden("Channel reply sharing is server-owned");
       }
       if (options?.metadata?.chatMessage && !options.proactiveChatMessage) {
         throw forbidden("Chat message provenance is server-owned");
@@ -14081,6 +14086,10 @@ export function issueService(db: Db) {
             actor.onBehalfOfUserId,
           )
         : null;
+      const agentChatReceipt = options?.agentChatReceipt && actor.userId && issue.conversationAgentId
+        ? { agentId: issue.conversationAgentId }
+        : undefined;
+      const channelReplySharedTo = options?.channelReplySharedTo;
       const metadata = issueCommentMetadataSchema
         .nullable()
         .parse(
@@ -14089,8 +14098,13 @@ export function issueService(db: Db) {
                 options?.metadata ?? null,
                 options?.authorizationReason,
               )
-            : options?.agentChatReceipt && actor.userId && issue.conversationAgentId
-              ? { version: 1, sections: [], agentChatReceipt: { agentId: issue.conversationAgentId } }
+            : agentChatReceipt || channelReplySharedTo
+              ? {
+                  version: 1,
+                  sections: [],
+                  ...(agentChatReceipt ? { agentChatReceipt } : {}),
+                  ...(channelReplySharedTo ? { channelReplySharedTo } : {}),
+                }
               : (options?.metadata ?? null),
         );
       let comment: typeof issueComments.$inferSelect | null = null;
