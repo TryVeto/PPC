@@ -3044,7 +3044,7 @@ export function heartbeatService(
       let { mergedConfig, configSnapshot } = executionConfiguration;
       const { runScopedMentionedSkillKeys, githubSelection, useHostGitHub,
         resolvedConfig, configuredTaskEnvironment, secretKeys, secretManifest,
-        runtimeSkillEntries, nativeRunnerPreparationSpans, agentIdentity, observability,
+        runtimeSkillEntries, nativeRunnerPreparationSpans, agentIdentity, observability, requiredRuntimeSkillKeys, prepareDeferredSkillSources,
       } = executionConfiguration;
       let { runtimeConfig } = executionConfiguration;
       const resolvedFailureSecrets = readFailureReportSecrets();
@@ -3768,6 +3768,8 @@ export function heartbeatService(
           config: {
             runtimeConfig,
             runtimeSkillEntries,
+            requiredRuntimeSkillKeys,
+            prepareDeferredSkillSources,
             runScopedMentionedSkillKeys,
             configuredSecretNames: configuredSecretEnvironment(
               configuredEnvironmentProjection(configuredTaskEnvironment, secretKeys),
