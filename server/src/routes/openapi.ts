@@ -106,6 +106,7 @@ import {
   updateIssueSchema,
   stalledReviewDecisionSchema,
   createIssueLabelSchema,
+  updateIssueLabelSchema,
   addIssueCommentSchema,
   checkoutIssueSchema,
   linkIssueApprovalSchema,
@@ -5481,6 +5482,48 @@ registry.registerPath({
   summary: "Delete a label",
   request: { params: z.object({ labelId: z.string() }) },
   responses: { 200: r.ok(), 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/api/labels/{labelId}",
+  tags: ["issues"],
+  summary: "Update a label",
+  description: "Changes a label's name, color, description, group (one level deep) or whether Jev may add it to new tasks.",
+  request: { params: z.object({ labelId: z.string() }), body: jsonBody(updateIssueLabelSchema) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 404: r.notFound, 422: r.unprocessable },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/labels/auto-status",
+  tags: ["issues"],
+  summary: "Show whether Jev can label new tasks",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/labels/auto-backfill",
+  tags: ["issues"],
+  summary: "Queue recent unlabeled tasks for Jev",
+  description: "Board only. Queues up to `limit` (1 to 200, default 50) tasks Jev has not labeled yet.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    body: jsonBody(z.object({ limit: z.number().int().min(1).max(200).optional() })),
+  },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/issues/{id}/labels/auto",
+  tags: ["issues"],
+  summary: "Ask Jev to label a task now",
+  description: "Board only. Runs Jev on the task again; Jev only adds labels.",
+  request: { params: z.object({ id: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
 });
 
 // ─── Projects ────────────────────────────────────────────────────────────────

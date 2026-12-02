@@ -134,6 +134,12 @@ export interface IssueLabel {
   companyId: string;
   name: string;
   color: string;
+  /** What the label means; Jev reads it. Older rows and callers may omit it. */
+  description?: string | null;
+  /** Group this label sits under. One level of nesting. */
+  parentId?: string | null;
+  /** False when Jev must never add this label. */
+  autoApply?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

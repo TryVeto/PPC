@@ -125,6 +125,7 @@ import {
   createIssueThreadInteractionSchema,
   createIssueWorkProductSchema,
   createIssueLabelSchema,
+  updateIssueLabelSchema,
   createAcceptedPlanDecompositionSchema,
   checkoutIssueSchema,
   createDocumentAnnotationCommentSchema,
@@ -350,6 +351,7 @@ import {
   STALE_REOPEN_PENDING_CONSUMPTION_GRACE_MS,
 } from "../services/execution-workspaces.js";
 import { decisionTrainingService } from "../services/decision-training.js";
+import { issueAutoLabelService, queueAutoLabelBackfill } from "../services/issue-auto-labels.js";
 import { feedbackService } from "../services/feedback.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
 import {
@@ -9370,6 +9372,65 @@ export function issueRoutes(
       res.status(201).json(label);
     },
   );
+
+  router.patch(
+    "/labels/:labelId",
+    validate(updateIssueLabelSchema),
+    async (req, res) => {
+      const labelId = req.params.labelId as string;
+      const existing = await getAccessibleResource(
+        req,
+        res,
+        svc.getLabelById(labelId),
+        "Label not found",
+      );
+      if (!existing) return;
+      const updated = await svc.updateLabel(labelId, req.body);
+      if (!updated) {
+        res.status(404).json({ error: "Label not found" });
+        return;
+      }
+      const actor = getActorInfo(req);
+      await logActivity(db, {
+        companyId: updated.companyId,
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        agentId: actor.agentId,
+        runId: actor.runId,
+        agentApiKeyId: actor.agentApiKeyId,
+        action: "label.updated",
+        entityType: "label",
+        entityId: updated.id,
+        details: { name: updated.name, changes: Object.keys(req.body) },
+      });
+      res.json(updated);
+    },
+  );
+
+  router.get("/companies/:companyId/labels/auto-status", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    res.json(await issueAutoLabelService(db).status(companyId));
+  });
+
+  router.post("/companies/:companyId/labels/auto-backfill", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    assertBoard(req);
+    const rawLimit = Number((req.body as { limit?: unknown } | undefined)?.limit ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+    const queued = await queueAutoLabelBackfill(db, companyId, limit);
+    res.json({ queued: queued ?? 0, running: queued !== null });
+  });
+
+  router.post("/issues/:id/labels/auto", async (req, res) => {
+    const id = req.params.id as string;
+    const issue = await getAccessibleResource(req, res, svc.getById(id), "Issue not found");
+    if (!issue) return;
+    assertBoard(req);
+    const result = await issueAutoLabelService(db).labelIssue(issue.companyId, issue.id, { force: true });
+    res.json(result);
+  });
 
   router.delete("/labels/:labelId", async (req, res) => {
     const labelId = req.params.labelId as string;

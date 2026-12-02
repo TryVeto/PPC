@@ -129,6 +129,7 @@ const SettingsUsage = lazy(() => import("./pages/SettingsUsage").then((module) =
 const SettingsAppearance = lazy(() => import("./pages/SettingsAppearance").then((module) => ({ default: module.SettingsAppearance })));
 const SettingsSnippets = lazy(() => import("./pages/SettingsSnippets").then((module) => ({ default: module.SettingsSnippets })));
 const CompanyInstructions = lazy(() => import("./pages/CompanyInstructions").then((module) => ({ default: module.CompanyInstructions })));
+const CompanyLabels = lazy(() => import("./pages/CompanyLabels").then((module) => ({ default: module.CompanyLabels })));
 const CompanyEnvironments = lazy(() => import("./pages/CompanyEnvironments").then((module) => ({ default: module.CompanyEnvironments })));
 const CompanySettingsPluginPage = lazy(() => import("./pages/CompanySettingsPluginPage").then((module) => ({ default: module.CompanySettingsPluginPage })));
 const CompanyAccess = lazy(() => import("./pages/CompanyAccess").then((module) => ({ default: module.CompanyAccess })));
@@ -219,6 +220,7 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="company/settings/usage" element={<SettingsUsage />} />
       <Route path="company/settings/appearance" element={<SettingsAppearance />} />
       <Route path="company/settings/snippets" element={<SettingsSnippets />} />
+      <Route path="company/settings/labels" element={<CompanyLabels />} />
       <Route path="company/settings/environments" element={<Navigate to="/company/settings/instance/environments" replace />} />
       <Route path="company/settings/cloud-upstream" element={<Navigate to="/company/export" replace />} />
       <Route element={<HiddenSettingsPageGate pageKey="company.members" />}>

@@ -71,6 +71,7 @@ import { DELIVERY_QUEUES } from "./services/delivery-work-notifications.js";
 import { registerBudgetEnforcementWork, registerCostAccountingWork } from "./services/budget-enforcement-worker.js";
 import { startAgentRoomEngine } from "./services/agent-rooms.js";
 import { startChannelThreadEngine } from "./services/channel-thread-engine.js";
+import { startIssueAutoLabeler } from "./services/issue-auto-labels.js";
 import { caseHandoffDeliveryService } from "./services/case-handoff-delivery.js";
 import { registerScheduledWork } from "./services/scheduled-work.js";
 import type { createDeliveryWorkCoordinator } from "./services/delivery-work-coordinator.js";
@@ -1612,6 +1613,13 @@ async function startServerWithDatabaseTeardown(
     isPaused: () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped,
   });
   server.on("close", stopChannelThreadEngine);
+  // Jev adds fitting labels to each new task; people can still edit them by hand.
+  // Its queue and retry deadlines live on the shared delivery coordinator.
+  const issueAutoLabeler = startIssueAutoLabeler(db as any, {
+    coordinator: deliveryWork,
+    canRun: () => !isIdleTaskDrainActive() && !isWarmStandby() && !heartbeatSchedulerStopped,
+  });
+  server.on("close", () => { void issueAutoLabeler.stop(); });
   const cleanupInspectionRuntime = environmentRuntimeService(db as any, { pluginWorkerManager });
   const environmentCustomImages = environmentCustomImageService(db as any, { pluginWorkerManager });
   const historicalCleanup = historicalCleanupVerificationService(db as any, {

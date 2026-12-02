@@ -990,14 +990,45 @@ export type CreateAcceptedPlanDecomposition = z.infer<
   typeof createAcceptedPlanDecompositionSchema
 >;
 
+const issueLabelColorSchema = z
+  .string()
+  .regex(/^#(?:[0-9a-fA-F]{6})$/, "Color must be a 6-digit hex value");
+const issueLabelDescriptionSchema = z.string().trim().max(500).nullable();
+
 export const createIssueLabelSchema = z.object({
   name: z.string().trim().min(1).max(48),
-  color: z
-    .string()
-    .regex(/^#(?:[0-9a-fA-F]{6})$/, "Color must be a 6-digit hex value"),
+  color: issueLabelColorSchema,
+  description: issueLabelDescriptionSchema.optional(),
+  parentId: z.string().uuid().nullable().optional(),
+  autoApply: z.boolean().optional(),
 });
 
 export type CreateIssueLabel = z.infer<typeof createIssueLabelSchema>;
+
+export const updateIssueLabelSchema = z.object({
+  name: z.string().trim().min(1).max(48).optional(),
+  color: issueLabelColorSchema.optional(),
+  description: issueLabelDescriptionSchema.optional(),
+  parentId: z.string().uuid().nullable().optional(),
+  autoApply: z.boolean().optional(),
+}).refine((value) => Object.keys(value).length > 0, { message: "Change at least one field" });
+
+export type UpdateIssueLabel = z.infer<typeof updateIssueLabelSchema>;
+
+/** What Jev did on one task: the labels it added, if any. */
+export interface IssueAutoLabelResult {
+  status: "labeled" | "none" | "skipped" | "unavailable" | "failed";
+  labelIds: string[];
+  reason?: string;
+}
+
+/** Jev's labelling on this company: whether it can run and what it has done. */
+export interface IssueAutoLabelStatus {
+  available: boolean;
+  reason: string | null;
+  labeledCount: number;
+  lastLabeledAt: string | null;
+}
 
 const issueCommentAttachmentIdsSchema = z
   .array(z.string().uuid())

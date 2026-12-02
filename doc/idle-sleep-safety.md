@@ -436,6 +436,14 @@ Cooldown and inspection-backoff timers are maintenance hints over retained domai
 rows. They can wait for the next wake and are restored at startup; they do not
 create external alarm coverage or exempt other persisted work from this report.
 
+Jev's task labeler runs on the delivery coordinator. A new task waits out its
+five-second settle delay as a registered deadline, and its local sleep probe
+reports `present` while tasks are due, running or not yet reconstructed at
+startup. A temporary decision outage (connection or budget) keeps the company's
+tasks and registers a backoff retry deadline; those waiting tasks do not block
+sleep, because unlabeled tasks without an `issue_auto_labels` row are restored
+by the startup catch-up. With nothing queued the labeler has no deadline.
+
 ### Backup checkpoints for idle instances
 
 `PAPERCLIP_DB_BACKUP_IDLE_CHECKPOINT_ENABLED=1` opts an instance with automatic

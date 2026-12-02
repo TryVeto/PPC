@@ -1,4 +1,4 @@
-import type { IssueInboxArchiveFilter, SetIssueTitle } from "@paperclipai/shared";
+import type { IssueAutoLabelStatus, IssueInboxArchiveFilter, SetIssueTitle } from "@paperclipai/shared";
 import { ISSUE_CHAT_BOOTSTRAP_MAX_IDS, ISSUE_SUMMARIES_MAX_IDS, type IssueChatBootstrap } from "@paperclipai/shared";
 import type { RunForIssue } from "./activity";
 import type { ActiveRunForIssue, LiveRunForIssue } from "./heartbeats";
@@ -404,9 +404,19 @@ export const issuesApi = {
   },
   listLabels: (companyId: string) =>
     api.get<IssueLabel[]>(`/companies/${companyId}/labels`),
-  createLabel: (companyId: string, data: { name: string; color: string }) =>
-    api.post<IssueLabel>(`/companies/${companyId}/labels`, data),
+  createLabel: (
+    companyId: string,
+    data: { name: string; color: string; description?: string | null; parentId?: string | null; autoApply?: boolean },
+  ) => api.post<IssueLabel>(`/companies/${companyId}/labels`, data),
+  updateLabel: (
+    id: string,
+    data: { name?: string; color?: string; description?: string | null; parentId?: string | null; autoApply?: boolean },
+  ) => api.patch<IssueLabel>(`/labels/${id}`, data),
   deleteLabel: (id: string) => api.delete<IssueLabel>(`/labels/${id}`),
+  autoLabelStatus: (companyId: string) =>
+    api.get<IssueAutoLabelStatus>(`/companies/${companyId}/labels/auto-status`),
+  autoLabelBackfill: (companyId: string, limit = 50) =>
+    api.post<{ queued: number; running: boolean }>(`/companies/${companyId}/labels/auto-backfill`, { limit }),
   getCore: (id: string, options?: RequestOptions) => api.get<Issue>(`/issues/${id}?view=core`, options),
   recentComments: (id: string, options?: RequestOptions) => api.get<IssueRecentComments>(`/issues/${id}/recent-comments`, options),
   get: (id: string, options?: RequestOptions) =>

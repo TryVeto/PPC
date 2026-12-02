@@ -95,6 +95,7 @@ export function buildSettingsNavGroups({
         { key: "general", label: "General", to: "/company/settings", end: true, keywords: "company organization name hiring decisions" },
         { key: "skills", label: "Skills", to: "/skills", end: true, keywords: "library installed workflows" },
         { key: "triggers", label: "Triggers", to: "/company/settings/triggers", end: true, keywords: "routines loops schedules webhooks events pause" },
+        { key: "labels", label: "Labels", to: "/company/settings/labels", end: true, keywords: "tags categories jev auto label sessions tasks" },
         showPage("company.members") && { key: "members", label: "Members", to: "/company/settings/members", end: true, badge: joinRequests, keywords: "team people invites join" },
         ...pluginSlots
           .filter((slot) => slot.routePath)

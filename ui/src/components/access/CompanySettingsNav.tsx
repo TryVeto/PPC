@@ -32,6 +32,7 @@ const builtInPrefixItems: readonly CompanySettingsNavItem[] = [
   { value: "notifications", label: "Notifications", href: "/company/settings/notifications" },
   { value: "appearance", label: "Appearance", href: "/company/settings/appearance" },
   { value: "shortcuts", label: "Shortcuts", href: "/company/settings/shortcuts" },
+  { value: "labels", label: "Labels", href: "/company/settings/labels" },
 ];
 
 const builtInSuffixItems: readonly CompanySettingsNavItem[] = [
@@ -66,6 +67,7 @@ export type CompanySettingsTab =
   | "notifications"
   | "appearance"
   | "shortcuts"
+  | "labels"
   | "instance-access"
   | "instance-experimental"
   | "instance-plugins"
@@ -105,7 +107,7 @@ export function getCompanySettingsTab(
     return "instructions";
   }
 
-  for (const page of ["usage", "notifications", "appearance", "shortcuts"] as const) {
+  for (const page of ["labels", "usage", "notifications", "appearance", "shortcuts"] as const) {
     if (matchesSettingsPath(normalizedPath, `/company/settings/${page}`)) return page;
   }
 
