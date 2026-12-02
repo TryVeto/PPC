@@ -550,7 +550,15 @@ describe.skipIf(!support.supported)('skill source persistence', () => {
     await db.insert(companies).values({ id: isolatedCompany, name: 'Compatibility', issuePrefix: 'CMP' });
     const fixture = githubFixture({ 'deep/SKILL.md': md('compatibility'), 'elsewhere/SKILL.md': md('unselected') });
     const read = Object.assign(async (request: string) => {
-      if (request.includes('/commits/') && decodeURIComponent(request.split('/commits/')[1]!) !== 'feature/new-skills' && !request.endsWith(sha)) throw unprocessable('Not found', { status: 404 });
+      if (request.includes('/commits/')) {
+        const candidate = decodeURIComponent(request.split('/commits/')[1]!);
+        if (candidate === 'feature/new-skills/deep') {
+          throw unprocessable('Revision is unavailable', { status: 422, code: 'skill_source_ref_unavailable' });
+        }
+        if (candidate !== 'feature/new-skills' && candidate !== sha) {
+          throw unprocessable('Not found', { status: 404 });
+        }
+      }
       return fixture(request);
     }, { openSnapshot: fixture.openSnapshot });
     const service = skillSourceService(db);
@@ -560,6 +568,13 @@ describe.skipIf(!support.supported)('skill source persistence', () => {
     const again = await service.importFromUrl(isolatedCompany, 'https://github.com/acme/skills/tree/feature/new-skills/deep', { ...context, read: () => read });
     expect(again.imported[0]!.id).toBe(result.imported[0]!.id);
     expect(await companySkillService(db).listVersions(isolatedCompany, result.imported[0]!.id)).toHaveLength(1);
+
+    const denied = Object.assign(vi.fn(async (_apiPath: string) => {
+      throw unprocessable('Rate limited', { status: 429, code: 'skill_source_github_rate_limited' });
+    }), { openSnapshot: fixture.openSnapshot });
+    await expect(service.importFromUrl(isolatedCompany, 'https://github.com/acme/skills/tree/feature/new-skills/deep',
+      { ...context, read: () => denied })).rejects.toThrow('Rate limited');
+    expect(denied).toHaveBeenCalledTimes(1);
   });
   it('checks per-skill policies for additions and deselection before publishing', async () => {
     const service = skillSourceService(db);

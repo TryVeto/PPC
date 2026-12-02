@@ -34,7 +34,7 @@ interface StagedFile {
 
 /**
  * "Start a chat" at the foot of the Dashboard: the app's task composer, with
- * its agent picker, starting on the first agent created in the organization.
+ * its agent picker, starting on the company default or earliest primary agent.
  * Enter sends: the chat with the chosen agent is opened (one per agent), the
  * text is its first message, and the page moves to that conversation in Chat.
  * A failed send keeps the text and says why. With no agents, one quiet line.

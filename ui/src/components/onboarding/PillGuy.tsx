@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
+import { motionSeconds } from "@/lib/onboarding-motion-tokens";
 
 import { cn } from "../../lib/utils";
 
@@ -105,8 +106,8 @@ export function PillGuy({
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0 }}
           transition={{
-            opacity: { duration: 0.45, ease: [0.22, 1, 0.36, 1] },
-            scale: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
+            opacity: { duration: motionSeconds("--ui-motion-duration-max"), ease: [0.22, 1, 0.36, 1] },
+            scale: { duration: motionSeconds("--ui-motion-duration-max"), ease: [0.22, 1, 0.36, 1] },
           }}
         >
           {state === "alive" ? <AlivePill /> : <DormantPill />}

@@ -1,15 +1,21 @@
 import { randomUUID } from "node:crypto";
+import express from "express";
+import request from "supertest";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   agentSessionGoalActions,
   agentTaskSessions,
   agents,
+  approvals,
   companies,
   createDb,
   heartbeatRuns,
+  issueApprovals,
+  issueThreadInteractions,
   issues,
 } from "@paperclipai/db";
+import type { RunnerGoalListItem, RunnerGoalStatus } from "@paperclipai/shared";
 
 import {
   getEmbeddedPostgresTestSupport,
@@ -36,9 +42,11 @@ describeEmbeddedPostgres("runner goal service", () => {
   beforeAll(async () => {
     if (!external) tempDb = await startEmbeddedPostgresTestDatabase("paperclip-runner-goals-");
     db = createDb(external ?? tempDb!.connectionString);
-  }, 20_000);
+  }, 60_000);
 
   afterEach(async () => {
+    await db.delete(issueApprovals);
+    await db.delete(approvals);
     await db.delete(agentSessionGoalActions);
     await db.delete(agentTaskSessions);
     await db.delete(issues);
@@ -83,6 +91,98 @@ describeEmbeddedPostgres("runner goal service", () => {
     });
     return { companyId, agentId, issueId };
   }
+
+  it("lists company runner goals by group and keeps only recently finished goals", async () => {
+    const { issueRoutes } = await import("../routes/issues.js");
+    const { errorHandler } = await import("../middleware/index.js");
+    const { companyId, agentId, issueId } = await seed();
+    const other = await seed();
+    const now = new Date();
+    const old = new Date(now.getTime() - 15 * 24 * 60 * 60 * 1000);
+    const stale = new Date(now.getTime() - 7 * 60 * 60 * 1000);
+
+    const cases = [
+      { title: "Fresh", group: "running" },
+      { title: "Stale", group: "needs_attention", updatedAt: stale },
+      { title: "Working", group: "running", updatedAt: stale, workingNow: true },
+      { title: "Paused", group: "paused", status: "paused" },
+      { title: "Blocked goal", group: "needs_you", status: "blocked" },
+      { title: "Blocked task", group: "needs_you", taskStatus: "blocked" },
+      { title: "In review", group: "needs_you", taskStatus: "in_review", status: "limited" },
+      { title: "Limited", group: "needs_attention", status: "limited" },
+      { title: "Usage limited", group: "needs_attention", status: "usage_limited" },
+      { title: "Budget limited", group: "needs_attention", status: "budget_limited", statusOnly: true },
+      { title: "Pending approval", group: "needs_you" },
+      { title: "Pending confirmation", group: "needs_you" },
+      { title: "Deferred confirmation", group: "running" },
+      { title: "Complete goal", group: "done", status: "complete", completedAt: now },
+      { title: "Complete task", group: "done", taskStatus: "done", completedAt: now, status: "blocked" },
+      { title: "Cancelled task", group: "done", taskStatus: "cancelled", cancelledAt: now },
+      { title: "Old complete goal", status: "complete", completedAt: old },
+      { title: "Old cancelled task", taskStatus: "cancelled", cancelledAt: old },
+      { title: "Unassigned task", group: "running", unassigned: true },
+    ] satisfies {
+      title: string;
+      group?: RunnerGoalListItem["group"];
+      status?: RunnerGoalStatus;
+      taskStatus?: string;
+      completedAt?: Date;
+      cancelledAt?: Date;
+      updatedAt?: Date;
+      workingNow?: boolean;
+      statusOnly?: boolean;
+      unassigned?: boolean;
+    }[];
+
+    const ids = new Map(cases.map(({ title }) => [title, randomUUID()]));
+    await db.insert(issues).values(cases.map((entry) => ({
+      id: ids.get(entry.title)!, companyId, title: entry.title, assigneeAgentId: entry.unassigned ? null : agentId,
+      status: entry.taskStatus ?? "in_progress", completedAt: entry.completedAt, cancelledAt: entry.cancelledAt,
+    })));
+    await db.insert(agentTaskSessions).values(cases.map((entry) => {
+      const status = entry.status ?? "active";
+      return {
+        companyId, agentId, adapterType: "paperclip_runner", taskKey: ids.get(entry.title)!,
+        goalStatus: entry.title === "Working" ? null : status,
+        goalJson: entry.statusOnly ? null : {
+          objective: entry.title, status, updatedAt: (entry.updatedAt ?? now).toISOString(),
+          completedAt: entry.completedAt?.toISOString(), workingNow: entry.workingNow ?? false,
+          tokensUsed: 600, tokenBudget: 1200, iterations: 2, elapsedSeconds: 90, lastReason: "Progress update",
+        },
+      };
+    }));
+    const [approval] = await db.insert(approvals).values({ companyId, type: "approve_ceo_strategy", payload: {} }).returning();
+    await db.insert(issueApprovals).values({ companyId, approvalId: approval.id, issueId: ids.get("Pending approval")! });
+    await db.insert(issueThreadInteractions).values([
+      { companyId, issueId: ids.get("Pending confirmation")!, kind: "request_confirmation", payload: { version: 1, prompt: "Review the result." } },
+      { companyId, issueId: ids.get("Deferred confirmation")!, kind: "request_confirmation", payload: { version: 1, prompt: "Review the result." }, dismissedAt: now },
+    ]);
+    await db.insert(agentTaskSessions).values([
+      { companyId, agentId, adapterType: "paperclip_runner", taskKey: issueId },
+      { companyId, agentId, adapterType: "paperclip_runner", taskKey: other.issueId, goalStatus: "active" },
+      { companyId: other.companyId, agentId: other.agentId, adapterType: "paperclip_runner", taskKey: other.issueId, goalStatus: "active" },
+      { companyId, agentId, adapterType: "old-adapter", taskKey: ids.get("Fresh")!, goalStatus: "blocked" },
+    ]);
+
+    const app = express();
+    app.use((req, _res, next) => {
+      req.actor = { type: "board", source: "session", companyIds: [companyId], isInstanceAdmin: true };
+      next();
+    });
+    app.use("/api", issueRoutes(db, {} as Parameters<typeof issueRoutes>[1]));
+    app.use(errorHandler);
+
+    const response = await request(app).get(`/api/companies/${companyId}/runner-goals`).expect(200);
+    const rows: RunnerGoalListItem[] = response.body;
+    expect(rows.map((row) => [row.issue.title, row.group]).sort()).toEqual(
+      cases.filter((entry) => entry.group).map((entry) => [entry.title, entry.group]).sort(),
+    );
+    expect(rows.find((row) => row.issue.title === "Fresh")).toMatchObject({
+      objective: "Fresh", agent: { id: agentId, name: "Codex Goal Agent" },
+      tokensUsed: 600, tokenBudget: 1200, iterations: 2, elapsedSeconds: 90, lastReason: "Progress update",
+    });
+    await request(app).get(`/api/companies/${other.companyId}/runner-goals`).expect(403);
+  }, 120_000);
 
   it.each(["codex_local", "claude_local"])("does not convert %s into another execution path for goals", async (adapterType) => {
     const binding = await seed();

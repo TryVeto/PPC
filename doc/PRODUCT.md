@@ -28,6 +28,10 @@ A company has:
 - **Revenue & expenses** — tracked at the company level
 - **Task hierarchy** — all work traces back to the company goal
 
+Costs → Runs lists individual cost events in the selected date range. Operators
+can filter by agent, provider, model, or accounting status and sort by cost to
+find the largest charges. Pending and unpriced amounts display as unknown.
+
 ### Employees & Agents
 
 Every employee is an agent. When you create a company, you start by defining the CEO, then build out from there.
@@ -46,6 +50,8 @@ When Areas & Responsibilities is enabled, each person has a private dashboard in
 People can use the same area names independently. Dashboard conversations, saved versions and
 the way a person files shared work are visible only to that person and their authorized agent
 where the workflow requires it. Filing an existing task or project keeps its existing access rules.
+On the Dashboard, an active area with a responsibility offers **Add loop**.
+Choose a responsibility in that area to file the loop before its schedule starts.
 
 Each person also has a personal primary agent per company. Their first human-created
 agent becomes primary automatically; they can choose another from its profile.
@@ -87,6 +93,13 @@ Qualifying an existing agent's sandbox for that upgrade uses the same agent
 configuration permission as saving the upgrade. The server checks the saved
 computer and its company binding. Company owners do not need instance-admin
 access for this step; general instance environment management remains restricted.
+
+Every agent run includes the company’s “How to write to people” section.
+Settings > Instructions adds company text and optional ADHD mode rules to
+the same layer. Fast chat acknowledgements also receive this layer.
+Custom process adapters can read the layer from the Markdown file named by
+`PAPERCLIP_COMPANY_INSTRUCTIONS_FILE`. HTTP and plugin adapters receive it in
+`context.companyInstructions` and can include it in their provider prompt.
 
 Paperclip supports several ways to run an agent's heartbeat:
 
@@ -225,6 +238,16 @@ or prompt text. Use the arrow keys to choose a snippet and Enter or Tab to inser
 it. Escape keeps the draft as typed. Settings → Snippets lets a board user add,
 edit, reorder, and delete their prompts. The prompts follow their account across
 companies and devices. The two starter prompts are seeded once.
+
+### Runner goals
+
+Open **Goals** to find tasks with a runner goal set through `/goal` in task chat.
+**Needs you** includes blocked goals, blocked or in-review tasks, and tasks with
+an open approval or an active confirmation for a person. **Needs attention**
+includes limited goals and active goals that have been idle without an update
+for six hours. **Done** shows the last 14 days of completed goals and completed
+or cancelled tasks. Select a goal to open its task. The **Company goals** tab
+opens the company goal hierarchy.
 
 ### Routine responsibility
 
@@ -485,6 +508,10 @@ See [iMessage Photon](connections/IMESSAGE-PHOTON.md) for the implementation
 contract, setup, recovery, boundaries, and qualification status.
 ### Persistent agent conversations
 
+Primary agents appear in chat and New session pickers. Subagents are available for agent handoffs and task assignment. Agents settings and the org chart show both types.
+
+An operator can choose one primary agent as the company default. That agent is preselected for new chats and sessions. Explicit selections take precedence. When the company has no default, each entry point keeps its existing selection order. Move the default to another primary agent before changing the current default to a subagent.
+
 Agents can deliver proactive task and routine results into their own chat with
 the task's responsible human. A morning PR digest arrives as an agent message
 with a source-task link and unread indicators, even before the first human
@@ -519,6 +546,42 @@ Recent chats include both these conversations and the persistent agent chats.
 The Channels sidebar opens existing agent chats. Its presence dots use the agent roster and configuration. The Threads tab lists threads you start, reply to, save, or mute in channels you can access, with the latest activity first. Opening a thread marks the displayed messages as read. A New divider shows where unread messages begin in the thread and in the channel timeline.
 
 Use **Also send to #channel** when a reply belongs in the channel timeline. The timeline shows the reply with a link to its place in the thread.
+
+**Channels-first layout** in Settings → Experimental is off by default and applies
+to the current browser. It opens the workspace in Channels, moves Overview’s
+entry point to Inbox, and gives each section a collapsible sidebar beside the
+workspace rail. Use Command+Backslash (Control+Backslash elsewhere) to show or
+hide that sidebar. The command palette keeps Sessions and the secondary pages
+available. Channel stars in this layout are saved in the current browser for the
+signed-in person and company.
+
+Open channel threads, tasks, sessions, and files beside the conversation. The
+channel URL keeps the open panes and the selected pane, including through
+reload and Back. On a phone, use Back to return to the conversation. Use
+Command+Period (Control+Period elsewhere) to show or hide the work pane.
+
+Channel work comes from tasks linked to the conversation and their direct
+subtasks. The Scheduled view uses scheduled task checks and retries, plus loops
+associated with those tasks. In Make, This task follows the selected task pane.
+Archived shows files from tasks archived in your Inbox. Channel settings show
+the description, the agents available in that conversation, and linked loops.
+Rooms, direct agent chats, and the Conference Room keep their existing URLs and
+appear alongside Channels when the layout is enabled.
+
+Enable **Tabs for open channels, tasks and sessions** in Settings → Experimental
+to keep destinations open above the desktop Channels-first workspace. Click a
+sidebar destination to navigate in the active tab. Command-click or middle-click
+to open a separate tab. Use the plus button or Command+T to choose a destination
+in the command palette. Command+W closes a focused pane before it closes the
+tab. The tab actions menu includes Back, Forward, and Reopen closed tab. The
+browser saves the tab order, selected tab, and destination URLs for each
+signed-in person and company.
+
+In the channels-first Inbox, Mine summarizes personal attention and pending
+approvals in one line. The approval queue keeps the same requests and actions
+as Approvals. Repeated requests with the same subject and action share a row
+that opens to the individual requests. The approval total and the rail’s
+personal Needs you badge count items.
 
 ### Slack task progress
 

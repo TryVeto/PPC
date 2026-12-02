@@ -1,3 +1,4 @@
+import { companyGuardrailsPrompt } from "./company-guardrails.js";
 import { registerHeldPreparationResumer } from "./interrupted-preparation-hold-settlement.js";
 import { antigravitySwarmQuotaScope } from "./antigravity-swarm.js";
 import { registerCompletedTurnCleanupResumer } from "./native-runtime/completed-turn-cleanup-hold-settlement.js";
@@ -72,6 +73,7 @@ import { executeHeartbeatRuntime, NativeSessionResumeScheduledError, NativeWorks
 import { preserveNativeFailedWorkspace } from "./native-runtime/native-failed-workspace-recovery.js";
 import { startOverdueWorkspaceRecovery } from "./workspace-recovery.js";
 import { nativeRunHasNoWorkspaceAccess } from "./workspace-restore-recovery-state.js";
+import { disableCodexProjectInstructionsForAgent } from "./company-instructions.js";
 import { prepareAndSelectHeartbeatRuntime } from "./heartbeat/runtime-selection.js";
 import { createHeartbeatRunCompletion } from "./heartbeat/run-completion.js";
 import { crashPoint } from "@paperclipai/shared/crash-points";
@@ -2307,6 +2309,7 @@ export function heartbeatService(
       const runtime = await timePreparation("runtime_state", () => ensureRuntimeState(agent));
       if (runtime.sessionId && await runContentDeleted(db, agent.companyId, runtime.lastRunId)) runtime.sessionId = null;
       const context = parseObject(run.contextSnapshot);
+      context.paperclipCompanyGuardrails = await companyGuardrailsPrompt(db, agent.companyId);
       // Workspace recovery can restart the failed run's sandbox to save its
       // files while this replay prepares. Wait for that stop to settle; the
       // retry authority still decides each attempt.
@@ -3784,6 +3787,9 @@ export function heartbeatService(
           target: executionTarget,
           workspaceId: persistedExecutionWorkspace?.id ?? null,
         });
+        if (agent.adapterType === "codex_local" || agent.adapterType === "paperclip_runner") {
+          runtimeConfig = { ...runtimeConfig, disableCodexProjectInstructions: await disableCodexProjectInstructionsForAgent(agent) };
+        }
         const hasInstructionFilesystem = nativeRuntimeResolution.kind !== "native"
           ? adapter.supportsInstructionsBundle === true
           : nativeRuntimeHasInstructionFilesystem(nativeRuntimeResolution.profile.backend);

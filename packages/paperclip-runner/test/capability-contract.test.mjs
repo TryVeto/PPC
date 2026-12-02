@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { resolve } from "node:path";
 import { decodeInventory } from "../scripts/lib/capability-inventory.mjs";
-import { validateRows } from "../scripts/generate-capability-contract.mjs";
+import { buildContract, validateRows } from "../scripts/generate-capability-contract.mjs";
 
 const phaseDirectory = resolve(import.meta.dirname, "../generated/capability");
 
@@ -18,7 +18,9 @@ test("generated Capability inventory has full source coverage", async () => {
     readRows("eval-traceability.yaml"),
   ]);
 
-  assert.equal(capabilities.length, 161);
+  const liveContract = await buildContract();
+  const liveCapabilities = JSON.parse(liveContract[resolve(phaseDirectory, "capabilities.yaml")]).rows;
+  assert.deepEqual(capabilities, liveCapabilities);
   assert.equal(capabilities.filter(row => row.sourceAnchor.startsWith("skills/paperclip/references/issue-documents.md#")).length, 3);
   assert.equal(tools.length, 42);
   assert.equal(evals.length, 106);

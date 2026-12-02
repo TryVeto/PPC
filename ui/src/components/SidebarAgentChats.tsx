@@ -13,6 +13,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { useLocation, useNavigate } from "@/lib/router";
 import { agentRouteRef } from "@/lib/utils";
 import { AgentChatSidebar } from "./AgentChatSidebar";
+import { isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { AgentChatPicker } from "./AgentChatPicker";
 import { useSidebar } from "@/context/SidebarContext";
 
@@ -41,7 +42,7 @@ function CompanyAgentChats({ companyId, userId }: { companyId: string | null; us
   });
   // The picker keeps the last roster through an outage; it only reports a real failure.
   const agentsView = useQueryView(agentsQuery);
-  const agents = agentsQuery.data ?? [];
+  const agents = (agentsQuery.data ?? []).filter(isPrimaryAgent);
   const [pickerOpen, setPickerOpen] = useState(false);
   const navigate = useNavigate();
   const { isMobile, setSidebarOpen } = useSidebar();

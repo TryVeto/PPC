@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { takeGraphemes } from "@/lib/initials";
 
 const SingleInitialContext = createContext(false);
 
@@ -10,5 +11,5 @@ export function AvatarInitialProvider({ children, singleInitial = true }: { chil
 
 export function useAvatarInitials(initials: string) {
   const singleInitial = useContext(SingleInitialContext);
-  return singleInitial ? Array.from(initials.trim().toLocaleUpperCase())[0] ?? "" : initials;
+  return singleInitial ? takeGraphemes(initials.trim().toLocaleUpperCase(), 1) : initials;
 }

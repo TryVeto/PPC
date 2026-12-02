@@ -15,6 +15,7 @@ import { usePrimaryAgentPresentation } from "../components/primary-agent/Primary
 import { InlineEntitySelector } from "../components/InlineEntitySelector";
 import { newTaskChipClassName } from "../components/NewTaskComposerChips";
 import { EmptyState } from "../components/EmptyState";
+import { NeedsYouPanel } from "../components/dashboard/NowPanel";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { isAgentTaskTarget } from "../lib/company-members";
 import { getRecentAssigneeSelectionIds, trackRecentAssignee } from "../lib/recent-assignees";
@@ -280,13 +281,16 @@ export function Home() {
   const greeting = greetingFor(now);
 
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col pt-[16vh]" data-testid="home-page">
-      <h1 className="text-[36px] font-semibold tracking-[-0.9px] text-foreground">
-        {name ? `${greeting}, ${name}` : greeting}
-      </h1>
-      <div className="mt-6">
-        <HomeComposer companyId={selectedCompanyId} />
-      </div>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 py-6" data-testid="home-page">
+      <NeedsYouPanel companyId={selectedCompanyId} />
+      <section>
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+          {name ? `${greeting}, ${name}` : greeting}
+        </h1>
+        <div className="mt-6">
+          <HomeComposer companyId={selectedCompanyId} />
+        </div>
+      </section>
     </div>
   );
 }

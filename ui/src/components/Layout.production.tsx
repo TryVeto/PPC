@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { WorkStatusProvider } from "@/context/WorkStatusContext";
 import { ChatHistory } from "./ChatHistory";
 import { WorkspaceWallpaper } from "./wallpaper/WorkspaceWallpaper";
@@ -145,6 +146,7 @@ export function Layout() {
     location.pathname,
     companyPrefix,
   );
+  const channelsFirstSessions = useChannelsFirstLayout() && companyPathSegments[0]?.toLowerCase() === "sessions";
   const isToolsRoute = companyPathSegments[0]?.toLowerCase() === "tools";
   const isAppsRoute = companyPathSegments[0]?.toLowerCase() === "apps";
   const appDetailApplicationId =
@@ -343,7 +345,6 @@ export function Layout() {
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
-    onGoToInbox: () => navigate("/inbox"),
     onGoTo: (destination) => navigate(resolveNavShortcutPath(destination)),
   });
 
@@ -561,6 +562,7 @@ export function Layout() {
             <div className={cn("app-content-row", isMobile ? "block" : "flex flex-1 min-h-0")}>
               <main
                 id="main-content"
+                data-session-strip-main={channelsFirstSessions || undefined}
                 ref={mainContentRef}
                 tabIndex={-1}
                 // Publish the pinned-composer bottom offset to descendants

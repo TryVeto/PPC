@@ -569,7 +569,8 @@ export function buildNativeExecutionWithCheckpoint(input: {
   // All ordinary identity, workspace, provider, tool and recovery checks still apply.
   if (input.previousRun && (execution.schema === "paperclip.native-execution-input.v4" || execution.schema === "paperclip.native-execution-input.v5")) {
     const previousSchema = record(record(input.previousRun.runnerProfileJson).nativeExecutionInput).schema;
-    if ((previousSchema === "paperclip.native-execution-input.v4" || previousSchema === "paperclip.native-execution-input.v5") && previousSchema !== execution.schema) {
+    if ((previousSchema === "paperclip.native-execution-input.v4" || previousSchema === "paperclip.native-execution-input.v5") && previousSchema !== execution.schema
+      && !(previousSchema === "paperclip.native-execution-input.v4" && "disableCodexProjectInstructions" in execution.provider)) {
       const { completionSources: _sources, ...common } = execution as typeof execution & { completionSources?: unknown };
       const retainedFormat = parseNativeExecutionInput({ ...common, schema: previousSchema });
       const retainedCheckpoint = rebindNativeSessionCheckpoint({

@@ -1,4 +1,5 @@
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Ban, Check, FlaskConical, Loader2, RefreshCw, Search, ShieldQuestion } from "lucide-react";
 import type { Agent, ToolCatalogEntry, ToolConnectionCapabilities } from "@paperclipai/shared";
@@ -514,7 +515,7 @@ const ActionRow = memo(function ActionRow({
   const title = actionLabel(action);
 
   useEffect(() => {
-    if (focused) rowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (focused) rowRef.current?.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
   }, [focused]);
 
   return (

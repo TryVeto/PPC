@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { DialogContent } from "./ui/dialog";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
-import { motionEase, motionMilliseconds } from "@/lib/onboarding-motion-tokens";
+import { motionDurationMilliseconds, motionEase } from "@/lib/onboarding-motion-tokens";
 import { cn } from "@/lib/utils";
 
 /** Animate natural content-height changes without scaling text or moving focus. */
@@ -25,7 +25,7 @@ export function AnimatedDialogContent({ children, className, ...props }: Compone
       if (from === undefined || reducedMotion || typeof outer.animate !== "function") return;
       const ease = motionEase("--motion-ease-out-expo");
       animation = outer.animate([{ height: `${from}px` }, { height: `${next}px` }], {
-        duration: motionMilliseconds("--onboarding-motion-step"),
+        duration: motionDurationMilliseconds("--onboarding-motion-step"),
         easing: Array.isArray(ease) ? `cubic-bezier(${ease.join(",")})` : ease,
       });
     });

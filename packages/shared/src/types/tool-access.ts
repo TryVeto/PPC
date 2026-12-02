@@ -1583,6 +1583,7 @@ export type ToolAccessReasonCode =
   | "allow_policy"
   | "requires_review_changed_tool"
   | "requires_approval_policy"
+  | "guardrail_denied"
   | "deny_default"
   | "deny_company_boundary"
   | "deny_disabled_connection"

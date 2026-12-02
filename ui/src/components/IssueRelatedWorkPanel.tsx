@@ -115,7 +115,7 @@ function ExternalObjectsSection({
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">External objects</h3>
         <p className="text-xs text-muted-foreground">
-          Remote work referenced from this issue — pull requests, deployments, tickets in other systems, and more.
+          Remote work referenced from this task — pull requests, deployments, tickets in other systems, and more.
         </p>
       </div>
 
@@ -136,7 +136,7 @@ function ExternalObjectsSection({
         <p className="text-xs text-muted-foreground">Loading external objects…</p>
       ) : sorted.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          This issue does not reference any external objects yet.
+          This task does not reference any external objects yet.
         </p>
       ) : (
         <ul className="-mx-1 flex flex-col">

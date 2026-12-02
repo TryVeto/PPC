@@ -94,6 +94,8 @@ pub struct AcpxProviderSessionIdentity {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AcpxProviderRuntimePolicy {
     pub read_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable_codex_project_instructions: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -2385,7 +2387,10 @@ mod mode_tests {
             grok_effort: None,
             grok_disable_web_search: None,
             permission_mode_pinned: true,
-            provider_policy: Some(AcpxProviderRuntimePolicy { read_only: false }),
+            provider_policy: Some(AcpxProviderRuntimePolicy {
+                read_only: false,
+                disable_codex_project_instructions: None,
+            }),
             system_instructions: String::new(),
             runtime_context: Value::Null,
             tool_set: AuthorizedToolSet {

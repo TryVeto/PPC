@@ -8,6 +8,45 @@ type ShutdownLogger = {
 };
 
 export const PRE_DRAIN_SHUTDOWN_BUDGET_MS = 20_000;
+const SHUTDOWN_DEADLINE_MS = 150_000;
+
+type ShutdownSignal = "SIGINT" | "SIGTERM";
+export type TrackShutdownStep = <T>(step: string, run: () => Promise<T>) => Promise<T>;
+
+export async function runWithShutdownDeadline(input: {
+  signal: ShutdownSignal;
+  log: ShutdownLogger;
+  timeoutMs?: number;
+  run: (track: TrackShutdownStep) => Promise<void>;
+}): Promise<void> {
+  const timeoutMs = input.timeoutMs ?? SHUTDOWN_DEADLINE_MS;
+  const pending = new Set<string>();
+  let timer: NodeJS.Timeout | undefined;
+  let deadlineError: Error | undefined;
+  const track: TrackShutdownStep = async (step, run) => {
+    if (deadlineError) throw deadlineError;
+    pending.add(step);
+    try {
+      return await run();
+    } finally {
+      pending.delete(step);
+    }
+  };
+  const deadline = new Promise<never>((_, reject) => {
+    // Keep this timer referenced so a stuck promise alone cannot bypass it.
+    timer = setTimeout(() => {
+      const step = Array.from(pending).at(-1) ?? "shutdown";
+      deadlineError = new Error(`Shutdown deadline exceeded during ${step}`);
+      input.log.error({ signal: input.signal, step, timeoutMs }, "shutdown deadline exceeded");
+      reject(deadlineError);
+    }, timeoutMs);
+  });
+  try {
+    await Promise.race([input.run(track), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export type ShutdownStepResult<T> =
   | { outcome: "completed"; value: T; durationMs: number }
@@ -68,12 +107,13 @@ export function createPreDrainShutdownBudget(input: {
   budgetMs?: number;
   log: ShutdownLogger;
   now?: () => number;
+  track?: TrackShutdownStep;
 }) {
   const now = input.now ?? Date.now;
   const deadline = now() + (input.budgetMs ?? PRE_DRAIN_SHUTDOWN_BUDGET_MS);
   return {
     run<T>(step: string, run: (abort: AbortSignal) => Promise<T>) {
-      return runBoundedShutdownStep({
+      const bounded = () => runBoundedShutdownStep({
         step,
         signal: input.signal,
         timeoutMs: deadline - now(),
@@ -81,6 +121,7 @@ export function createPreDrainShutdownBudget(input: {
         log: input.log,
         now,
       });
+      return input.track ? input.track(step, bounded) : bounded();
     },
   };
 }
@@ -183,8 +224,8 @@ export async function closeHttpListenerForShutdown(input: {
  * never leaves a sandbox lease or confidential login state alive past the
  * process exit.
  *
- * A step that rejects does not stop the teardown. The helper logs the error and
- * continues to the next step. A failed setup-token lease release stays a
+ * A step that rejects or times out does not stop the teardown. The helper logs
+ * the result and continues to the next step. A failed setup-token lease release stays a
  * durable record for the startup reaper; the helper surfaces it in the log
  * instead of blocking the exit path.
  */
@@ -198,6 +239,9 @@ export async function finalizeServerShutdown(input: {
    * runs against a half-dismantled service or an ended pool.
    */
   closeHttpListener?: (() => Promise<unknown>) | null;
+  stopRunStartHandover?: () => Promise<void>;
+  closeTailscaleNetworks?: () => Promise<void>;
+  stopControllerInstanceLease?: () => Promise<void>;
   /**
    * Waits for every run-failure Sentry report still in flight. Runs after the
    * application services and before the database pool ends, so a report that
@@ -216,68 +260,26 @@ export async function finalizeServerShutdown(input: {
   shutdownInstrumentation: () => Promise<void>;
   shutdownSentry: () => Promise<void>;
   log: ShutdownLogger;
+  track?: TrackShutdownStep;
 }): Promise<void> {
-  const { signal } = input;
-
-  // Stop accepting requests and drain the open ones before any service goes
-  // away, so a request that is still in flight sees a fully working server.
-  if (input.closeHttpListener) {
-    try {
-      await input.closeHttpListener();
-    } catch (err) {
-      input.log.error({ err, signal }, "HTTP listener shutdown failed");
-    }
+  const steps = [
+    ["http_listener_close", input.closeHttpListener, 6_000],
+    ["app_services_stop", input.shutdownAppServices, 30_000],
+    ["run_start_handover_stop", input.stopRunStartHandover, 5_000],
+    ["tailscale_networks_close", input.closeTailscaleNetworks, 5_000],
+    ["controller_instance_lease_stop", input.stopControllerInstanceLease, 5_000],
+    ["run_failure_reports_drain", input.drainPendingRunFailureReports, 5_000],
+    ["database_clients_close", input.closeDatabase, 6_000],
+    ["embedded_postgres_stop", input.stopEmbeddedPostgres, 15_000],
+    ["instrumentation_shutdown", input.shutdownInstrumentation, 5_000],
+    ["sentry_shutdown", input.shutdownSentry, 5_000],
+  ] as const;
+  for (const [step, run, timeoutMs] of steps) {
+    if (!run) continue;
+    const bounded = () => runBoundedShutdownStep({ step, run, timeoutMs, signal: input.signal, log: input.log });
+    if (input.track) await input.track(step, bounded);
+    else await bounded();
   }
-
-  // Await the application service cleanup, so a live setup-token login session
-  // releases its sandbox lease before the database and the provider stop. A
-  // rejected cleanup stays durable for the reaper; it does not block the exit.
-  try {
-    await input.shutdownAppServices?.();
-  } catch (err) {
-    input.log.error({ err, signal }, "Application service shutdown failed");
-  }
-
-  // Wait for every in-flight run-failure Sentry report before the database
-  // pool ends. `reportRunFailure` is fire-and-forget: without this wait, a
-  // report that started just before shutdown can lose its database read to
-  // the pool end below, or lose its Sentry call to the flush further down.
-  if (input.drainPendingRunFailureReports) {
-    try {
-      await input.drainPendingRunFailureReports();
-    } catch (err) {
-      input.log.error({ err, signal }, "run-failure report drain failed");
-    }
-  }
-
-  // End the client pools once nothing needs them any more. Without this the
-  // process exit leaves the pooled backends to PostgreSQL's own TCP keepalive
-  // reaping, and a restart loop can pile up enough of them to hit
-  // `max_connections` before the next boot gets a connection.
-  if (input.closeDatabase) {
-    try {
-      await input.closeDatabase();
-    } catch (err) {
-      input.log.error({ err, signal }, "Database client shutdown failed");
-    }
-  }
-
-  if (input.stopEmbeddedPostgres) {
-    input.log.info({ signal }, "Stopping embedded PostgreSQL");
-    try {
-      await input.stopEmbeddedPostgres();
-    } catch (err) {
-      input.log.error({ err }, "Failed to stop embedded PostgreSQL cleanly");
-    }
-  }
-
-  // Flush buffered OTel spans before the process goes away; without this await
-  // the exporter's final batch is dropped on exit.
-  await input.shutdownInstrumentation();
-
-  // Flush buffered Sentry events before the process goes away; without this
-  // await the last events are dropped on exit.
-  await input.shutdownSentry();
 }
 
 const COORDINATED_SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM"] as const;

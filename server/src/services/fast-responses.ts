@@ -1,3 +1,4 @@
+import { companyInstructionsLayer } from "./company-instructions.js";
 import { notifyChatResponseAvailability } from "./chat-response-availability.js";
 import { insertIssueComment } from "./issue-comment-writes.js";
 import { randomUUID } from "node:crypto";
@@ -971,6 +972,7 @@ export function fastResponseService(
         credential,
         model: admitted.model!,
         prompt,
+        companyInstructions: await companyInstructionsLayer(request.companyId),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch {

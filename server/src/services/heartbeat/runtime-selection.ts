@@ -885,6 +885,7 @@ export async function selectHeartbeatRuntime(db: Db, input: HeartbeatRuntimeSele
               runId: run.id,
               issue: nativeReviewRequest ? { ...issueRef, title: `Review: ${issueRef.title}`, description: nativeReviewRequest } : issueRef,
               taskPrompt: [
+                readNonEmptyString(context.paperclipCompanyGuardrails),
                 nativeReviewRequest ?? readNonEmptyString(
                   selectPaperclipTaskMarkdown(context, {
                     resumedSession: false,
@@ -961,6 +962,7 @@ export async function selectHeartbeatRuntime(db: Db, input: HeartbeatRuntimeSele
                     }
                   : null,
               ...nativeProvider,
+              disableCodexProjectInstructions: runtimeConfig.disableCodexProjectInstructions === true,
               // The swarm's only instruction: the verified request, in its own field (never task.prompt).
               ...(antigravitySwarm ? { antigravitySwarmRequest: antigravitySwarm.request } : {}),
               lifecyclePolicy: effectiveLifecyclePolicy,

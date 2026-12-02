@@ -43,6 +43,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type SessionsState = ReturnType<typeof useSessions>;
+type SessionHref = (issue: Pick<Issue, "identifier" | "id">) => string;
 
 const navRow = "flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-(length:--text-compact) font-medium transition-colors pointer-coarse:min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const navRowIdle = "text-muted-foreground hover:bg-accent hover:text-foreground";
@@ -61,7 +62,7 @@ function useNow(intervalMs = 30_000) {
 export function useNewSession(state: Pick<SessionsState, "agents" | "sessions">) {
   const { openNewIssue } = useDialogActions();
   const agent = pickDefaultSessionAgent(state.agents, state.sessions);
-  return { agent, start: () => openNewIssue({ status: "todo", ...(agent ? { assigneeAgentId: agent.id } : {}) }) };
+  return { agent, start: () => openNewIssue({ status: "todo", session: true, ...(agent ? { assigneeAgentId: agent.id } : {}) }) };
 }
 
 function NewSessionButton({ state, className }: { state: SessionsState; className?: string }) {
@@ -147,7 +148,7 @@ function viewTitle(state: SessionsState) {
 }
 
 /** Title, list/board toggle and the agent filter, as in the Craft list header. */
-export function SessionsListHeader({ state, className }: { state: SessionsState; className?: string }) {
+export function SessionsListHeader({ state, className, onNewPane }: { state: SessionsState; className?: string; onNewPane?: () => void }) {
   const agentFilter = state.url.agentId ?? "all";
   const filteredAgent = state.agents.find((agent) => agent.id === state.url.agentId);
   return (
@@ -171,7 +172,7 @@ export function SessionsListHeader({ state, className }: { state: SessionsState;
           </Tooltip>
         ))}
       </div>
-      <NewPaneButton />
+      <NewPaneButton onOpen={onNewPane} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label="Filter sessions" className={cn("size-8", state.url.agentId && "text-foreground bg-accent")}>
@@ -198,13 +199,13 @@ export function SessionsListHeader({ state, className }: { state: SessionsState;
   );
 }
 
-function SessionRow({ issue, agent, state, now, selected }: { issue: Issue; agent: Agent | undefined; state: SessionsState; now: Date; selected: boolean }) {
+function SessionRow({ issue, agent, state, now, selected, sessionHref }: { issue: Issue; agent: Agent | undefined; state: SessionsState; now: Date; selected: boolean; sessionHref?: SessionHref }) {
   const { forIssue } = useWorkStatus();
   const flagKey = sessionFlagKey(issue);
   const flagged = state.pins.keys.has(flagKey);
   return (
     <li className="group/session relative">
-      <Link to={sessionPath(issue, state.url.search)} state={sessionsLocationState(state.url.search)} aria-current={selected ? "page" : undefined}
+      <Link to={sessionHref?.(issue) ?? sessionPath(issue, state.url.search)} state={sessionsLocationState(state.url.search)} aria-current={selected ? "page" : undefined}
         disableIssueQuicklook
         className={cn("flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-(length:--text-compact) no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           selected ? "bg-accent text-foreground" : "text-foreground hover:bg-accent/60")}>
@@ -243,7 +244,7 @@ export function SessionsEmpty({ state, className }: { state: SessionsState; clas
 }
 
 /** Middle column: sessions grouped by day, newest first. */
-export function SessionsList({ state, className }: { state: SessionsState; className?: string }) {
+export function SessionsList({ state, className, sessionHref }: { state: SessionsState; className?: string; sessionHref?: SessionHref }) {
   const now = useNow();
   const { forIssue } = useWorkStatus();
   const selectedRef = useSelectedSessionRef();
@@ -270,7 +271,7 @@ export function SessionsList({ state, className }: { state: SessionsState; class
               {group.sessions.map((issue) => {
                 const agentId = sessionAgentId(issue);
                 return <SessionRow key={issue.id} issue={issue} agent={agentId ? agentsById.get(agentId) : undefined} state={state} now={now}
-                  selected={selectedRef === issue.identifier || selectedRef === issue.id} />;
+                  sessionHref={sessionHref} selected={selectedRef === issue.identifier || selectedRef === issue.id} />;
               })}
             </ul>}
           </section>
@@ -281,7 +282,7 @@ export function SessionsList({ state, className }: { state: SessionsState; class
 }
 
 /** Board view: the task kanban over the same sessions; cards open in the session pane. */
-export function SessionsBoard({ state }: { state: SessionsState }) {
+export function SessionsBoard({ state, sessionHref }: { state: SessionsState; sessionHref?: SessionHref }) {
   const queryClient = useQueryClient();
   if (state.error) return <div className="p-4"><QueryErrorState error={state.error} action="load your sessions" onRetry={state.retry} /></div>;
   if (state.loading) return <p role="status" className="px-4 py-3 text-(length:--text-micro) text-muted-foreground">Loading sessions…</p>;
@@ -294,7 +295,7 @@ export function SessionsBoard({ state }: { state: SessionsState }) {
         compactCards
         showOverflowFades
         collapsedStatuses={["monitoring"]}
-        issueHref={(issue) => sessionPath(issue, state.url.search)}
+        issueHref={sessionHref ?? ((issue) => sessionPath(issue, state.url.search))}
         onUpdateIssue={(id, data) => {
           void issuesApi.update(id, data).then(() => {
             if (state.companyId) void queryClient.invalidateQueries({ queryKey: queryKeys.issues.list(state.companyId) });
@@ -322,6 +323,12 @@ export function SessionsSidebar() {
   const state = useSessions();
   // Several panes need the width more than the filters do.
   const tiled = useSessionPanes().panes.length > 1;
+  return <SessionsSidebarContent state={state} tiled={tiled} />;
+}
+
+export function SessionsSidebarContent({ state, tiled, sessionHref, onNewPane }: {
+  state: SessionsState; tiled: boolean; sessionHref?: SessionHref; onNewPane?: () => void;
+}) {
   return (
     <div className="flex h-full min-h-0">
       {!tiled && <div className="h-full w-(--sz-220px) shrink-0 overflow-y-auto border-r border-border">
@@ -329,8 +336,8 @@ export function SessionsSidebar() {
       </div>}
       {state.url.view === "list" && (
         <div className="flex h-full w-(--sz-320px) shrink-0 flex-col border-r border-border">
-          <SessionsListHeader state={state} className="border-b border-border" />
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-2"><SessionsList state={state} /></div>
+          <SessionsListHeader state={state} onNewPane={onNewPane} className="border-b border-border" />
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-2"><SessionsList state={state} sessionHref={sessionHref} /></div>
         </div>
       )}
     </div>

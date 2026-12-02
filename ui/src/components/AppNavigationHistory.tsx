@@ -1,3 +1,5 @@
+import { useSessionTabs } from "./session-tabs/SessionTabsContext";
+import { activeTab } from "./session-tabs/session-tabs-state";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
@@ -46,7 +48,14 @@ export function AppNavigationHistoryProvider({ children }: { children: ReactNode
 }
 
 export function AppNavigationHistory() {
-  const { back, forward, go } = useContext(HistoryContext);
+  const history = useContext(HistoryContext);
+  const tabs = useSessionTabs();
+  const active = tabs && activeTab(tabs.state);
+  const { back, forward, go } = active && tabs ? {
+    back: active.index > 0,
+    forward: active.index < active.entries.length - 1,
+    go: tabs.go,
+  } : history;
   return (
     <div className="mr-2 flex shrink-0 items-center gap-1" role="group" aria-label="Navigation history">
       <RecentlyViewed />

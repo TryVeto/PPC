@@ -7,6 +7,7 @@ import { responsibilityAreasApi } from "@/api/responsibilities";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   outlineV2Groups,
   outlineV2Href,
@@ -190,17 +191,22 @@ function OutlineV2Area({
   expanded,
   onToggle,
   onAdd,
+  loopTargets,
+  onAddLoop,
 }: {
   group: OutlineV2Group;
   agentsById: ReadonlyMap<string, Agent>;
   expanded: boolean;
   onToggle: () => void;
   onAdd: () => void;
+  loopTargets?: readonly ResponsibilityWithRollup[];
+  onAddLoop?: (responsibility: ResponsibilityWithRollup) => void;
 }) {
   const name = group.area?.title ?? "No area";
   const listId = `outline-v2-area-${group.key}`;
   const canAdd = group.area?.status !== "archived";
   const canRename = Boolean(group.area) && canAdd;
+  const openingLoop = useRef(false);
   return (
     <Card elevation="low" className="gap-0 overflow-hidden py-0" data-outline-v2-area={group.key}>
       <div className="relative flex items-center gap-2 py-3 pl-5 pr-3 transition-colors hover:bg-accent/50">
@@ -226,6 +232,29 @@ function OutlineV2Area({
           </button>
           {canRename ? <OutlineV2AreaName areaId={group.area!.id} name={name} /> : null}
         </h3>
+        {group.area?.status === "active" && !!loopTargets?.length && onAddLoop ? (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="xs" variant="ghost" className="relative z-10" aria-label={`Add a loop to ${name}`}>
+                Add loop
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onCloseAutoFocus={(event) => {
+              if (openingLoop.current) event.preventDefault();
+              openingLoop.current = false;
+            }}>
+              <DropdownMenuLabel>File under</DropdownMenuLabel>
+              {loopTargets.map((responsibility) => (
+                <DropdownMenuItem key={responsibility.id} onSelect={() => {
+                  openingLoop.current = true;
+                  onAddLoop(responsibility);
+                }}>
+                  {responsibility.title}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
         {canAdd ? (
           <Button
             type="button"
@@ -281,6 +310,7 @@ export function DashboardOutlineV2({
   agentsById,
   keepEmptyAreas,
   onAddResponsibility,
+  onAddLoop,
   onAddArea,
   onReviewProposals,
 }: DashboardViewProps & {
@@ -289,8 +319,19 @@ export function DashboardOutlineV2({
   /** Pre-filtered visible groups from the page, avoiding a duplicate filter+search pass. */
   visibleGroups?: readonly OutlineV2Group[];
   onClearFilter?: () => void;
+  onAddLoop?: (responsibility: ResponsibilityWithRollup) => void;
 }) {
   const active = useMemo(() => activeResponsibilities(overview.responsibilities), [overview.responsibilities]);
+  const loopTargetsByArea = useMemo(() => {
+    const byArea = new Map<string, ResponsibilityWithRollup[]>();
+    for (const responsibility of active) {
+      if (!responsibility.areaId) continue;
+      const targets = byArea.get(responsibility.areaId);
+      if (targets) targets.push(responsibility);
+      else byArea.set(responsibility.areaId, [responsibility]);
+    }
+    return byArea;
+  }, [active]);
   const groups = useMemo(
     () => (visibleGroups ? null : outlineV2Groups(overview.areas, overview.responsibilities, keepEmptyAreas)),
     [visibleGroups, overview.areas, overview.responsibilities, keepEmptyAreas],
@@ -314,6 +355,8 @@ export function DashboardOutlineV2({
       expanded={isNarrowed || !collapsed.has(group.key)}
       onToggle={() => toggle(group.key)}
       onAdd={() => onAddResponsibility(group.area?.id ?? null)}
+      loopTargets={loopTargetsByArea.get(group.key)}
+      onAddLoop={onAddLoop}
     />
   );
 

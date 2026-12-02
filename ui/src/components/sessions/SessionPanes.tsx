@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CircleAlert, Inbox, PenLine, Plus, X } from "lucide-react";
 import type { Agent } from "@paperclipai/shared";
+import { agentsApi } from "@/api/agents";
 import { issuesApi } from "@/api/issues";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { useNavigate } from "@/lib/router";
 import {
   closePane,
   focusPane,
-  MAX_SESSION_PANES,
+  LEGACY_SESSION_PANE_LIMIT,
   openFreshPane,
   sessionPanesStore,
   settlePane,
@@ -21,15 +22,32 @@ import {
   useSessionPanes,
   type SessionPane,
 } from "@/lib/session-panes";
+import { companyDefaultAgent, isPrimaryAgent } from "@/lib/agent-chat-targets";
 import { pickDefaultSessionAgent } from "@/lib/sessions";
 import { cn } from "@/lib/utils";
 import { PaperclipLoading } from "@/components/AnimatedPaperclipIcon";
 
 const TaskDetailSurface = lazy(() => import("@/pages/IssueDetail").then((module) => ({ default: module.TaskDetailSurface })));
 
-export function SessionTaskDetail(props: ComponentProps<typeof TaskDetailSurface>) {
-  return <Suspense fallback={<PaperclipLoading />}><TaskDetailSurface {...props} /></Suspense>;
+export function SessionPaneLoading() {
+  return <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">Loading session…</p>;
 }
+
+function ReportSessionMounted({ issueRef, onMounted }: { issueRef: string; onMounted: (ref: string) => void }) {
+  useEffect(() => onMounted(issueRef), [issueRef, onMounted]);
+  return null;
+}
+
+export const SessionTaskDetail = memo(function SessionTaskDetail({ onMounted, ...props }: ComponentProps<typeof TaskDetailSurface> & {
+  onMounted?: (ref: string) => void;
+}) {
+  return (
+    <Suspense fallback={props.paneActive === undefined ? <PaperclipLoading /> : <SessionPaneLoading />}>
+      <TaskDetailSurface {...props} />
+      {onMounted && props.issueRef && <ReportSessionMounted issueRef={props.issueRef} onMounted={onMounted} />}
+    </Suspense>
+  );
+});
 
 type SessionsState = ReturnType<typeof useSessions>;
 
@@ -42,9 +60,10 @@ export const FRESH_PANE_SUGGESTIONS = [
   { label: "Draft today's follow-ups", icon: PenLine },
 ] as const;
 
-/** New sessions from a blank pane go to the Chief of Staff, else the usual default. */
+/** Blank panes use the company default before the Chief of Staff shortcut. */
 export function freshPaneAgent(agents: readonly Agent[], state: Pick<SessionsState, "sessions">): Agent | null {
-  return agents.find((agent) => /chief of staff/i.test(agent.name) && agent.status !== "terminated")
+  return companyDefaultAgent(agents)
+    ?? agents.find((agent) => isPrimaryAgent(agent) && /chief of staff/i.test(agent.name) && agent.status !== "terminated")
     ?? pickDefaultSessionAgent(agents, state.sessions);
 }
 
@@ -72,12 +91,18 @@ export function FreshSessionPane({ pane, focused, state, onStarted }: {
     setSending(true);
     setError(null);
     try {
-      const issue = await issuesApi.create(state.companyId, {
+      const companyId = state.companyId;
+      const roster = state.agents.length > 0 ? state.agents : await queryClient.ensureQueryData({
+        queryKey: queryKeys.agents.list(companyId),
+        queryFn: () => agentsApi.list(companyId),
+      });
+      const target = freshPaneAgent(roster, state);
+      const issue = await issuesApi.create(companyId, {
         title: titleFrom(message),
         description: message,
         status: "todo",
         priority: "medium",
-        ...(agent ? { assigneeAgentId: agent.id } : {}),
+        ...(target ? { assigneeAgentId: target.id } : {}),
         idempotencyKey: `session-pane:${pane.id}:${message.length}`,
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.issues.list(state.companyId) });
@@ -229,14 +254,14 @@ export function SessionPanes({ routeRef, state, emptyState }: { routeRef: string
 }
 
 /** Header control: open another pane (shows the ⌘T hint). */
-export function NewPaneButton({ className }: { className?: string }) {
+export function NewPaneButton({ className, onOpen }: { className?: string; onOpen?: () => void }) {
   const panes = useSessionPanes();
   const navigate = useNavigate();
   return (
-    <HotkeyTooltip label="New session pane" keys={NEW_SESSION_PANE_KEYS()} side="bottom">
+    <HotkeyTooltip label="New session pane" keys={onOpen ? undefined : NEW_SESSION_PANE_KEYS()} side="bottom">
         <Button variant="ghost" size="icon-sm" aria-label="New session pane" className={cn("size-8", className)}
-          disabled={panes.panes.length >= MAX_SESSION_PANES}
-          onClick={() => { sessionPanesStore.update(openFreshPane); navigate("/sessions"); }}>
+          disabled={!onOpen && panes.panes.length >= LEGACY_SESSION_PANE_LIMIT}
+          onClick={onOpen ?? (() => { sessionPanesStore.update(openFreshPane); navigate("/sessions"); })}>
           <Plus aria-hidden />
         </Button>
     </HotkeyTooltip>

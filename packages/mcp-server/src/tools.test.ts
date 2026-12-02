@@ -52,6 +52,24 @@ describe("paperclip MCP tools", () => {
     );
   });
 
+  it("lists subagents and creates them through the company agent endpoint", async () => {
+    const subagent = { id: "agent-3", name: "Researcher", agentType: "subagent", isDefault: false };
+    const fetchMock = vi.fn().mockResolvedValueOnce(mockJsonResponse([subagent]))
+      .mockResolvedValueOnce(mockJsonResponse(subagent));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const listed = await getTool("paperclipListAgents").execute({});
+    expect(JSON.parse(listed.content[0]!.text)).toEqual([subagent]);
+    const created = await getTool("paperclipCreateAgent").execute({
+      name: subagent.name, adapterType: "codex_local", agentType: "subagent",
+    });
+    expect(JSON.parse(created.content[0]!.text)).toEqual(subagent);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "http://localhost:3100/api/companies/11111111-1111-1111-1111-111111111111/agents",
+    );
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1].body)).toMatchObject({ agentType: "subagent" });
+  });
+
   it("lists the company skill library with the default company id", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       mockJsonResponse([{ key: "paperclipai/bundled/product/wireframe", name: "wireframe" }]),
@@ -121,7 +139,9 @@ describe("paperclip MCP tools", () => {
       "http://localhost:3100/api/companies/11111111-1111-1111-1111-111111111111/issues",
     );
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({
+    const body = JSON.parse(String(init.body));
+    expect(body).not.toHaveProperty("status");
+    expect(body).toMatchObject({
       title: "Assigned follow-up",
       workMode: "standard",
       priority: "medium",

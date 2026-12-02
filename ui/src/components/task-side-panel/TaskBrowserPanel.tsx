@@ -174,11 +174,6 @@ export function TaskBrowserPanel({
             : viewable
               ? "Connecting to browser…"
               : "No browser open";
-  const waiting =
-    !message &&
-    (browser?.status === "starting" ||
-      browser?.status === "stopping" ||
-      viewable);
   return (
     <div className="flex h-full min-h-0 flex-col">
       {viewable && viewerError ? (
@@ -244,17 +239,7 @@ export function TaskBrowserPanel({
           role={message ? "alert" : "status"}
           className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-6 text-center"
         >
-          {waiting ? (
-            <LoaderCircle
-              className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-          ) : (
-            <Globe
-              className="size-5 text-muted-foreground"
-              aria-hidden="true"
-            />
-          )}
+          <Globe className="size-5 text-muted-foreground" aria-hidden="true" />
           <div className="max-w-sm space-y-2">
             <p className="text-sm font-medium">{heading}</p>
             <p className="text-sm text-muted-foreground">

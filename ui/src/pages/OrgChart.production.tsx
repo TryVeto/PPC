@@ -1,13 +1,12 @@
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
-import { Link, useNavigate } from "@/lib/router";
+import { Link } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
 import { agentsApi, type OrgNode } from "../api/agents";
 import { useCompany } from "../context/CompanyContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { agentUrl } from "../lib/utils";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "../components/EmptyState";
 import { PageSkeleton } from "../components/PageSkeleton";
@@ -163,7 +162,7 @@ function touchCenter(a: React.Touch, b: React.Touch, container: HTMLDivElement):
 import { getAdapterLabel } from "../adapters/adapter-display-registry";
 
 const statusDotColor: Record<string, string> = {
-  running: "var(--hex-22d3ee)",
+  running: "var(--status-agent-running)",
   active: "var(--hex-4ade80)",
   paused: "var(--hex-facc15)",
   idle: "var(--hex-facc15)",
@@ -177,7 +176,6 @@ const defaultDotColor = "var(--hex-a3a3a3)";
 export function OrgChart() {
   const { selectedCompanyId } = useCompany();
   const { setBreadcrumbs } = useBreadcrumbs();
-  const navigate = useNavigate();
   // Import is floored server-side on cloud-managed instances (403 cloud_managed), so the
   // button is hidden rather than dead-ending. Export stays available. Both
   // buttons also respect the operator-hidden settings registry.
@@ -593,17 +591,17 @@ export function OrgChart() {
             const dotColor = statusDotColor[node.status] ?? defaultDotColor;
 
             return (
-              <Card
+              <Link
                 key={node.id}
+                to={agent ? agentUrl(agent) : `/agents/${node.id}`}
                 data-org-card
-                className="block absolute py-0 hover:border-foreground/20 transition-(--tp-box-shadow-border-color) duration-150 cursor-pointer select-none"
+                className="clickable-card absolute block select-none rounded-xl border bg-card text-card-foreground hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
                 style={{
                   left: node.x,
                   top: node.y,
                   width: CARD_W,
                   minHeight: CARD_H,
                 }}
-                onClick={() => navigate(agent ? agentUrl(agent) : `/agents/${node.id}`)}
                 onClickCapture={(e) => {
                   if (!suppressNextCardClick.current) return;
                   suppressNextCardClick.current = false;
@@ -642,7 +640,7 @@ export function OrgChart() {
                     )}
                   </div>
                 </div>
-              </Card>
+              </Link>
             );
           })}
         </div>

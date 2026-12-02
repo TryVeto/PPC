@@ -3575,8 +3575,8 @@ export function SkillDetailPage({
                   <span className="truncate font-mono text-foreground">{currentPin ?? "untracked"}</span>
                 </div>
                 <Button variant="outline" size="sm" className="w-full" onClick={onCheckUpdates} disabled={checkUpdatesPending || updateStatusLoading}>
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate ? (
                   <Button size="sm" className="w-full" onClick={onInstallUpdate} disabled={installUpdatePending}>
@@ -3873,8 +3873,8 @@ function SkillPane({
                   onClick={onCheckUpdates}
                   disabled={checkUpdatesPending || updateStatusLoading}
                 >
-                  <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", (checkUpdatesPending || updateStatusLoading) && "animate-spin")} />
-                  Check for updates
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  {checkUpdatesPending || updateStatusLoading ? "Checking for updates…" : "Check for updates"}
                 </Button>
                 {updateStatus?.supported && updateStatus.hasUpdate && (
                   <Button

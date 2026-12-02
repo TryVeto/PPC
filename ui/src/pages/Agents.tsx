@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useWorkStatus } from "@/context/WorkStatusContext";
 import { WorkStatusIndicator } from "@/components/WorkStatusIndicator";
 import { PrimaryAgentIndicator } from "@/components/primary-agent/PrimaryAgentPresentation";
@@ -7,7 +8,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentChatPin, useAgentChatPins } from "@/components/AgentChatPin";
 import { useAgentChatEnabled } from "../hooks/useAgentChatEnabled";
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { Link, useNavigate, useLocation } from "@/lib/router";
+import { Link, useNavigate, useLocation, useSearchParams } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
 import { agentsApi, type OrgNode } from "../api/agents";
 import { builtInAgentsApi, type BuiltInAgentState } from "../api/builtInAgents";
@@ -21,7 +22,7 @@ import { useSidebar } from "../context/SidebarContext";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { queryKeys } from "../lib/queryKeys";
 import { isPlatformManagedEnvironment } from "../lib/managed-sandbox-environment";
-import { AgentStatusBadge, AgentStatusCapsule } from "../components/StatusBadge";
+import { AgentStatusBadge, RunningStatus } from "../components/StatusBadge";
 import { EntityRow } from "../components/EntityRow";
 import { BuiltInLifecycleChip } from "../components/BuiltInAgentBadges";
 import { EmptyState } from "../components/EmptyState";
@@ -211,16 +212,21 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
   const location = useLocation();
   const { isMobile } = useSidebar();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
+  const useRosterViews = useChannelsFirstLayout() || streamlinedUiEnabled;
   const pathSegment = location.pathname.split("/").pop() ?? "all";
   const requestedTab: FilterTab = isFilterTab(pathSegment) ? pathSegment : "all";
   const previewTasks = import.meta.env.DEV && new URLSearchParams(location.search).get("orgTasks") === "demo";
-  const [view, setView] = useState<AgentsView>(() => previewTasks ? "org" : streamlinedUiEnabled ? initialView : "org");
-  const forceListView = !streamlinedUiEnabled && isMobile;
+  const [viewParams, setViewParams] = useSearchParams();
+  const requestedView = viewParams.get("view");
+  const view = previewTasks ? "org" : requestedView === "org" || requestedView === "list" ? requestedView : useRosterViews ? initialView : "org";
+  const forceListView = !useRosterViews && isMobile;
   const effectiveView: AgentsView = forceListView ? "list" : view;
 
-  useEffect(() => {
-    setView(previewTasks ? "org" : streamlinedUiEnabled ? initialView : "org");
-  }, [initialView, streamlinedUiEnabled, previewTasks]);
+  const setView = (nextView: AgentsView) => {
+    const next = new URLSearchParams(viewParams);
+    next.set("view", nextView);
+    setViewParams(next);
+  };
 
   const { data: instanceSettings } = useQuery({
     queryKey: queryKeys.instance.settings,
@@ -291,17 +297,17 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
   });
   usePublishSharedQueryData(sharedRuns, runs, runsUpdatedAt);
 
-  // Map agentId -> first live run + live run count
+  // Prefer a started run for the link; keep queued-only agents discoverable.
   const liveRunByAgent = useMemo(() => {
     const map = new Map<string, { runId: string; liveCount: number }>();
     for (const r of runs ?? []) {
       if (r.status !== "running" && r.status !== "queued") continue;
       const existing = map.get(r.agentId);
-      if (existing) {
-        existing.liveCount += 1;
-        continue;
+      if (r.status === "running") {
+        map.set(r.agentId, { runId: existing?.liveCount ? existing.runId : r.id, liveCount: (existing?.liveCount ?? 0) + 1 });
+      } else if (!existing) {
+        map.set(r.agentId, { runId: r.id, liveCount: 0 });
       }
-      map.set(r.agentId, { runId: r.id, liveCount: 1 });
     }
     return map;
   }, [runs]);
@@ -374,6 +380,7 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
       : environmentByAgentId.get(agentId) ?? localEnvironmentDescriptor
   );
 
+  const { forAgent } = useWorkStatus();
   const renderAgentRow = (agent: Agent) => {
     const hasInvalidOrgChain = agent.orgChainHealth?.status === "invalid_org_chain";
     const builtInState = builtInByAgentId.get(agent.id);
@@ -405,7 +412,10 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
       <div key={agent.id} className="agent-pin-row agent-roster-pin-row group/agent-pin relative">
       <EntityRow
         title={agent.name}
-        titleAccessory={<PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />}
+        titleAccessory={<>
+          <WorkStatusIndicator status={forAgent(agent)} dot />
+          <PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />
+        </>}
         titleClassName="agent-pin-text flex-1"
         titleTextClassName="truncate"
         subtitleClassName="truncate"
@@ -433,14 +443,15 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
     );
   };
 
-  const { forAgent } = useWorkStatus();
-  const renderAgentStatus = (agent: Agent) => {
+  const renderAgentActivity = (agent: Agent) => {
     const status = forAgent(agent);
     const run = liveRunByAgent.get(agent.id);
-    const indicator = <WorkStatusIndicator status={status} />;
-    return status.working && !status.needsAttention && run
-      ? <Link to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`} aria-label="Open active run">{indicator}</Link>
-      : indicator;
+    if (status.needsAttention) return <WorkStatusIndicator status={status} />;
+    return status.working && run ? (
+      <Link className="text-xs whitespace-nowrap underline" to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`}>
+        Open active run
+      </Link>
+    ) : null;
   };
 
   return (
@@ -469,8 +480,8 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
       {effectiveView === "list" && agents && agents.length > 0 && (
         <AgentBulkRoster key={selectedCompanyId} companyId={selectedCompanyId}
           agents={eligibleAgents}
-          visibleAgents={filtered} renderAgent={renderAgentRow} renderStatus={renderAgentStatus}
-          renderChat={agentChat.enabled ? agent => (
+          visibleAgents={filtered} renderAgent={renderAgentRow} renderActivity={renderAgentActivity}
+          renderChat={agentChat.enabled ? agent => agent.agentType !== "subagent" && (
             // Use Radix's standard hover delay, isolated from the app's instant provider.
             <TooltipPrimitive.Provider skipDelayDuration={0}>
               <Tooltip>
@@ -710,16 +721,10 @@ function LiveRunIndicator({
   return (
     <Link
       to={`/agents/${agentRef}/runs/${runId}`}
-      className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-(--rf-live-bg) hover:bg-(--rf-live-bg) transition-colors no-underline"
+      className={cn("flex items-center gap-1.5 px-2 py-0.5 rounded-full no-underline", liveCount > 0 ? "bg-(--status-running-background)" : "bg-muted")}
       onClick={(e) => e.stopPropagation()}
     >
-      <span className="relative flex h-2 w-2">
-        <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-(--rf-live)" />
-      </span>
-      <span className="text-(length:--text-micro) font-medium text-(--rf-live)">
-        Live{liveCount > 1 ? ` (${liveCount})` : ""}
-      </span>
+      {liveCount > 0 ? <RunningStatus count={liveCount} /> : <span className="text-xs text-muted-foreground">Queued</span>}
     </Link>
   );
 }

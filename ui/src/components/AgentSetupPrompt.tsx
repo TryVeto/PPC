@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import { motionMilliseconds, motionNumber } from "@/lib/onboarding-motion-tokens";
+import { motionDurationMilliseconds, motionMilliseconds, motionNumber } from "@/lib/onboarding-motion-tokens";
 import { cn } from "@/lib/utils";
 import { ANALYTICS_NO_CAPTURE_CLASS } from "@/lib/analytics/privacy";
 
@@ -138,7 +138,7 @@ export function AgentSetupPrompt({
       const easing = getComputedStyle(document.documentElement).getPropertyValue("--motion-ease-out-expo").trim();
       animations = Array.from(logos ?? []).map((logo, index) => logo.animate(
         [flight.origins[index], targets[index]].map(({ left, top, transform }) => ({ left: `${left}px`, top: `${top}px`, transform })),
-        { duration: motionMilliseconds("--agent-setup-flight-duration"), easing, fill: "both" },
+        { duration: motionDurationMilliseconds("--agent-setup-flight-duration"), easing, fill: "both" },
       ));
       void Promise.all(animations.map((animation) => animation.finished)).then(finish, () => {});
     };

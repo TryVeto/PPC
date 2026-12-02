@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { LoaderCircle } from "lucide-react";
 import { resolveTaskStatusPresentation, type TaskStatusPresentationInput } from "../lib/task-status-presentation";
 import { cn } from "../lib/utils";
 import {
@@ -23,6 +24,20 @@ function sentenceCaseStatus(status: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+export function RunningStatus({ className, count, watching = false }: {
+  className?: string;
+  count?: number;
+  watching?: boolean;
+}) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-(--status-agent-running)", className)}>
+      <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+      <span>Running{count != null && count > 1 ? ` (${count})` : ""}</span>
+      {watching ? <LoaderCircle className="hidden size-3 text-muted-foreground motion-safe:inline-block motion-safe:animate-spin" aria-hidden /> : null}
+    </span>
+  );
+}
+
 /**
  * Generic status badge for runs / goals / approvals (not task status).
  */
@@ -37,7 +52,7 @@ export function StatusBadge({ status, label, className }: { status: string; labe
         className
       )}
     >
-      {label ?? status.replace(/[_-]/g, " ")}
+      {status === "running" && label == null ? <RunningStatus /> : label ?? status.replace(/[_-]/g, " ")}
     </span>
   );
 }
@@ -55,15 +70,15 @@ export function AgentStatusBadge({ status }: { status: string }) {
       className="status-chip inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium leading-none whitespace-nowrap shrink-0"
       style={scStyle(cssVar)}
     >
-      {label.replace(/_/g, " ")}
+      {status === "running" ? <RunningStatus /> : label.replace(/_/g, " ")}
     </span>
   );
 }
 
 /**
  * Agent status indicator — heartbeat capsule (vertical 8x16, r4) filled from the
- * editable `--status-agent-*` base hue. Running agents pulse, broken (error)
- * agents blink; both honor `prefers-reduced-motion`.
+ * editable `--status-agent-*` base hue. Only broken agents blink, honoring
+ * `prefers-reduced-motion`.
  */
 export function AgentStatusCapsule({ status }: { status: string }) {
   const cssVar = agentStatusVar[status] ?? agentStatusVarDefault;

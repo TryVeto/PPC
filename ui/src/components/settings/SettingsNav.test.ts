@@ -11,12 +11,12 @@ describe("buildSettingsNavGroups", () => {
     for (const label of [
       "Profile", "Appearance", "Shortcuts", "Notifications",
       "AI accounts", "Instructions", "Adapters",
-      "General", "Members", "Connections", "Secrets", "Environments", "Access", "Feature flags", "System plugins",
+      "General", "Members", "Connections", "Secrets", "Environments", "Access", "Experimental", "System plugins",
       "Usage", "Export", "Import",
     ]) {
       expect(labels).toContain(label);
     }
-    expect(groups.flatMap((group) => group.items).find((item) => item.label === "Feature flags")?.to)
+    expect(groups.flatMap((group) => group.items).find((item) => item.label === "Experimental")?.to)
       .toBe("/company/settings/instance/experimental");
   });
 
@@ -30,7 +30,7 @@ describe("buildSettingsNavGroups", () => {
     const company = groups.find((group) => group.label === "Company")!;
     const labels = groups.flatMap((group) => group.items.map((item) => item.label));
     expect(labels).not.toContain("Secrets");
-    expect(labels).not.toContain("Feature flags");
+    expect(company.items.find((item) => item.label === "Experimental")?.to).toBe("/company/settings/experimental");
     expect(company.items.some((item) => item.label === "Billing portal")).toBe(true);
     expect(company.items.find((item) => item.label === "Members")?.badge).toBe(2);
     expect(groups.find((group) => group.label === "Data")!.items.map((item) => item.label)).toEqual(["Export"]);

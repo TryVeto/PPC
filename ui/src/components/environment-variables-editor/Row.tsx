@@ -233,7 +233,7 @@ export function EnvironmentVariableRow({
       className={cn(
         "group/row -mx-1 grid grid-cols-(--gtc-13) items-start gap-x-1.5 gap-y-1 rounded-md px-1 py-1",
         "@[40rem]/env:grid-cols-(--gtc-14) @[40rem]/env:items-center",
-        isDirty && "bg-amber-500/[0.06] ring-1 ring-(--rf-held)/20",
+        isDirty && "bg-(--rf-held-bg) ring-1 ring-(--rf-held)/20",
       )}
     >
       {/* Name cell — mobile col 1 / desktop col 1 */}

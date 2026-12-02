@@ -1,6 +1,6 @@
 {
-  "id": "a5daedd0-5640-42b3-a780-8cf41be9d7c9",
-  "prevId": "df48fa9d-4caf-4da2-8844-6752c719332d",
+  "id": "0f48b5b4-6d93-4a49-b82b-b113089d04d1",
+  "prevId": "2350813f-9535-499c-b594-19ee2a949ec6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18244,6 +18244,12 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "guardrails": {
+          "name": "guardrails",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "feedback_data_sharing_enabled": {
           "name": "feedback_data_sharing_enabled",
           "type": "boolean",
@@ -18395,6 +18401,166 @@
           "value": "\"company_default_models\".\"category\" in ('everyday', 'light')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.company_guardrail_spend_ledger": {
+      "name": "company_guardrail_spend_ledger",
+      "schema": "",
+      "columns": {
+        "invocation_id": {
+          "name": "invocation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "month_utc": {
+          "name": "month_utc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "executed_at": {
+          "name": "executed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "guardrail_spend_ledger_month_idx": {
+          "name": "guardrail_spend_ledger_month_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "month_utc",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "company_guardrail_spend_ledger_company_id_companies_id_fk": {
+          "name": "company_guardrail_spend_ledger_company_id_companies_id_fk",
+          "tableFrom": "company_guardrail_spend_ledger",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.company_guardrail_spend_reservations": {
+      "name": "company_guardrail_spend_reservations",
+      "schema": "",
+      "columns": {
+        "invocation_id": {
+          "name": "invocation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "month_utc": {
+          "name": "month_utc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "guardrail_spend_reservation_month_idx": {
+          "name": "guardrail_spend_reservation_month_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "month_utc",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "company_guardrail_spend_reservations_company_id_companies_id_fk": {
+          "name": "company_guardrail_spend_reservations_company_id_companies_id_fk",
+          "tableFrom": "company_guardrail_spend_reservations",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.company_job_type_models": {
@@ -59799,6 +59965,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "issue_state_routing": {
+          "name": "issue_state_routing",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "variables": {
           "name": "variables",
           "type": "jsonb",
@@ -59880,13 +60053,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "issue_state_routing": {
-          "name": "issue_state_routing",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -71721,12 +71887,56 @@
           "primaryKey": false,
           "notNull": false
         },
+        "time_zone_set_by_user": {
+          "name": "time_zone_set_by_user",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "preferred_name": {
+          "name": "preferred_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "city": {
+          "name": "city",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enter_while_working": {
+          "name": "enter_while_working",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'steer'"
+        },
         "chat_rail_pins": {
           "name": "chat_rail_pins",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "snippets": {
+          "name": "snippets",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

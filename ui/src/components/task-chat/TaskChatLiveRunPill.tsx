@@ -100,9 +100,10 @@ export function TaskChatLiveRunPill({
           <span className="flex size-5 shrink-0 items-center justify-center">
             <Hourglass className="size-3.5 text-muted-foreground" aria-hidden="true" />
           </span>
-        ) : active ? (
+        ) : status === "running" ? (
           <span className="flex size-5 shrink-0 items-center justify-center">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+            <span className="size-1.5 rounded-full bg-(--status-agent-running) motion-safe:hidden" aria-hidden />
+            <Loader2 className="hidden size-3 text-muted-foreground motion-safe:block motion-safe:animate-spin" aria-hidden />
           </span>
         ) : (
           <span className="flex size-5 shrink-0 items-center justify-center">

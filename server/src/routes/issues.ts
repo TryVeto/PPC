@@ -1,3 +1,4 @@
+import { getCompanyGuardrails } from "../services/company-guardrails.js";
 import { assertAgentInteraction } from "../services/agent-interaction-policy.js";
 import { isAppQuestionCardKey } from "../services/mcp-elicitation.js";
 import { listStalledDependencies } from "../services/recovery/blocker-stall-wakeups.js";
@@ -252,6 +253,7 @@ import {
 import { parseScopeFilter } from "../services/issue-visibility.js";
 import {
   runnerGoalService,
+  listRunnerGoals,
   RunnerGoalActionError,
   RunnerGoalConflictError,
 } from "../services/runner-goals.js";
@@ -9399,6 +9401,22 @@ export function issueRoutes(
     res.json(removed);
   });
 
+  router.get("/companies/:companyId/runner-goals", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (isTaskBridgeKeyActor(req)) {
+      res.status(403).json({ error: "Task bridge keys cannot use company-wide issue list APIs" });
+      return;
+    }
+    const rows = await listRunnerGoals(db, companyId, await issueReadSqlCondition(db, req.actor));
+    const decisions = await access.decideReads(req.actor, rows.map(({ issue }) => ({
+      type: "issue" as const,
+      companyId,
+      issueId: issue.id,
+    })));
+    res.json(rows.filter((_, index) => decisions[index]?.allowed));
+  });
+
   router.get("/issues/:id/runner-goal", async (req, res) => {
     const id = req.params.id as string;
     const issue = await getAccessibleResource(
@@ -12318,10 +12336,11 @@ export function issueRoutes(
       "Issue not found",
     );
     if (!issue) return;
-    if (req.actor.type !== "board") {
+    if (req.actor.type !== "board" && !(req.actor.type === "agent" && await getCompanyGuardrails(db, issue.companyId))) {
       res.status(403).json({ error: "Board authentication required" });
       return;
     }
+    if (req.actor.type === "agent" && !(await assertAgentIssueMutationAllowed(req, res, issue))) return;
     const keyParsed = issueDocumentKeySchema.safeParse(
       String(req.params.key ?? "")
         .trim()
@@ -12339,6 +12358,7 @@ export function issueRoutes(
     const removed = await documentsSvc.deleteIssueDocument(
       issue.id,
       keyParsed.data,
+      req.actor.type === "agent" ? req.actor.agentId : null,
     );
     if (!removed) {
       res.status(404).json({ error: "Document not found" });

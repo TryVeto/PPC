@@ -12,8 +12,8 @@ import type { IssuePriority, IssueStatus } from "@paperclipai/shared";
  *   completed  -> done
  *   canceled   -> cancelled     (Linear's "Duplicate" is a canceled-type state)
  *   archived issue (any state) -> cancelled
- * Paperclip requires an assignee for in_progress and the bridge never assigns
- * anyone, so an unassigned task gets todo where Linear says started.
+ * Paperclip requires an assignee for in_progress, so an unassigned task gets
+ * todo where Linear says started.
  */
 
 export type LinearStateType = "triage" | "backlog" | "unstarted" | "started" | "completed" | "canceled" | string;

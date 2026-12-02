@@ -388,10 +388,9 @@ export function SummarySlotCard({
       ) : null}
 
       {slotReady && isGenerating && generatingIssue ? (
-        <div className="flex items-start gap-3 text-sm">
-          <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" />
+        <div className="text-sm">
           <div className="min-w-0 space-y-1">
-            <p className="font-medium text-foreground">Generating summary</p>
+            <p role="status" className="font-medium text-foreground">Generating summary</p>
             {generationStatusLine ? (
               <p
                 className="animate-pulse truncate text-muted-foreground"

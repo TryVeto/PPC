@@ -42,7 +42,7 @@ type ToolActivity = Extract<Activity, { kind: "tool" }>;
 
 const READ_RUN_MIN = 3;
 
-/** "120ms", "1.2s", "14s", "2m 03s". */
+  /** Elapsed time, formatted in milliseconds, seconds, or minutes. */
 export function formatToolDuration(ms: number): string {
   if (ms < 1_000) return `${Math.max(0, Math.round(ms))}ms`;
   if (ms < 10_000) return `${(ms / 1_000).toFixed(1)}s`;
@@ -149,7 +149,7 @@ function presentation(item: Activity, active: boolean, taskLabel?: string): Acti
       mono: true,
       running,
       exitCode: running ? null : shownExit,
-      // Codex reports 0 for calls it did not time; 0ms is never informative.
+    // Codex reports zero for calls it did not time.
       durationMs: running || !item.durationMs ? null : item.durationMs,
     };
   }

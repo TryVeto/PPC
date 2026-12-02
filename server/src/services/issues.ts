@@ -1,3 +1,4 @@
+import { assertAgentIssueDelete } from "./company-guardrails.js";
 import { recordMcpAttachmentCleanup, type McpAttachmentCleanup } from "./public-mcp/upload-cleanup.js";
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { instancePublicOrigin, mayContainInventedHostLink, relativizeInventedHostLinks } from "./agent-invented-host-links.js";
@@ -10720,14 +10721,21 @@ export function issueService(db: Db) {
       }
       const persist = async (tx: DbTransaction) => {
         await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for("no key update");
-        if (generateConversationTitle) {
-          if (!issueData.conversationAgentId || !issueData.conversationUserId) throw unprocessable("Generated chat titles require a conversation");
-          const [conversationAgent] = await tx.select({ name: agents.name }).from(agents).where(and(
+        if (generateConversationTitle && (!issueData.conversationAgentId || !issueData.conversationUserId)) {
+          throw unprocessable("Generated chat titles require a conversation");
+        }
+        if (issueData.conversationAgentId && (generateConversationTitle || issueData.createdByUserId)) {
+          const [conversationAgent] = await tx.select({ name: agents.name, agentType: agents.agentType }).from(agents).where(and(
             eq(agents.companyId, companyId), eq(agents.id, issueData.conversationAgentId),
-          ));
+          )).for("share");
           if (!conversationAgent) throw notFound("Conversation agent not found");
-          resolvedTitle = `Chat with ${conversationAgent.name}`;
-          issueData.title = resolvedTitle;
+          if (issueData.createdByUserId && conversationAgent.agentType === "subagent") {
+            throw unprocessable("Choose a primary agent to start a chat.");
+          }
+          if (generateConversationTitle) {
+            resolvedTitle = `Chat with ${conversationAgent.name}`;
+            issueData.title = resolvedTitle;
+          }
         }
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`issue-privacy-tree:${companyId}`}, 0))`);
         await assertAgentInteraction(tx as unknown as Db, {
@@ -12866,9 +12874,12 @@ export function issueService(db: Db) {
     remove: (id: string, actorAgentId?: string | null) =>
       db.transaction(async (tx) => {
         const [task] = await tx.select({ companyId: issues.companyId, parentId: issues.parentId,
-          executionWorkspaceId: issues.executionWorkspaceId }).from(issues).where(eq(issues.id, id)).for("update");
+          executionWorkspaceId: issues.executionWorkspaceId, creatorId: issues.createdByAgentId }).from(issues).where(eq(issues.id, id)).for("update");
         if (task) await assertAgentInteraction(tx, { companyId: task.companyId, actorAgentId,
           operation: "edit", issueId: id, lock: true });
+        if (task && actorAgentId) {
+          await assertAgentIssueDelete(tx as unknown as Db, task.companyId, id, actorAgentId, task.creatorId);
+        }
         const attachmentAssetIds = await tx
           .select({ assetId: issueAttachments.assetId })
           .from(issueAttachments)

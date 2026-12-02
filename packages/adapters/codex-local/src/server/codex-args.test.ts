@@ -24,6 +24,19 @@ describe("buildCodexExecArgs", () => {
     if (resumeSessionId) expect(args.slice(-3)).toEqual(["resume", resumeSessionId, "-"]);
   });
 
+  it.each([true, false])("uses the repo instruction policy for fresh and resumed exec launches (%s)", disableCodexProjectInstructions => {
+    for (const resumeSessionId of [null, "existing-session"]) {
+      const { args } = buildCodexExecArgs({ disableCodexProjectInstructions, extraArgs: ["-c", "project_doc_max_bytes=8192"] }, { resumeSessionId });
+      const position = args.indexOf("project_doc_max_bytes=0");
+      if (disableCodexProjectInstructions) {
+        expect(position).toBeGreaterThan(args.indexOf("project_doc_max_bytes=8192"));
+        expect(args[position - 1]).toBe("-c");
+      } else {
+        expect(position).toBe(-1);
+      }
+    }
+  });
+
   it.each([["gpt-6-astra", "ultra"], ["gpt-6.1-sol", "ultra"], ["gpt-6-sol", "ultra"], ["gpt-6-luna", "max"], ["gpt-5.6-sol", "ultra"], ["gpt-5.6-terra", "ultra"], ["gpt-5.6-luna", "max"]])("forwards %s, its supported reasoning effort, and fast mode", (model, effort) => {
     const result = buildCodexExecArgs({
       model,

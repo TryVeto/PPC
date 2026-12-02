@@ -17,6 +17,7 @@ import { DashboardChatComposer } from "@/components/responsibilities/DashboardCh
 import { DashboardExceptions } from "@/components/responsibilities/DashboardExceptions";
 import { DashboardOutline } from "@/components/responsibilities/DashboardOutline";
 import { DashboardOutlineV2 } from "@/components/responsibilities/DashboardOutlineV2";
+import { MakeRoutineDialog, type NewRoutineTarget } from "@/components/responsibilities/MakeRoutineDialog";
 import { useAgentDirectory } from "@/components/responsibilities/AgentsWorking";
 import { QuickAddResponsibilityDialog } from "@/components/responsibilities/QuickAddResponsibilityDialog";
 import {
@@ -103,6 +104,7 @@ function OwnerDashboard({ selectedCompanyId, ownerUserId }: { selectedCompanyId:
   const [addingArea, setAddingArea] = useState(false);
   const [keepEmptyAreas, setKeepEmptyAreas] = useState<ReadonlySet<string>>(() => new Set());
   const [newTask, setNewTask] = useState<NewTaskLaunch | null>(null);
+  const [newLoop, setNewLoop] = useState<NewRoutineTarget | null>(null);
   const [renaming, setRenaming] = useState<AreaRef | null>(null);
   const [archiving, setArchiving] = useState<AreaRef | null>(null);
   const restore = useRestoreArea();
@@ -157,6 +159,13 @@ function OwnerDashboard({ selectedCompanyId, ownerUserId }: { selectedCompanyId:
   }, [overview, outlineGroups, visibleOutlineGroups]);
 
   const openAdd = useCallback((areaId: string | null) => setAdding({ areaId }), []);
+  const openNewLoop = useCallback((responsibility: ResponsibilityWithRollup) => {
+    setNewLoop({
+      responsibilityId: responsibility.id,
+      responsibilityTitle: responsibility.title,
+      assigneeAgentId: responsibility.rollup.routineAgentIds[0] ?? null,
+    });
+  }, []);
   const agentName = useCallback((id: string) => agentsById.get(id)?.name, [agentsById]);
   const openNewTask = useCallback((responsibility: ResponsibilityWithRollup, item: AttentionItem) => {
     const prefill = delegationPrefillForReason(item.text, responsibility.rollup.overdueProjects);
@@ -303,6 +312,7 @@ function OwnerDashboard({ selectedCompanyId, ownerUserId }: { selectedCompanyId:
                 routineFilter={routineFilter}
                 visibleGroups={visibleOutlineGroups ?? undefined}
                 onClearFilter={clearRoutineFilter}
+                onAddLoop={openNewLoop}
               />
             );
           }
@@ -377,6 +387,17 @@ function OwnerDashboard({ selectedCompanyId, ownerUserId }: { selectedCompanyId:
           responsibility={newTask.responsibility}
           defaultTitle={newTask.defaultTitle}
           projectId={newTask.projectId}
+        />
+      ) : null}
+      {newLoop ? (
+        <MakeRoutineDialog
+          open
+          onOpenChange={(open) => { if (!open) setNewLoop(null); }}
+          companyId={selectedCompanyId}
+          task={null}
+          newFor={newLoop}
+          agents={agents}
+          filedUnder={[newLoop.responsibilityTitle]}
         />
       ) : null}
       <RenameAreaDialog area={renaming} onOpenChange={(open) => { if (!open) setRenaming(null); }} />

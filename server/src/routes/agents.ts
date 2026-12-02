@@ -1456,6 +1456,8 @@ export function agentRoutes(
       companyId: agent.companyId,
       name: agent.name,
       role: agent.role,
+      agentType: agent.agentType,
+      isDefault: agent.isDefault,
       title: agent.title,
       status: agent.status,
       trustPreset: LOW_TRUST_REVIEW_PRESET,
@@ -3051,6 +3053,7 @@ export function agentRoutes(
     return {
       ...agentConfigurationSpec(agent),
       configurationRevision: agentConfigurationRevision(agent),
+      agentType: agent.agentType,
       metadata: redactEventPayload(agent.metadata),
       id: agent.id,
       companyId: agent.companyId,
@@ -3968,11 +3971,15 @@ export function agentRoutes(
     }
     await assertCanReadAgent(req, agent);
 
+    const preference = readPaperclipSkillSyncPreference(agent.adapterConfig as Record<string, unknown>);
+    if (req.query.view === "assigned") {
+      const connectors = await resolveConnectorAssignments(db, { companyId: agent.companyId, agentId: agent.id });
+      res.json({ desiredSkills: [...new Set([...preference.desiredSkills, ...connectors.map(({ skillKey }) => skillKey)])] });
+      return;
+    }
+
     const adapter = findActiveServerAdapter(agent.adapterType);
     if (!adapter?.listSkills) {
-      const preference = readPaperclipSkillSyncPreference(
-        agent.adapterConfig as Record<string, unknown>,
-      );
       const desiredSkillEntries = preference.desiredSkillEntries.filter(
         (entry, index, entries) => entries.findIndex((candidate) => candidate.key === entry.key) === index,
       );
@@ -4268,6 +4275,8 @@ export function agentRoutes(
         companyId: agent.companyId,
         name: agent.name,
         role: agent.role,
+        agentType: agent.agentType,
+        isDefault: agent.isDefault,
         title: agent.title,
         status: agent.status,
         keyScope: req.actor.keyScope,
@@ -4645,7 +4654,7 @@ export function agentRoutes(
           approval = await approvalsSvc.create(companyId, {
             type: "hire_agent", requestedByAgentId: null, requestedByUserId: req.actor.userId ?? null,
             status: "pending", payload: {
-              name: setupAgent.name, role: setupAgent.role, title: setupAgent.title, icon: setupAgent.icon,
+              name: setupAgent.name, role: setupAgent.role, agentType: setupAgent.agentType, title: setupAgent.title, icon: setupAgent.icon,
               appearance: setupAgent.appearance, reportsTo: setupAgent.reportsTo, capabilities: setupAgent.capabilities,
               adapterType: setupAgent.adapterType, adapterConfig, runtimeConfig, desiredSkills,
               budgetMonthlyCents: setupAgent.budgetMonthlyCents, metadata: redactEventPayload(setupAgent.metadata ?? {}) ?? {},
@@ -4886,6 +4895,7 @@ export function agentRoutes(
           payload: {
             name: normalizedHireInput.name,
             role: normalizedHireInput.role,
+            agentType: agent.agentType,
             title: normalizedHireInput.title ?? null,
             icon: normalizedHireInput.icon ?? null,
             appearance: agent.appearance,
@@ -5700,6 +5710,16 @@ export function agentRoutes(
     res.json(completed);
   });
 
+  router.post("/agents/:id/make-default", async (req, res) => {
+    assertBoard(req);
+    const agent = await getAccessibleResource(req, res, svc.getById(req.params.id as string), "Agent not found");
+    if (!agent) return;
+    await assertBoardCanManageAgentsForCompany(req, agent.companyId);
+    const actor = getActorInfo(req);
+    const result = await svc.makeDefault(agent.companyId, agent.id, actor.actorId);
+    res.json(redactAgentRowForResponse(result));
+  });
+
   router.patch("/agents/:id", (req, _res, next) => {
     if (req.body?.permissions && typeof req.body.permissions === "object" && hasOwn(req.body.permissions, "interactions")) {
       throw unprocessable("Use /api/agents/:id/interaction-permissions to change interaction permissions");
@@ -6055,7 +6075,15 @@ export function agentRoutes(
       details: summarizeAgentUpdateDetails(patchData),
     });
 
-    res.json({ ...redactAgentRowForResponse(agent), ...redactAgentConfiguration(agent), ...(configurationWarnings.length ? { configurationWarnings } : {}) });
+    res.json({
+      ...redactAgentRowForResponse(agent),
+      ...redactAgentConfiguration(agent),
+      ...(configurationWarnings.length ? {
+        configurationWarnings: configurationWarnings.map(warning => warning.code === "runner_option_ignored"
+          ? { ...warning, message: `${agent.name}: ${warning.message}` }
+          : warning),
+      } : {}),
+    });
   });
 
   router.post("/agents/:id/lifecycle/retry", async (req, res) => {

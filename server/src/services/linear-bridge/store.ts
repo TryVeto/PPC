@@ -1,5 +1,6 @@
 import type { Db } from "@paperclipai/db";
 import {
+  agentWakeupRequests,
   agents,
   authUsers,
   issueComments,
@@ -12,6 +13,7 @@ import {
 } from "@paperclipai/db";
 import { LINEAR_BRIDGE_ORIGIN_KIND, type IssueStatus } from "@paperclipai/shared";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { queueIssueAssignmentWakeup, type IssueAssignmentWakeupDeps } from "../issue-assignment-wakeup.js";
 import { issueService } from "../issues.js";
 import type { BridgeLink, BridgeStore, BridgeTask, BridgeTaskComment, IssueSyncState, SyncBase } from "./engine.js";
 
@@ -20,7 +22,11 @@ import type { BridgeLink, BridgeStore, BridgeTask, BridgeTaskComment, IssueSyncS
  * changed and commented on through the normal issue service, so the usual
  * rules (identifiers, validation, activity) apply. Nothing here deletes.
  */
-export function linearBridgeStore(db: Db, link: BridgeLink & { linkedByUserId: string | null }): BridgeStore {
+export function linearBridgeStore(
+  db: Db,
+  link: BridgeLink & { linkedByUserId: string | null },
+  heartbeat?: IssueAssignmentWakeupDeps,
+): BridgeStore {
   const svc = issueService(db);
 
   const taskColumns = {
@@ -149,6 +155,7 @@ export function linearBridgeStore(db: Db, link: BridgeLink & { linkedByUserId: s
         originKind: LINEAR_BRIDGE_ORIGIN_KIND,
         originId: input.linearIssueId,
         idempotencyKey: `linear-bridge:${link.projectId}:${input.linearIssueId}`,
+        assigneeAgentId: input.assigneeAgentId,
       });
       return {
         id: created.id,
@@ -163,6 +170,39 @@ export function linearBridgeStore(db: Db, link: BridgeLink & { linkedByUserId: s
         createdAt: created.createdAt,
         refsText: "",
       };
+    },
+
+    async wakeSentryAssignee(issueId, assigneeAgentId) {
+      if (!heartbeat) return;
+      const key = `linear-bridge:sentry-assignment:${issueId}`;
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+        const [receipt] = await tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(
+          eq(agentWakeupRequests.companyId, link.companyId),
+          eq(agentWakeupRequests.agentId, assigneeAgentId),
+          eq(agentWakeupRequests.idempotencyKey, key),
+        )).limit(1);
+        if (receipt) return;
+        const [issue] = await tx.select({ id: issues.id, assigneeAgentId: issues.assigneeAgentId, status: issues.status })
+          .from(issues)
+          .where(and(
+            eq(issues.id, issueId), eq(issues.companyId, link.companyId), eq(issues.projectId, link.projectId),
+            eq(issues.originKind, LINEAR_BRIDGE_ORIGIN_KIND), eq(issues.assigneeAgentId, assigneeAgentId),
+            eq(issues.status, "todo"), isNull(issues.hiddenAt),
+          ));
+        if (!issue) return;
+        await queueIssueAssignmentWakeup({
+          heartbeat,
+          issue,
+          reason: "issue_assigned",
+          mutation: "create",
+          contextSource: "linear_bridge.sentry",
+          requestedByActorType: "system",
+          requestedByActorCompanyId: link.companyId,
+          idempotencyKey: key,
+          rethrowOnError: true,
+        });
+      });
     },
 
     async updateTask(issueId, patch) {

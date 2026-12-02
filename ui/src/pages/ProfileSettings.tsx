@@ -16,11 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { describeError } from "@/api/errors";
 
-function deriveInitials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0]?.[0] ?? ""}${parts[parts.length - 1]?.[0] ?? ""}`.toUpperCase();
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials } from "@/lib/initials";
 
 export function ProfileSettings() {
   const { setBreadcrumbs } = useBreadcrumbs();

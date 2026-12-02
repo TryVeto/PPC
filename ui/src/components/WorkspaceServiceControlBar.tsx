@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
+  Clock,
   Copy,
   ExternalLink,
-  Loader2,
   Play,
   RotateCcw,
   Square,
@@ -88,7 +88,7 @@ function statusMeta(entry: WorkspaceServiceControlEntry): { label: string; unhea
 
 function StatusIndicator({ entry, className }: { entry: WorkspaceServiceControlEntry; className?: string }) {
   if (isTransitional(entry.state)) {
-    return <Loader2 className={cn("size-3 shrink-0 animate-spin text-muted-foreground", className)} />;
+    return <Clock aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", className)} />;
   }
   if (entry.state === "failed") {
     return <TriangleAlert className={cn("size-3 shrink-0 text-destructive", className)} />;
@@ -455,7 +455,7 @@ function MultiServiceBar({
               <button
                 type="button"
                 className="flex h-full items-center gap-2 rounded-l-lg pr-1 text-xs font-medium text-foreground hover:bg-accent"
-                aria-label={`${runningCount} of ${services.length} services running — show services`}
+                aria-label={`${runningCount} of ${services.length} services running${anyTransitional ? ", changes in progress" : ""} — show services`}
               >
                 <StatusIndicator entry={aggregateEntry} />
                 <span className="whitespace-nowrap">{runningCount}/{services.length} running</span>
@@ -520,7 +520,7 @@ function MultiServiceBar({
 /**
  * Segmented control bar for execution-workspace services: status · URL · actions.
  * Geometry is identical in every state — transitions are announced by the status
- * segment (spinner + label) instead of buttons appearing and disappearing.
+ * segment (status icon and label) instead of buttons appearing and disappearing.
  */
 export function WorkspaceServiceControlBar({
   services,

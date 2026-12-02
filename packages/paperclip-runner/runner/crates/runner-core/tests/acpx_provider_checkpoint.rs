@@ -276,7 +276,10 @@ fn mode_round_trips_checkpoint_and_rejects_changed_or_missing_recovery_mode() {
     let mut config = config(&directory);
     config.agent = "cursor".to_owned();
     config.mode = Some("plan".to_owned());
-    config.provider_policy = Some(AcpxProviderRuntimePolicy { read_only: false });
+    config.provider_policy = Some(AcpxProviderRuntimePolicy {
+        read_only: false,
+        disable_codex_project_instructions: None,
+    });
     let mut identity = identity();
     identity.mode = Some("plan".to_owned());
     let checkpoint = AcpxSuspensionCheckpoint::from_suspension(&config, identity.clone()).unwrap();
@@ -310,7 +313,10 @@ fn pi_thinking_level_round_trips_and_rejects_legacy_or_changed_recovery() {
     config.agent = "pi".to_owned();
     config.model = "openrouter/deepseek/deepseek-v4-flash-0731".to_owned();
     config.pi_thinking_level = Some(PiThinkingLevel::Low);
-    config.provider_policy = Some(AcpxProviderRuntimePolicy { read_only: false });
+    config.provider_policy = Some(AcpxProviderRuntimePolicy {
+        read_only: false,
+        disable_codex_project_instructions: None,
+    });
     let mut identity = identity();
     identity.requested_model = config.model.clone();
     identity.effective_model = config.model.clone();

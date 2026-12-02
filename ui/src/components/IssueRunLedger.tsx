@@ -23,7 +23,9 @@ import {
   type WatchdogDecisionInput,
 } from "../api/heartbeats";
 import { useToastActions } from "../context/ToastContext";
+import { useHasCompanyLiveConnection } from "../context/LiveUpdatesProvider";
 import { cn, relativeTime } from "../lib/utils";
+import { liveRunRefetchInterval } from "../lib/live-runs-cache";
 import { queryKeys } from "../lib/queryKeys";
 import { keepPreviousDataForSameQueryTail } from "../lib/query-placeholder-data";
 import { describeRunRetryState } from "../lib/runRetryState";
@@ -451,6 +453,7 @@ export function IssueRunLedger({
   resolveUserLabel,
 }: IssueRunLedgerProps) {
   const queryClient = useQueryClient();
+  const hasLiveConnection = useHasCompanyLiveConnection(companyId);
   const { pushToast } = useToastActions();
   const [watchdogDecisionError, setWatchdogDecisionError] = useState<
     string | null
@@ -470,7 +473,7 @@ export function IssueRunLedger({
     queryKey: queryKeys.issues.liveRuns(issueId),
     queryFn: () => readFromIssueChatBootstrap(queryClient, queryKeys.issues.liveRuns(issueId), issueId, (item) => item.liveRuns, () => heartbeatsApi.liveRunsForIssue(issueId)),
     enabled: hasLiveRuns,
-    refetchInterval: 3000,
+    refetchInterval: (query) => liveRunRefetchInterval(hasLiveConnection, query.state, 3000),
     placeholderData:
       keepPreviousDataForSameQueryTail<LiveRunForIssue[]>(issueId),
   });
@@ -478,7 +481,8 @@ export function IssueRunLedger({
     queryKey: queryKeys.issues.activeRun(issueId),
     queryFn: () => heartbeatsApi.activeRunForIssue(issueId),
     enabled: hasLiveRuns || issueStatus === "in_progress",
-    refetchInterval: hasLiveRuns ? false : 3000,
+    refetchInterval: (query) =>
+      hasLiveRuns ? false : liveRunRefetchInterval(hasLiveConnection, query.state, 3000),
     placeholderData: keepPreviousDataForSameQueryTail<ActiveRunForIssue | null>(
       issueId,
     ),

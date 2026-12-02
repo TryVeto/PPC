@@ -1,18 +1,12 @@
 import { useEffect, useState } from "react";
-
-const QUERY = "(prefers-reduced-motion: reduce)";
-
-function getInitialValue(): boolean {
-  if (typeof window === "undefined" || !window.matchMedia) return false;
-  return window.matchMedia(QUERY).matches;
-}
+import { prefersReducedMotion, REDUCED_MOTION_QUERY } from "@/lib/motion-preferences";
 
 export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(getInitialValue);
+  const [reduced, setReduced] = useState(prefersReducedMotion);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
-    const media = window.matchMedia(QUERY);
+    const media = window.matchMedia(REDUCED_MOTION_QUERY);
     const handler = (event: MediaQueryListEvent) => setReduced(event.matches);
     setReduced(media.matches);
     media.addEventListener("change", handler);

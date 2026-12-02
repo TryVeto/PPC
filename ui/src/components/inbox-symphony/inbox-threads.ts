@@ -357,6 +357,26 @@ export const INBOX_FROM_LABELS: Record<InboxThreadFrom, string> = {
   texts: "Texts",
 };
 
+export function readInboxThreadFilter(params: URLSearchParams): InboxThreadFilter {
+  const sent = params.get("sent");
+  return {
+    sort: params.get("sort") === "sent" ? "Sent" : "Priority",
+    priority: [...new Set(params.getAll("priority"))].flatMap((value) => /^[0-3]$/.test(value) ? [Number(value)] : []),
+    from: [...new Set(params.getAll("from"))].filter((value): value is InboxThreadFrom => Object.hasOwn(INBOX_FROM_LABELS, value)),
+    sent: sent === "today" ? "Today" : sent === "week" ? "This week" : "Any time",
+  };
+}
+
+export function writeInboxThreadFilter(params: URLSearchParams, filter: InboxThreadFilter): URLSearchParams {
+  const next = new URLSearchParams(params);
+  for (const key of ["sort", "priority", "from", "sent"]) next.delete(key);
+  if (filter.sort === "Sent") next.set("sort", "sent");
+  for (const priority of filter.priority) next.append("priority", String(priority));
+  for (const source of filter.from) next.append("from", source);
+  if (filter.sent !== "Any time") next.set("sent", filter.sent === "Today" ? "today" : "week");
+  return next;
+}
+
 export function threadFrom(source: InboxThreadSource): InboxThreadFrom {
   if (source === "gmail" || source === "agentmail") return "email";
   if (source === "sms") return "texts";

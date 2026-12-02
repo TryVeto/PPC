@@ -11,6 +11,7 @@ import * as storageModule from "../storage/index.js";
 import { createStorageService } from "../storage/service.js";
 import { createLocalDiskStorageProvider } from "../storage/local-disk-provider.js";
 import { materializeAsset, rehydratePinnedInstructionAsset, rehydratePinnedSkillAssets } from "../services/native-runtime/runtime-context.js";
+import { updateCompanyInstructions, withCompanyInstructions } from "../services/company-instructions.js";
 import { nativeRuntimeContextFixture } from "../services/native-runtime/runtime-context.test-fixture.js";
 import { canonicalNativeRuntimeContextDigest, parseNativeExecutionInput } from "../vendor/paperclip-runner/index.js";
 import { preserveRuntimeSkillAssets, hasLocalRuntimeSkillObligations, migrateRuntimeSkillAssets } from "../services/native-runtime/runtime-skill-preservation.js";
@@ -256,25 +257,71 @@ describe("admitted unversioned runtime skill preservation", () => {
       .toHaveLength(1);
   });
 
-  it("rebuilds an admitted instruction bundle that is missing on a new controller host", async () => {
-    const companyId = randomUUID(), agentId = randomUUID();
-    await db.insert(companies).values({ id: companyId, name: "Instruction rehydration", issuePrefix: `I${companyId.slice(0, 6)}` });
-    await db.insert(agents).values({ id: agentId, companyId, name: "Rehydrated" });
-    const admitted = Buffer.from("# Admitted instructions\n");
-    for (const content of [admitted, Buffer.from("# Edited after admission\n")]) {
-      await db.insert(agentInstructionRevisions).values({ companyId, agentId, entryFile: "AGENTS.md", contentBase64: content.toString("base64"),
-        contentHash: "unused", byteLength: content.byteLength, source: "board" });
-    }
-    const bundle = await materializeAsset([{ path: "AGENTS.md", content: admitted, mode: 0o444 }]);
-    const context = nativeRuntimeContextFixture();
-    context.instructions = { entryPath: "AGENTS.md", bundle };
-    await removeRuntimeAssetTree(bundle.rootPath);
-    await fs.rm(path.join(home, "instances", "default", "runtime-context-assets", "manifests", `${bundle.digest}.json`), { force: true });
-    await expect(fs.lstat(bundle.rootPath)).rejects.toMatchObject({ code: "ENOENT" });
-    const rehydrated = await rehydratePinnedInstructionAsset(db, { companyId, agentId }, context);
-    expect(rehydrated.instructions.bundle).toEqual(bundle);
-    expect(await fs.readFile(path.join(bundle.rootPath, "AGENTS.md"), "utf8")).toBe("# Admitted instructions\n");
-    const elsewhere = { ...context, instructions: { ...context.instructions, bundle: { ...bundle, rootPath: "/other-home/runtime-context-assets/bundles/x" } } };
-    expect(await rehydratePinnedInstructionAsset(db, { companyId, agentId }, elsewhere)).toBe(elsewhere);
-  });
+  it.each(["raw", "legacy", "legacy-multi-file", "current", "custom"] as const)(
+    "rebuilds an admitted %s instruction bundle that is missing on a new controller host",
+    async (format) => {
+      const companyId = randomUUID(), agentId = randomUUID();
+      await db.insert(companies).values({ id: companyId, name: "Instruction rehydration", issuePrefix: `I${companyId.slice(0, 6)}` });
+      const admitted = Buffer.from("# Admitted instructions\n");
+      const sibling = { path: "notes.md", content: Buffer.from("Supporting notes.\n"), mode: 0o444 };
+      const sourceRoot = path.join(home, agentId);
+      const multiFile = format === "legacy-multi-file";
+      if (multiFile) {
+        await fs.mkdir(sourceRoot);
+        await fs.writeFile(path.join(sourceRoot, "AGENTS.md"), admitted);
+        await fs.writeFile(path.join(sourceRoot, sibling.path), sibling.content);
+      }
+      await db.insert(agents).values({ id: agentId, companyId, name: "Rehydrated",
+        adapterConfig: multiFile ? { instructionsBundleMode: "external", instructionsRootPath: sourceRoot } : {} });
+      for (const content of [admitted, Buffer.from("# Edited after admission\n")]) {
+        await db.insert(agentInstructionRevisions).values({ companyId, agentId, entryFile: "AGENTS.md", contentBase64: content.toString("base64"),
+          contentHash: "unused", byteLength: content.byteLength, source: "board" });
+      }
+      await updateCompanyInstructions(companyId, { instructions: "Company note.", adhdMode: true }, null);
+      // This fixture uses the old format directly so a change to the legacy composer fails the test.
+      const legacyLayer = [
+        "<!-- company-instructions:start -->",
+        "# Company instructions",
+        "",
+        "Set in Settings > Instructions. Every agent in this company reads these first; your own instructions follow.",
+        "",
+        "Company note.",
+        "",
+        "## How to write to people",
+        "",
+        "Everything you write for a person (comments, replies, summaries, questions) follows these rules:",
+        "",
+        "1. The first line is the thing to do or answer, in bold.",
+        "2. Steps are a numbered list of five or fewer, and the first one is small.",
+        "3. No recap, no preamble, no closing offer.",
+        "4. Work in progress says where it is in one clause.",
+        "5. Time is given in units, or not at all.",
+        "6. Errors give the cause, then the fix.",
+        "<!-- company-instructions:end -->",
+        "",
+        "",
+      ].join("\n");
+      if (format === "custom") await updateCompanyInstructions(companyId, { writingGuide: "A pinned custom guide." }, null);
+      const text = admitted.toString("utf8");
+      const pinnedContent = format === "legacy" || multiFile ? legacyLayer + text
+        : format === "current" || format === "custom" ? await withCompanyInstructions(companyId, text)
+        : text;
+      await updateCompanyInstructions(companyId, { writingGuide: "A newer guide.", instructions: "A newer company note." }, null);
+      const bundle = await materializeAsset([
+        { path: "AGENTS.md", content: Buffer.from(pinnedContent), mode: 0o444 },
+        ...(multiFile ? [sibling] : []),
+      ]);
+      const context = nativeRuntimeContextFixture();
+      context.instructions = { entryPath: "AGENTS.md", bundle };
+      await removeRuntimeAssetTree(bundle.rootPath);
+      await fs.rm(path.join(home, "instances", "default", "runtime-context-assets", "manifests", `${bundle.digest}.json`), { force: true });
+      await expect(fs.lstat(bundle.rootPath)).rejects.toMatchObject({ code: "ENOENT" });
+      const rehydrated = await rehydratePinnedInstructionAsset(db, { companyId, agentId }, context);
+      expect(rehydrated.instructions.bundle).toEqual(bundle);
+      expect(await fs.readFile(path.join(bundle.rootPath, "AGENTS.md"), "utf8")).toBe(pinnedContent);
+      if (multiFile) expect(await fs.readFile(path.join(bundle.rootPath, sibling.path))).toEqual(sibling.content);
+      const elsewhere = { ...context, instructions: { ...context.instructions, bundle: { ...bundle, rootPath: "/other-home/runtime-context-assets/bundles/x" } } };
+      expect(await rehydratePinnedInstructionAsset(db, { companyId, agentId }, elsewhere)).toBe(elsewhere);
+    },
+  );
 });
