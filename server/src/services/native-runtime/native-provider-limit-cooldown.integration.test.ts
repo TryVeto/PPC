@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agents, companies, createDb, heartbeatRunEvents, heartbeatRuns } from "@paperclipai/db";
 import { eq } from "drizzle-orm";
+import type { PrpEvent } from "../../vendor/paperclip-runner/index.js";
 import { startEmbeddedPostgresTestDatabase } from "../../__tests__/helpers/embedded-postgres.js";
 import { agentProviderLimitCooldown, planNativeStartupRetry } from "./native-startup-retry.js";
-import { nativeProviderUsageLimitFromEvent } from "./native-provider-failure.js";
+import { createNativeProviderFailureObservation, nativeProviderUsageLimitFromEvent } from "./native-provider-failure.js";
 import { planProviderLimitResume } from "./provider-limit-resume.js";
 import { PROVIDER_LIMIT_DEFAULT_COOLDOWN_MS } from "../system-recovery-state.js";
 
@@ -106,6 +107,42 @@ describe("native provider limit cooldown", () => {
     });
     expect(await agentProviderLimitCooldown(db, { companyId, agentId, credential: HOST, now: observedAt }))
       .toMatchObject({ resetAt, resetReported: reported, category: "quota_exhausted" });
+  });
+
+  it("uses the reported reset from an older Claude Runner's unclassified account limit", async () => {
+    const observedAt = new Date("2026-12-01T23:29:45.113Z");
+    const resetAt = new Date("2026-12-01T23:30:00.000Z");
+    const message = "ACP agent reported a terminal limit failure.";
+    const event: PrpEvent = {
+      schema: "paperclip.prp.event.v1", runId: "run", normalizedSessionId: "session", turnId: "turn",
+      sourceInstanceId: "runner", sourceEventId: "failure", sourceSeq: 1, sourceKind: "runner",
+      eventType: "turn.failed", schemaVersion: 1, priority: 1, emittedAt: observedAt.toISOString(),
+      payload: { status: "failed", error: { code: "RUNTIME", message, providerFailure: {
+        schema: "paperclip.provider-failure.v1", provider: "anthropic", phase: "turn",
+        category: "unknown", retryability: "unknown",
+        message: `${message}\nYou've hit your 5-hour limit · resets 3:30pm (America/Los_Angeles)`,
+      } } },
+    };
+    const agentId = await limitedAgent(resetAt);
+    const [run] = await db.update(heartbeatRuns).set({ responsibleUserId: "local-board",
+      startedAt: new Date(observedAt.getTime() - 60_000), finishedAt: observedAt,
+    }).where(eq(heartbeatRuns.agentId, agentId)).returning({ id: heartbeatRuns.id });
+    await db.insert(heartbeatRunEvents).values({ companyId, agentId, runId: run.id,
+      seq: 1, eventType: event.eventType, payload: { prpEvent: { ...event, runId: run.id } },
+      createdAt: new Date(resetAt.getTime() + 1000) });
+    expect(nativeProviderUsageLimitFromEvent(event)).toBe(true);
+    expect(await planProviderLimitResume(db, run.id)).toEqual({
+      automatic: true, actorId: "local-board", resetAt,
+    });
+    const observation = createNativeProviderFailureObservation({ kind: "acpx", agent: "claude" });
+    observation.observe(event);
+    const failure = observation.providerFailureForTerminal(event.turnId, {
+      schema: "paperclip.prp.terminal.v1", turnTerminalState: "failed", runTerminalState: "failed", reportedWorkDisposition: "blocked",
+    });
+    expect(failure).toMatchObject({ category: "quota_exhausted", retryAt: resetAt.toISOString(), message });
+    await db.update(heartbeatRuns).set({ resultJson: { providerFailure: failure } }).where(eq(heartbeatRuns.id, run.id));
+    expect(await agentProviderLimitCooldown(db, { companyId, agentId, credential: HOST, now: observedAt }))
+      .toMatchObject({ resetAt, resetReported: true, category: "quota_exhausted" });
   });
 
   it("does not invent a reset for an account quota that needs billing action", async () => {

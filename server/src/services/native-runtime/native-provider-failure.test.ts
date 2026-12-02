@@ -355,6 +355,44 @@ describe("Google Antigravity provider failures", () => {
   });
 });
 
+describe("a Claude usage limit from an older ACP Runner", () => {
+  const message = "ACP agent reported a terminal limit failure.";
+  const exhausted = "You've hit your 5-hour limit · resets 3:30pm (America/Los_Angeles)";
+  const legacyFailure = (title: string, overrides: Record<string, unknown> = {}): PrpEvent => ({
+    ...event,
+    emittedAt: "2026-12-01T23:29:45.113Z",
+    payload: { status: "failed", error: { code: "RUNTIME", message, providerFailure: {
+      schema: "paperclip.provider-failure.v1", provider: "anthropic", phase: "turn",
+      category: "unknown", retryability: "unknown", message: `${message}\n${title}`, ...overrides,
+    } } },
+  });
+
+  it("recognizes the settled account quota and records the redacted reset", () => {
+    const input = legacyFailure(exhausted);
+    const observed = createNativeProviderFailureObservation({ kind: "acpx", agent: "claude" });
+    observed.observe(input);
+    expect(nativeProviderUsageLimitFromEvent(input)).toBe(true);
+    expect(observed.providerFailureForTerminal(input.turnId, terminal)).toMatchObject({
+      category: "quota_exhausted", retryAt: "2026-12-01T23:30:00.000Z", message,
+    });
+  });
+
+  it("leaves context, turn and budget limits alone and requires provider settlement", () => {
+    for (const title of [
+      "Context window limit exceeded · resets 3:30pm (America/Los_Angeles)",
+      "You've hit your session limit · resets 3:30pm (America/Los_Angeles)",
+      "You've hit your configured budget limit · resets 3:30pm (America/Los_Angeles)",
+      "You've hit your 5-hour limit",
+    ]) {
+      expect(nativeProviderUsageLimitFromEvent(legacyFailure(title))).toBe(false);
+    }
+    const input = legacyFailure(exhausted);
+    expect(nativeProviderUsageLimitFromEvent(legacyFailure(exhausted, { provider: "openai" }))).toBe(false);
+    expect(nativeProviderUsageLimitFromEvent({ ...input, eventType: "item.completed" })).toBe(false);
+    expect(nativeProviderUsageLimitFromEvent({ ...input, payload: { ...input.payload, providerTerminalObserved: false } })).toBe(false);
+  });
+});
+
 describe("an accepted finish followed by a provider refusal", () => {
   const done: PrpTerminalState = { ...terminal, reportedWorkDisposition: "done" };
   const outlives = (providerFailure: Record<string, unknown>, end: PrpTerminalState = done) => {
