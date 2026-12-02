@@ -13,8 +13,10 @@ contains. Old invocations of the updated `scripts/request-hot-restart.ts` enqueu
 as well. For a blocked deploy, resolve the reason in
 `~/.paperclip/deploy-queue/ALERT`, then enqueue the same SHA again to wake the
 worker. The deployer log is in the same directory. The worker skips a failed
-head until a newer master is queued. Status also shows the latest alert,
-including persistent live-run probe errors or a long drain.
+head until a newer master is queued. Status shows the latest alert. The worker
+logs each failed or invalid live-run check and keeps waiting for a valid result.
+It writes an alert after 20 minutes of consecutive probe errors or 60 minutes
+waiting for live runs and wakes. It logs unchanged drain progress once a minute.
 
 The local worker uses the existing instance-admin CLI credential for
 `http://127.0.0.1:3200`. It closes admission with the task-drain API, waits for
