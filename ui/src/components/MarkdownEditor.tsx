@@ -1,3 +1,5 @@
+import { SnippetTextarea } from "./chat/SnippetTextarea";
+import { useRichSnippetPicker } from "./chat/useRichSnippetPicker";
 import { FILE_DROP_TARGET_ATTRIBUTE } from "../lib/file-drop-target";
 import { AgentAvatar } from "./AgentAvatar";
 import {
@@ -104,6 +106,7 @@ interface MarkdownEditorProps {
   bordered?: boolean;
   /** List of mentionable entities. Enables @-mention autocomplete. */
   mentions?: MentionOption[];
+  snippetsEnabled?: boolean;
   /** Capability-aware action commands supplied by the owning composer. */
   actionCommands?: SlashCommandOption[];
   /** Called on the configured submit shortcut. */
@@ -1008,6 +1011,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
   fileDropTarget = "editor",
   bordered = true,
   mentions,
+  snippetsEnabled = false,
   actionCommands = [],
   onSubmit,
   submitKey = "mod-enter",
@@ -1045,6 +1049,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
   const [isDragOver, setIsDragOver] = useState(false);
   const [richEditorError, setRichEditorError] = useState<RichEditorError | null>(null);
   const dragDepthRef = useRef(0);
+  const snippets = useRichSnippetPicker(snippetsEnabled && !readOnly && !richEditorError, containerRef, isSelectionInsideCodeLikeElement);
 
   // Stable ref for imageUploadHandler so plugins don't recreate on every render
   const imageUploadHandlerRef = useRef(imageUploadHandler);
@@ -1276,9 +1281,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
       codeMirrorPlugin({ codeBlockLanguages: CODE_BLOCK_LANGUAGES }),
       markdownShortcutPlugin(),
     ];
+    if (snippetsEnabled) all.push(snippets.plugin);
     all.push(imagePlugin({ imageUploadHandler: imageHandler, disableImageSettingsButton: true }));
     return all;
-  }, [hasImageUpload]);
+  }, [hasImageUpload, snippetsEnabled, snippets.plugin]);
 
   useEffect(() => {
     if (editorValue !== latestValueRef.current) {
@@ -1691,7 +1697,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
             Retry rich editor
           </button>
         </div>
-        <textarea
+        <SnippetTextarea
+          unstyled
+          snippetsEnabled={snippetsEnabled}
+          onInsertSnippet={onChange}
           ref={fallbackTextareaRef}
           aria-label={ariaLabel}
           value={value}
@@ -1761,8 +1770,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
           return;
         }
 
+        if (snippets.onKeyDown(e)) return;
+
         // Mention keyboard handling
-        if (mentionActive) {
+        if (mentionActive && !snippets.open) {
           if (
             e.key === " "
             && mentionStateRef.current?.trigger === "skill"
@@ -1827,7 +1838,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
         // Leave an unselected slash menu's Enter with the editor.
         if (
           onSubmit && isSubmitShortcut(e)
-          && !menuVisible
+          && (!menuVisible || snippets.open)
           && e.target instanceof HTMLElement
           && e.target.closest('[contenteditable="true"]')
         ) {
@@ -1952,7 +1963,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
       </MarkdownEditorRichErrorBoundary>
 
       {/* Trigger menu — rendered via portal so it isn't clipped by overflow containers */}
-      {menuVisible && triggerMenu && mentionMenuPosition &&
+      {snippets.menu}
+      {!snippets.open && menuVisible && triggerMenu && mentionMenuPosition &&
         createPortal(
           <div
             ref={mentionMenuRef}

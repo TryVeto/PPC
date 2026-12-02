@@ -1,3 +1,4 @@
+import { SNIPPETS_SETTINGS_PATH } from "@/api/snippets";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Bell, BookOpen, Bot, ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Globe, KeyRound, Keyboard, Landmark, Monitor, Palette, Plug, Repeat, Search, Settings, ShieldCheck, Upload, UserRound, UsersRound, type LucideIcon } from "lucide-react";
@@ -68,6 +69,7 @@ export function buildSettingsNavGroups({
       items: items(
         showPage("instance.profile") && { key: "profile", label: "Profile", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`, end: true, keywords: "name photo avatar account" },
         { key: "appearance", label: "Appearance", to: "/company/settings/appearance", end: true, keywords: "theme dark light mode" },
+        { key: "snippets", label: "Snippets", to: SNIPPETS_SETTINGS_PATH, end: true, keywords: "saved prompts messages text" },
         { key: "shortcuts", label: "Shortcuts", to: "/company/settings/shortcuts", end: true, keywords: "keyboard keys hotkeys" },
         { key: "notifications", label: "Notifications", to: "/company/settings/notifications", end: true, keywords: "bell desktop alerts inbox sources" },
       ),

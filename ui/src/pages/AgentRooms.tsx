@@ -1,3 +1,4 @@
+import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Loader2, MessagesSquare, Plus, Send, Users } from "lucide-react";
@@ -7,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Link, useNavigate, useParams } from "@/lib/router";
 import { agentRoomsApi } from "../api/agentRooms";
 import { agentsApi } from "../api/agents";
@@ -356,7 +356,8 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
             </div>
           ) : null}
           <div className="flex items-end gap-2">
-            <Textarea
+            <SnippetTextarea
+              onInsertSnippet={(value) => { setDraft(value); setMentionQuery(null); }}
               ref={textareaRef}
               value={draft}
               rows={2}

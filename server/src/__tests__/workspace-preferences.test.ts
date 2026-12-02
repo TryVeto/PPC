@@ -106,6 +106,30 @@ if (!support.supported) console.warn(`Workspace preference database tests unavai
     expect((await workspacePreferenceService(db).get(randomUUID())).coordinatorWorkspaceEnabled).toBe(true);
   });
 
+  it("seeds snippets once per board user and retains deletion across companies", async () => {
+    const first = await company(), second = await company(), userId = randomUUID();
+    await db.insert(userWorkspacePreferences).values({ userId, timeZone: "America/Chicago" });
+    const getUrl = "/api/workspace-preferences/me/snippets";
+    const client = request(app(actor(first, userId)));
+    const [one, two] = await Promise.all([client.get(getUrl).expect(200), client.get(getUrl).expect(200)]);
+    expect(two.body).toEqual(one.body);
+    expect(one.body.snippets.map((snippet: { name: string }) => snippet.name)).toEqual(["Open tasks", "Agent check", "Codex it"]);
+    expect((await workspacePreferenceService(db).get(userId)).timeZone).toBe("America/Chicago");
+
+    const saveUrl = `${url(first)}/snippets`;
+    const stale = { revision: one.body.revision, snippets: [] };
+    await client.put(saveUrl).send(stale).expect(200);
+    await client.put(saveUrl).send(stale).expect(409);
+    const after = await request(app(actor(second, userId))).get(getUrl).expect(200);
+    expect(after.body).toMatchObject({ userId, snippets: [] });
+    const other = await request(app(actor(first, randomUUID()))).get(getUrl).expect(200);
+    expect(other.body.snippets).toHaveLength(3);
+
+    const events = await db.select().from(activityLog).where(and(eq(activityLog.actorId, userId), eq(activityLog.action, "snippets.updated")));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ companyId: first, details: null });
+  });
+
   it("rolls the preference back when the audit cannot be persisted", async () => {
     const userId = randomUUID();
     await expect(workspacePreferenceService(db).set(randomUUID(), userId, { coordinatorWorkspaceEnabled: true })).rejects.toThrow();

@@ -3694,8 +3694,15 @@
     {
       "idx": 529,
       "version": "7",
-      "when": 1796183889984,
-      "tag": "0529_company_guardrails",
+      "when": 1796179007037,
+      "tag": "0529_personal_snippets",
+      "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1796186029658,
+      "tag": "0530_company_guardrails",
       "breakpoints": true
     }
   ]
