@@ -278,6 +278,7 @@ export { chatVoiceReports } from "./chat_voice_reports.js";
 
 export { chatVoicePhoneLines, chatVoiceInboundCalls } from "./chat_voice_inbound.js";
 export * from "./decision_models.js";
+export * from "./company_default_models.js";
 export { userCompanyPreferences } from "./user_company_preferences.js";
 
 export { chatSlackManagerGrants } from "./chat_slack_manager_grants.js";
@@ -318,4 +319,11 @@ export {
 export { agentRooms, agentRoomMembers } from "./agent_rooms.js";
 export { standupUpdates } from "./standup_updates.js";
 export { externalInboxItems, externalInboxSources } from "./external_inbox_items.js";
+export { bankConnections, bankAccounts, bankTransactions, creditScores } from "./bank_connections.js";
 export { channels, channelMembers, channelThreads, channelThreadStates } from "./channels.js";
+export { linearProjectLinks, linearIssueSyncs, linearCommentSyncs } from "./linear_bridge.js";
+
+export { retroPrompts, retros, retroSuggestions, retroChangeBatches } from "./retros.js";
+export { wikiPages } from "./wiki_pages.js";
+export * from "./company_guardrail_spend.js";
+export { companyJobTypeModels } from "./company_job_type_models.js";

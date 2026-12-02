@@ -1,3 +1,4 @@
+import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useShowAgentCreatedTasks } from "../hooks/useShowAgentCreatedTasks";
 import { configurationWarningMessages } from "../lib/configuration-warnings";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
@@ -18,6 +19,7 @@ import { useToastActions } from "../context/ToastContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { ProjectProperties, type ProjectConfigFieldKey, type ProjectFieldSaveState } from "../components/ProjectProperties";
+import { ProjectLinearSettings, ProjectLinearStatus } from "../components/LinearBridge";
 import { InlineEditor } from "../components/InlineEditor";
 import { StatusBadge } from "../components/StatusBadge";
 import { ProjectTile } from "../components/ProjectTile";
@@ -378,6 +380,8 @@ export function ProjectDetail() {
       : undefined,
   });
   const { data: project, isLoading, error } = projectQuery;
+  useRecordRecentlyViewed(project ? { kind: "Project", id: project.id, title: project.name,
+    to: `/projects/${encodeURIComponent(projectRouteRef(project))}` } : null, project?.companyId);
   const projectView = useQueryView(projectQuery);
   const canonicalProjectRef = project ? projectRouteRef(project) : routeProjectRef;
   const projectLookupRef = project?.id ?? routeProjectRef;
@@ -895,6 +899,8 @@ export function ProjectDetail() {
         </>
       )}
 
+      {resolvedCompanyId ? <ProjectLinearStatus companyId={resolvedCompanyId} projectId={project.id} /> : null}
+
       <div className="flex flex-col gap-5 border-t border-border pt-6">
         <Tabs value={activeTab ?? "list"} onValueChange={(value) => handleTabChange(value as ProjectTab)}>
           <PageTabBar
@@ -960,6 +966,11 @@ export function ProjectDetail() {
               onArchive={(archived) => archiveProject.mutate(archived)}
               archivePending={archiveProject.isPending}
             />
+            {resolvedCompanyId ? (
+              <div className="mt-6">
+                <ProjectLinearSettings companyId={resolvedCompanyId} projectId={project.id} />
+              </div>
+            ) : null}
           </div>
         )}
 

@@ -444,6 +444,12 @@ function TaskChatBubbleContent({
         </div>
       ) : null}
       {coordinator && recordedTimestamp && attachedTurn ? <span className="px-1 text-(length:--text-micro) text-muted-foreground"><CoordinatorRelativeTime value={recordedTimestamp!} /></span> : null}
+      {item.receiptAgentName ? (
+        <span role="img" aria-label={`Received for ${item.receiptAgentName}`} title={`Received for ${item.receiptAgentName}`}
+          className="rounded-full border border-border bg-muted px-2 text-xs">
+          👀
+        </span>
+      ) : null}
       {item.optimistic ? (
         <span className="flex items-center gap-1 px-1 text-(length:--text-micro) text-muted-foreground">
           <span>{item.optimistic === "queued" ? "Queued" : "Sending…"}</span>

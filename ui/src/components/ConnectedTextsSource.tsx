@@ -12,12 +12,47 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { ToggleSwitch } from "./ui/toggle-switch";
 
-/** Phone setup for the Android "SMS Forwarder" app. */
+/**
+ * Two phone apps can feed the same webhook, and running both is fine.
+ * MacroDroid covers calls and sent texts; Message487 (free, F-Droid) forwards
+ * message notifications, so RCS, WhatsApp and other chat apps come through.
+ * Neither can send, and Paperclip has no way to either.
+ */
+export const TEXTS_SETUP_INTRO =
+  "Use MacroDroid for calls and texts you send, and Message487 for RCS, WhatsApp and other chat apps. You can run both on one URL.";
+
+/** Phone setup with MacroDroid on Android: one macro, five triggers. */
 export const TEXTS_SETUP_STEPS = [
-  "On your Android phone, install \"SMS Forwarder\" (by bogkonstantin, from F-Droid or GitHub) and let it read SMS.",
-  "Add a forwarding rule of type Webhook. Sender: * (everyone). URL: paste the webhook URL.",
-  "Keep the default JSON payload (method POST, JSON body). Save, then send yourself a text to test.",
+  "On your Android phone, install MacroDroid and let it read SMS and call logs.",
+  "Make one macro with five triggers: SMS Received, SMS Sent, Call Incoming, Call Outgoing, Call Missed.",
+  "Action: HTTP Request, method POST, URL: paste the webhook URL, content type application/json, body below.",
+  "Save, then text or call yourself to test. Incoming texts and missed calls land in the inbox; sent texts and answered or outgoing calls are kept only as context for agents.",
 ] as const;
+
+/** The single macro's body. MacroDroid fills the tags; unfilled ones are ignored. */
+export const TEXTS_SINGLE_MACRO_BODY =
+  '{"event":"[trigger_that_fired]","number":"[sms_number][call_number]","text":"[sms_message]","duration":"[call_duration]"}';
+
+/** Alternative: five macros, one per trigger, each with its own body. */
+export const TEXTS_FIVE_MACROS = [
+  { trigger: "SMS Received", body: '{"type":"sms_in","from":"[sms_number]","text":"[sms_message]"}' },
+  { trigger: "SMS Sent", body: '{"type":"sms_out","to":"[sms_number]","text":"[sms_message]"}' },
+  { trigger: "Call Incoming (ended)", body: '{"type":"call_in","from":"[call_number]","duration":"[call_duration]"}' },
+  { trigger: "Call Outgoing (ended)", body: '{"type":"call_out","to":"[call_number]","duration":"[call_duration]"}' },
+  { trigger: "Call Missed", body: '{"type":"call_missed","from":"[call_number]"}' },
+] as const;
+
+/** Phone setup for the Android "Message487" app (F-Droid, free): incoming messages from any chat app. */
+export const TEXTS_MESSAGE487_STEPS = [
+  "Install \"Message487\" from F-Droid or the developer's official releases (it isn't on Google Play) and give it notification access.",
+  "Add a delivery: paste the same webhook URL. If it asks for a token, paste the part of the URL after /sms/.",
+  "Pick the apps to forward: Messages (for RCS), WhatsApp, and any other chat apps.",
+  "Send the test message, then have someone message you. Only incoming messages arrive; sent messages and older history don't.",
+] as const;
+
+/** Shown with the Message487 steps: the one case where a message lands twice. */
+export const TEXTS_DUPLICATE_NOTE =
+  "An RCS text could arrive twice only if both apps are set to catch it. If MacroDroid already sends your SMS, leave Message487's SMS source off.";
 
 export function textsStatusLine(row: ExternalInboxSourceStatus): string {
   if (!row.enabled) return "Off";
@@ -26,11 +61,40 @@ export function textsStatusLine(row: ExternalInboxSourceStatus): string {
   return row.lastSyncedAt ? `On · last text ${timeAgo(row.lastSyncedAt)} · ${open}` : "On · waiting for the first text";
 }
 
+function MacroBody({ body }: { body: string }) {
+  return (
+    <code className="block overflow-x-auto whitespace-pre rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-foreground">
+      {body}
+    </code>
+  );
+}
+
 function SetupSteps() {
   return (
-    <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
-      {TEXTS_SETUP_STEPS.map(step => <li key={step}>{step}</li>)}
-    </ol>
+    <div className="space-y-2 text-xs text-muted-foreground">
+      <p>{TEXTS_SETUP_INTRO}</p>
+      <p className="font-medium text-foreground">MacroDroid: calls and texts you send</p>
+      <ol className="list-decimal space-y-1 pl-5">
+        {TEXTS_SETUP_STEPS.map(step => <li key={step}>{step}</li>)}
+      </ol>
+      <MacroBody body={TEXTS_SINGLE_MACRO_BODY} />
+      <details>
+        <summary className="cursor-pointer">Or use five macros, one per trigger</summary>
+        <ul className="mt-1 space-y-1.5">
+          {TEXTS_FIVE_MACROS.map(macro => (
+            <li key={macro.trigger} className="space-y-0.5">
+              <p>{macro.trigger}</p>
+              <MacroBody body={macro.body} />
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="font-medium text-foreground">Message487: RCS, WhatsApp and other chat apps</p>
+      <ol className="list-decimal space-y-1 pl-5">
+        {TEXTS_MESSAGE487_STEPS.map(step => <li key={step}>{step}</li>)}
+      </ol>
+      <p>{TEXTS_DUPLICATE_NOTE}</p>
+    </div>
   );
 }
 
@@ -75,7 +139,7 @@ export interface ConnectedTextsPanelProps {
   onSet: (input: { account: string; enabled: boolean; regenerate?: boolean }) => void;
 }
 
-/** Texts (SMS from a phone) row inside the Connected sources card. */
+/** Texts (messages and calls from a phone) row inside the Connected sources card. */
 export function ConnectedTextsPanel({ rows, webhookUrl, pending, disabled, onSet }: ConnectedTextsPanelProps) {
   const [draft, setDraft] = useState("Pixel");
   return (
@@ -83,7 +147,9 @@ export function ConnectedTextsPanel({ rows, webhookUrl, pending, disabled, onSet
       <div className="space-y-0.5">
         <p className="text-sm font-medium text-foreground">Texts</p>
         <p className="text-xs text-muted-foreground">
-          SMS from your phone, forwarded by an app on the phone. Read-only: you can't reply from here.
+          Texts, chat messages and calls from your phone. Incoming messages and missed calls show here; the rest is
+          context for agents. Read-only: you and your agents can read them, and nothing here can send or reply from
+          your number.
         </p>
       </div>
 

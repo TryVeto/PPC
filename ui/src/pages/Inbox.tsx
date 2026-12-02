@@ -1,3 +1,4 @@
+import { Kbd } from "@/components/Kbd";
 import { errorCodes, isTransientError } from "@/api/errors";
 import { useQueryView } from "@/components/QueryView";
 import { useCoordinatorPresentation } from "@/components/coordinator/CoordinatorPresentation";
@@ -119,6 +120,7 @@ import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { useAttentionCloseActions, useAttentionViewFeed } from "../hooks/useAttentionViews";
 import { InboxExternalSection, externalItemMatchesSearch, isExternalInboxItem } from "../components/inbox-symphony/InboxExternalItems";
 import { Inbox as LegacyInbox } from "./LegacyInbox";
+import { InboxThreads } from "./InboxThreads";
 
 import { StatusIcon, getStatusIconLabel } from "../components/StatusIcon";
 import { cn } from "../lib/utils";
@@ -220,6 +222,7 @@ import {
   taskDateGroupSeparator,
   type TaskDateGroup,
 } from "../lib/task-date-groups";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
 
 const INBOX_HEARTBEAT_RUN_LIMIT = 200;
@@ -725,7 +728,20 @@ export interface InboxSurfaceProps {
 export function Inbox(props: InboxSurfaceProps = {}) {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const coordinator = useCoordinatorPresentation();
-  return streamlinedUiEnabled || coordinator ? <StreamlinedInbox {...props} /> : <LegacyInbox />;
+  const channelsFirst = useChannelsFirstLayout();
+  const location = useLocation();
+  // The standalone /inbox page is the thread inbox (Wonder "Titan app"); Tasks
+  // still hosts the work-item inbox through these props.
+  const hosted = props.tab !== undefined || props.toolbarContext !== undefined || props.surfaceLabel !== undefined;
+  if (channelsFirst && !hosted) {
+    return (
+      <div className="channels-first-inbox contents">
+        {location.pathname.endsWith("/inbox/blocked") ? <StreamlinedInbox tab="blocked" /> : <InboxThreads channelsFirst />}
+      </div>
+    );
+  }
+  if (!streamlinedUiEnabled && !coordinator) return <LegacyInbox />;
+  return hosted ? <StreamlinedInbox {...props} /> : <InboxThreads />;
 }
 
 function StreamlinedInbox({
@@ -2692,7 +2708,7 @@ function StreamlinedInbox({
           />
         )}
         search={(
-          <div className="relative ml-auto w-full sm:w-(--sz-220px)">
+          <label className="relative ml-auto w-full sm:w-(--sz-220px)">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -2716,10 +2732,11 @@ function StreamlinedInbox({
                   e.currentTarget.blur();
                 }
               }}
-              className="h-8 w-full pl-8 text-sm"
+              className="h-8 w-full pl-8 pr-9 pointer-coarse:pr-3 text-sm"
               data-page-search-target="true"
             />
-          </div>
+            <Kbd reveal keys="/" className="absolute right-2 top-1/2 -translate-y-1/2" />
+          </label>
         )}
         controls={(
           <>
@@ -2864,6 +2881,11 @@ function StreamlinedInbox({
                   },
                 } : undefined}
               />
+              {tab === "all" && allCategoryFilter === "approvals" && (
+                <Button asChild size="sm" variant="ghost">
+                  <Link to="/approvals">See all approvals</Link>
+                </Button>
+              )}
               <Popover>
                 <PopoverTrigger asChild>
                   <Button

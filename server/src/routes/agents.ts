@@ -10,6 +10,7 @@ import { agentConfigurationSpec } from "@paperclipai/shared";
 import { agentConfigurationRevision, restoreAgentConfigurationRedactions } from "../lib/agent-configuration-revision.js";
 import { CEO_HIRING_DENIAL_KEY, ceoHiringDenial, normalizeAgentPermissions } from "../lib/agent-permissions.js";
 import { assertOutsideEmailSwitchChange } from "../services/email-outside-recipients.js";
+import { assertFinanceSwitchChange } from "../services/finance-access.js";
 import { prepareRuntimeSettingsPatch } from "../services/agent-runtime-settings.js";
 import { completeSetupTokenAiConnection } from "../services/setup-token-ai-connection.js";
 import { connectionManagementService, continuingConnectionManagement } from "../services/connection-management.js";
@@ -50,6 +51,7 @@ import {
 } from "@paperclipai/shared";
 import { toolConnections } from "@paperclipai/db";
 import { aiConnectionService } from "../services/ai-connections.js";
+import { assertAgentModelAllowed, companyDefaultModelService } from "../services/company-default-models.js";
 import { probeCopilotConnection, probeCopilotExecutionTarget } from "../services/copilot-connection-probe.js";
 import { antigravityConnectionModels } from "../services/antigravity-connection-models.js";
 import { antigravityConnectionRefusal } from "../services/native-runtime/antigravity-connection-policy.js";
@@ -60,6 +62,7 @@ import { assertAiConnectionCreateAccess, canInstallSharedAiConnectionForNewAgent
 import { isAiConnectionCompatible } from "@paperclipai/shared";
 import { applyConnectorSkills, resolveConnectorAssignments, annotateConnectorSkills, isConnectorSkill } from "../services/connector-runtime.js";
 import { getExecutionBlocker } from "../services/execution-blocker.js";
+import { canRetrySilentAgentChatTurn } from "../services/agent-conversations.js";
 import { canRetryStoppedRun } from "../services/cancelled-native-startup.js";
 import { rejectedModelRetryRefusal } from "../services/native-runtime/model-rejected-retry.js";
 import { getNativeReviewAssignment, readNativeReviewAssignmentContext, type NativeReviewAssignmentContext } from "../services/native-runtime/native-review-participant.js";
@@ -130,6 +133,7 @@ import { agentInstructionRevisionService } from "../services/agent-instruction-r
 import { agentInstructionWorkingCopyService } from "../services/agent-instruction-working-copies.js";
 import { authorizeInstructionRead } from "../services/agent-instruction-authorization.js";
 import { instructionPath } from "../services/agent-instruction-files.js";
+import { registerConfigChangePort } from "../services/config-change-requests.js";
 import { agentInstructionsBundleMode, deriveBundleState } from "../services/agent-instructions.js";
 import {
   agentService,
@@ -3999,6 +4003,105 @@ export function agentRoutes(
     res.json(annotateConnectorSkills(withAssignedSkillVersions(snapshot, agent.adapterConfig as Record<string, unknown>), connectorAssignments));
   });
 
+  /**
+   * Set an agent's desired skills and run the adapter's own sync. Shared by
+   * POST /agents/:id/skills/sync and approved config change requests.
+   */
+  async function syncAgentSkills(
+    req: Request,
+    agent: NonNullable<Awaited<ReturnType<typeof svc.getById>>>,
+    requestedDesiredSkills: Array<string | AgentDesiredSkillEntry>,
+    mode: AgentSkillAssignmentMode,
+    source?: string,
+  ) {
+    const requestedSkills = normalizeDesiredSkillSelections(requestedDesiredSkills);
+    const {
+      adapterConfig: nextAdapterConfig,
+      desiredSkills,
+      desiredSkillEntries,
+      runtimeSkillEntries,
+    } = await resolveDesiredSkillAssignment(
+      agent.companyId,
+      agent.adapterType,
+      agent.adapterConfig as Record<string, unknown>,
+      requestedSkills,
+      mode,
+      // Toggling a resolvable skill must not fail just because the agent
+      // already carries stale desired keys (e.g. a skill removed from the
+      // library). Preserve those keys so they remain visible/removable.
+      { tolerateUnknownDesiredSkills: true },
+    );
+    if (!desiredSkills || !desiredSkillEntries || !runtimeSkillEntries) {
+      throw unprocessable("Skill sync requires desiredSkills.");
+    }
+    const actor = getActorInfo(req);
+    const updated = await svc.update(agent.id, {
+      adapterConfig: nextAdapterConfig,
+    }, {
+      recordRevision: {
+        createdByAgentId: actor.agentId,
+        createdByUserId: actor.actorType === "user" ? actor.actorId : null,
+        source: "skill-sync",
+      },
+    });
+    if (!updated) throw notFound("Agent not found");
+
+    const adapter = findActiveServerAdapter(updated.adapterType);
+    const { config: runtimeConfig } = await secretsSvc.resolveAdapterConfigForRuntime(
+      updated.companyId,
+      updated.adapterConfig,
+      buildActorSecretContext(req, { consumerType: "agent", consumerId: updated.id }),
+      { adapterType: updated.adapterType, skipUserSecrets: true },
+    );
+    const connectorAssignments = await resolveConnectorAssignments(db, { companyId: updated.companyId, agentId: updated.id });
+    const runtimeSkillConfig = await applyConnectorSkills(runtimeConfig, runtimeSkillEntries, connectorAssignments);
+    const manualSkillConfig = await applyConnectorSkills(runtimeConfig, runtimeSkillEntries, []);
+    let snapshot = adapter?.syncSkills
+      ? await adapter.syncSkills({
+          agentId: updated.id,
+          companyId: updated.companyId,
+          adapterType: updated.adapterType,
+          config: manualSkillConfig,
+        }, readPaperclipSkillSyncPreference(manualSkillConfig).desiredSkills)
+      : adapter?.listSkills
+        ? await adapter.listSkills({
+            agentId: updated.id,
+            companyId: updated.companyId,
+            adapterType: updated.adapterType,
+            config: runtimeSkillConfig,
+          })
+        : buildUnsupportedSkillSnapshot(updated.adapterType, desiredSkillEntries);
+
+    if (connectorAssignments.length && adapter?.listSkills) {
+      snapshot = await adapter.listSkills({ agentId: updated.id, companyId: updated.companyId,
+        adapterType: updated.adapterType, config: runtimeSkillConfig });
+    }
+    await logActivity(db, {
+      companyId: updated.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      action: "agent.skills_synced",
+      entityType: "agent",
+      entityId: updated.id,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      agentApiKeyId: actor.agentApiKeyId,
+      details: {
+        adapterType: updated.adapterType,
+        desiredSkills,
+        desiredSkillEntries,
+        assignmentMode: mode,
+        ...(source ? { source } : {}),
+        mode: snapshot.mode,
+        supported: snapshot.supported,
+        entryCount: snapshot.entries.length,
+        warningCount: snapshot.warnings.length,
+      },
+    });
+
+    return { snapshot, nextAdapterConfig, connectorAssignments, desiredSkills };
+  }
+
   router.post(
     "/agents/:id/skills/sync",
     requireAgentSkillAssignmentMode,
@@ -4008,97 +4111,21 @@ export function agentRoutes(
       const agent = await getAccessibleResource(req, res, svc.getById(id), "Agent not found");
       if (!agent) return;
       await assertCanUpdateAgent(req, agent);
-
-      const requestedSkills = normalizeDesiredSkillSelections(req.body.desiredSkills);
-      const {
-        adapterConfig: nextAdapterConfig,
-        desiredSkills,
-        desiredSkillEntries,
-        runtimeSkillEntries,
-      } = await resolveDesiredSkillAssignment(
-        agent.companyId,
-        agent.adapterType,
-        agent.adapterConfig as Record<string, unknown>,
-        requestedSkills,
-        req.body.mode,
-        // Toggling a resolvable skill must not fail just because the agent
-        // already carries stale desired keys (e.g. a skill removed from the
-        // library). Preserve those keys so they remain visible/removable.
-        { tolerateUnknownDesiredSkills: true },
-      );
-      if (!desiredSkills || !desiredSkillEntries || !runtimeSkillEntries) {
-        throw unprocessable("Skill sync requires desiredSkills.");
-      }
-      const actor = getActorInfo(req);
-      const updated = await svc.update(agent.id, {
-        adapterConfig: nextAdapterConfig,
-      }, {
-        recordRevision: {
-          createdByAgentId: actor.agentId,
-          createdByUserId: actor.actorType === "user" ? actor.actorId : null,
-          source: "skill-sync",
-        },
-      });
-      if (!updated) {
-        res.status(404).json({ error: "Agent not found" });
-        return;
-      }
-
-      const adapter = findActiveServerAdapter(updated.adapterType);
-      const { config: runtimeConfig } = await secretsSvc.resolveAdapterConfigForRuntime(
-        updated.companyId,
-        updated.adapterConfig,
-        buildActorSecretContext(req, { consumerType: "agent", consumerId: updated.id }),
-        { adapterType: updated.adapterType, skipUserSecrets: true },
-      );
-      const connectorAssignments = await resolveConnectorAssignments(db, { companyId: updated.companyId, agentId: updated.id });
-      const runtimeSkillConfig = await applyConnectorSkills(runtimeConfig, runtimeSkillEntries, connectorAssignments);
-      const manualSkillConfig = await applyConnectorSkills(runtimeConfig, runtimeSkillEntries, []);
-      let snapshot = adapter?.syncSkills
-        ? await adapter.syncSkills({
-            agentId: updated.id,
-            companyId: updated.companyId,
-            adapterType: updated.adapterType,
-            config: manualSkillConfig,
-          }, readPaperclipSkillSyncPreference(manualSkillConfig).desiredSkills)
-        : adapter?.listSkills
-          ? await adapter.listSkills({
-              agentId: updated.id,
-              companyId: updated.companyId,
-              adapterType: updated.adapterType,
-              config: runtimeSkillConfig,
-            })
-          : buildUnsupportedSkillSnapshot(updated.adapterType, desiredSkillEntries);
-
-      if (connectorAssignments.length && adapter?.listSkills) {
-        snapshot = await adapter.listSkills({ agentId: updated.id, companyId: updated.companyId,
-          adapterType: updated.adapterType, config: runtimeSkillConfig });
-      }
-      await logActivity(db, {
-        companyId: updated.companyId,
-        actorType: actor.actorType,
-        actorId: actor.actorId,
-        action: "agent.skills_synced",
-        entityType: "agent",
-        entityId: updated.id,
-        agentId: actor.agentId,
-        runId: actor.runId,
-        agentApiKeyId: actor.agentApiKeyId,
-        details: {
-          adapterType: updated.adapterType,
-          desiredSkills,
-          desiredSkillEntries,
-          assignmentMode: req.body.mode,
-          mode: snapshot.mode,
-          supported: snapshot.supported,
-          entryCount: snapshot.entries.length,
-          warningCount: snapshot.warnings.length,
-        },
-      });
-
+      const { snapshot, nextAdapterConfig, connectorAssignments } = await syncAgentSkills(req, agent, req.body.desiredSkills, req.body.mode);
       res.json(annotateConnectorSkills(withAssignedSkillVersions(snapshot, nextAdapterConfig), connectorAssignments));
     },
   );
+
+  // An approved config change request runs the same sync with the approver's authority.
+  registerConfigChangePort("agent_skills", async ({ companyId, change, actor }) => {
+    const agent = await svc.getById(change.agentId);
+    if (!agent || agent.companyId !== companyId) throw notFound("Agent not found");
+    const { desiredSkills } = await syncAgentSkills({ actor } as unknown as Request, agent, change.skills, change.mode, "config_change_request");
+    return {
+      message: `${agent.name} now has ${desiredSkills.length ? desiredSkills.join(", ") : "no assigned skills"}.`,
+      details: { desiredSkills },
+    };
+  });
 
   router.get("/companies/:companyId/agents", async (req, res) => {
     const companyId = req.params.companyId as string;
@@ -4666,6 +4693,10 @@ export function agentRoutes(
       hireInput.defaultEnvironmentId = caller.defaultEnvironmentId ?? null;
     }
     if (inheritRuntimeFrom === "caller" && hireRunner !== undefined) throw unprocessable("inheritRuntimeFrom=caller cannot be combined with runner");
+    // New hires take the company's everyday default unless the request names a model.
+    if (inheritRuntimeFrom !== "caller" && !setupAgentId) {
+      Object.assign(hireInput, await companyDefaultModelService(db).applyToNewAgent(companyId, "everyday", hireInput));
+    }
     let configurationWarnings: AgentConfigurationWarning[] = [];
     Object.assign(hireInput, await resolveNewAgentRunnerForCompany(db, companyId, { ...hireInput, runner: hireRunner,
       onConfigurationWarnings: warnings => { configurationWarnings = warnings; } }));
@@ -5016,6 +5047,8 @@ export function agentRoutes(
     assertNoAgentLocalAdapterHostCommandMutation(req, createInput.adapterType ?? "process", requestedCreateConfig, await callerUsesAiConnectionPool(req, companyId));
     assertNoAgentProcessAdapterMutation(req, createInput.adapterType ?? "process", Object.keys(requestedCreateConfig).length > 0);
     assertExternalInstructionsAdmin(req, { id: agentId, companyId, name: createInput.name, adapterConfig: requestedCreateConfig });
+    // New agents take the company's everyday default unless the request names a model.
+    Object.assign(createInput, await companyDefaultModelService(db).applyToNewAgent(companyId, "everyday", createInput));
     let configurationWarnings: AgentConfigurationWarning[] = [];
     Object.assign(createInput, await resolveNewAgentRunnerForCompany(db, companyId, { ...createInput, runner: createRunner, setupOnly: Boolean(setupId),
       onConfigurationWarnings: warnings => { configurationWarnings = warnings; } }));
@@ -5184,6 +5217,7 @@ export function agentRoutes(
       // board denied hiring must not restore it for itself or pass it to
       // another agent to hire through.
       assertOutsideEmailSwitchChange(existing.permissions, req.body, true);
+      assertFinanceSwitchChange(existing.permissions, req.body, true);
       const savedCanCreateAgents = normalizeAgentPermissions(existing.permissions, { role: existing.role }).canCreateAgents;
       if (typeof req.body.canCreateAgents === "boolean" && req.body.canCreateAgents !== savedCanCreateAgents) {
         await assertCanCreateAgentsForCompany(req, existing.companyId, { hiring: true });
@@ -5242,6 +5276,7 @@ export function agentRoutes(
         canAssignTasks: effectiveCanAssignTasks,
         trustPreset: agent.permissions?.trustPreset ?? "standard",
         canEmailOutsideCompany: agent.permissions?.canEmailOutsideCompany === true,
+        canReadFinance: agent.permissions?.canReadFinance === true,
       },
     });
 
@@ -5690,6 +5725,7 @@ export function agentRoutes(
     const patchData = runtimeSettings
       ? prepareRuntimeSettingsPatch(existing, req.body)
       : { ...(req.body as Record<string, unknown>) };
+    if (patchData.adapterConfig !== undefined) assertAgentModelAllowed(patchData.adapterConfig);
     const runner = patchData.runner as AgentRunnerChoice | undefined;
     delete patchData.runner;
     const expectedConfigurationRevision = patchData.expectedConfigurationRevision as string | undefined;
@@ -6394,8 +6430,9 @@ export function agentRoutes(
           code: "native_session_cleanup_quarantined",
         });
       }
-      if (!(await canRetryStoppedRun(db, failedRun))) {
-        throw conflict("Only a failed run or a verified eligible cancellation can start a new attempt.");
+      if (!(await canRetryStoppedRun(db, failedRun)) &&
+          !(await canRetrySilentAgentChatTurn(db, failedRun, req.actor.userId))) {
+        throw conflict("This run is not eligible for another attempt.");
       }
       const failedContext = asRecord(failedRun.contextSnapshot) ?? {};
       const issueId =

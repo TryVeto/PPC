@@ -1,12 +1,16 @@
+import { useWorkStatus } from "@/context/WorkStatusContext";
+import { WorkStatusIndicator } from "./WorkStatusIndicator";
 import { CoordinatorSidebar } from "./CoordinatorSidebar";
 import { isWaitingToStart } from "../lib/agent-queue-wait";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import {
   Inbox,
+  BookOpen,
+  ShieldCheck,
   ListChecks,
   CircleCheck,
   Target,
-  LayoutDashboard,
+  House,
   DollarSign,
   History,
   Search,
@@ -35,19 +39,20 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SidebarSection } from "./SidebarSection";
 import { SidebarNavItem } from "./SidebarNavItem";
+import { RetrosNavItem } from "./RetrosNavItem";
 import { SidebarAgents } from "./SidebarAgents";
 import { SidebarProjects } from "./SidebarProjects";
 import { SidebarStarredProjects } from "./SidebarStarredProjects";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
-import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { SidebarRecentTasks } from "./SidebarRecentTasks";
-import { useDialogActions } from "../context/DialogContext";
+import { useNewSession } from "@/hooks/useNewSession";
 import { useCompany } from "../context/CompanyContext";
 import { heartbeatsApi } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
 import { useAttentionBadge } from "../hooks/useAttentionViews";
+import { useApprovalQueue } from "../hooks/useApprovalQueue";
 import { useInboxBadge } from "../hooks/useInboxBadge";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
@@ -61,22 +66,21 @@ import { SidebarCollapseToggle, SidebarRail, openCommandMenu } from "./SidebarRa
 import { Kbd } from "./Kbd";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
 import { useSidebar } from "../context/SidebarContext";
-import { NEW_TASK_KEYS, commandMenuKeys, navShortcutKeys } from "@/lib/nav-shortcuts";
+import { NEW_SESSION_ARIA_SHORTCUT, newSessionKeys, commandMenuKeys, navShortcutKeys } from "@/lib/nav-shortcuts";
 
-export function Sidebar({ children }: { children?: ReactNode }) {
+export function Sidebar({ children, expanded = false }: { children?: ReactNode; expanded?: boolean }) {
   const { enabled } = useCoordinatorWorkspaceEnabled();
   const { collapsed } = useSidebarRail();
   const { isMobile } = useSidebar();
   // Collapsed on desktop: the icon rail stands in for either sidebar.
-  if (collapsed && !isMobile) return <SidebarRail />;
+  if (!expanded && collapsed && !isMobile) return <SidebarRail />;
   return enabled ? <CoordinatorSidebar>{children}</CoordinatorSidebar> : <ClassicSidebar>{children}</ClassicSidebar>;
 }
 
 function ClassicSidebar({ children }: { children?: ReactNode }) {
-  const { openNewIssue } = useDialogActions();
+  const openNewSession = useNewSession();
   const { enabled: agentChatEnabled } = useAgentChatEnabled();
-  const chatNavigation = useAgentChatNavigation();
-  const unreadChatCount = chatNavigation.chats.data?.filter(chat => chat.isUnreadForMe).length ?? 0;
+  const { agentTotal } = useWorkStatus();
   // Every labeled section is collapsible (session-scoped, default open) —
   // one policy across static nav groups and the data-driven sections.
   const [workOpen, setWorkOpen] = useState(true);
@@ -84,6 +88,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const { selectedCompanyId, selectedCompany } = useCompany();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const inboxBadge = useInboxBadge(selectedCompanyId);
+  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
   const { data: experimentalSettings } = useQuery({
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
@@ -111,7 +116,6 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const liveIssueIds = new Set(
     (liveRuns ?? []).flatMap((run) => run.issueId ? [run.issueId] : []),
   );
-  const chatRail = agentChatEnabled && streamlinedUiEnabled;
   // The merged Tasks page only exists in the streamlined shell, so the legacy
   // shell keeps its Inbox row even with the flag on.
   const combinedInboxTasks = streamlinedUiEnabled && experimentalSettings?.enableCombinedInboxTasks === true;
@@ -134,12 +138,13 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   // is a new surface, hidden entirely while the flag is off (same no-flash
   // pattern as showWorkspacesLink above).
   const conferenceRoomChatEnabled = experimentalSettings?.enableConferenceRoomChat === true;
-  // Responsibilities (experimental) is home: it leads the primary group with
-  // Chat, Tasks and Inbox directly beneath it, and Dashboard moves down into
-  // Work. Hidden until the flag is known (no-flash, same as above).
-  const { enabled: responsibilitiesHome } = useResponsibilitiesEnabled();
+  // Responsibilities (experimental) is its own page under Track; Home stays
+  // the task composer. Hidden until the flag is known (no-flash, as above).
+  const { enabled: showResponsibilities } = useResponsibilitiesEnabled();
+  const [conversationsOpen, setConversationsOpen] = useState(true);
+  const [trackOpen, setTrackOpen] = useState(true);
 
-  const chatItem = <SidebarNavItem to="/chats" label="Agents" icon={MessageCircle} badge={unreadChatCount} badgeLabel="unread chats" shortcut={navShortcutKeys("chats")} />;
+  const chatItem = <SidebarNavItem to="/chats" label="Agents" icon={MessageCircle} statusIndicator={<WorkStatusIndicator status={agentTotal} />} shortcut={navShortcutKeys("chats")} />;
   // Sessions: work threads with agents (tasks with an agent), Craft-style.
   const sessionsItem = <SidebarNavItem to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />;
   // Combined Inbox + Task List: Inbox is a view inside Tasks, so the
@@ -170,9 +175,10 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
       shortcut={navShortcutKeys("inbox")}
     />
   ) : null;
-  // The classic dashboard. With Responsibilities as home that page takes the "Dashboard" name and this row is not shown.
-  const dashboardItem = <SidebarNavItem to="/dashboard" label="Dashboard" icon={LayoutDashboard} liveCount={liveRunCount} shortcut={navShortcutKeys("home")} />;
-  const overviewItem = <SidebarNavItem to="/overview" label="Overview" icon={ChartNoAxesColumn} shortcut={navShortcutKeys("overview")} />;
+  // Home: the greeting and task composer, always the first row.
+  const homeItem = <SidebarNavItem to="/home" label="Home" icon={House} shortcut={navShortcutKeys("home")} />;
+  // Overview shows what agents are working on, so it carries the live-run count.
+  const overviewItem = <SidebarNavItem to="/overview" label="Overview" icon={ChartNoAxesColumn} liveCount={liveRunCount} shortcut={navShortcutKeys("overview")} />;
 
   const pluginContext = {
     companyId: selectedCompanyId,
@@ -201,20 +207,20 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
 
       <nav className={primarySidebarStyles.nav}>
         <div className={primarySidebarStyles.group}>
-          {/* New task and Search share the nav row rhythm; each shows its hotkey. */}
+          {/* New session and Search share the nav row rhythm; each shows its hotkey. */}
           <button
             type="button"
-            onClick={() => openNewIssue()}
-            aria-keyshortcuts="N"
+            onClick={openNewSession}
+            aria-keyshortcuts={NEW_SESSION_ARIA_SHORTCUT}
             data-slot="icon-button"
             className="flex min-h-8 items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 pointer-coarse:min-h-10 text-(length:--text-compact) font-medium text-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
-            {/* Same disc as NewTaskPlusButton in the collapsed rail. */}
+            {/* Same disc as NewSessionPlusButton in the collapsed rail. */}
             <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-hidden>
               <Plus className="size-3" />
             </span>
-            <span className="min-w-0 flex-1 truncate text-left">New task</span>
-            <Kbd keys={NEW_TASK_KEYS} className="ml-0 pointer-coarse:hidden" />
+            <span className="min-w-0 flex-1 truncate text-left">New session</span>
+            <Kbd reveal keys={newSessionKeys()} className="ml-0" />
           </button>
           <button
             type="button"
@@ -223,26 +229,13 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           >
             <Search className="h-4 w-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate text-left">Search</span>
-            <Kbd keys={commandMenuKeys()} className="ml-0 pointer-coarse:hidden" />
+            <Kbd reveal keys={commandMenuKeys()} className="ml-0" />
           </button>
-          {responsibilitiesHome ? (
-            <>
-              <SidebarNavItem to="/responsibilities" label="Dashboard" icon={Compass} shortcut={navShortcutKeys("home")} />
-              {overviewItem}
-              {agentChatEnabled ? chatItem : null}
-              {sessionsItem}
-              {tasksItem}
-              {inboxItem}
-            </>
-          ) : (
-            <>
-              {dashboardItem}
-              {overviewItem}
-              {inboxItem}
-              {agentChatEnabled && !chatRail ? chatItem : null}
-              {sessionsItem}
-            </>
-          )}
+          {/* Your day: where you start, what needs you, what's on the list. */}
+          {homeItem}
+          {inboxItem}
+          <SidebarNavItem to="/approvals" label="Approvals" icon={ShieldCheck} badge={pendingApprovals} badgeLabel="pending approvals" shortcut={navShortcutKeys("approvals")} />
+          {tasksItem}
           {showDecisions ? (
             <SidebarNavItem
               to="/decisions"
@@ -252,26 +245,31 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               badgeLabel="decisions"
             />
           ) : null}
-          {showStatusCards ? (
-            <SidebarNavItem to="/status" label="Status" icon={LayoutGrid} textBadge="beta" />
-          ) : null}
+        </div>
+
+        {/* Talking with agents: one-to-one chats, task threads, group rooms. */}
+        <SidebarSection label="Conversations" collapsible={{ open: conversationsOpen, onOpenChange: setConversationsOpen }}>
+          {agentChatEnabled ? chatItem : null}
+          {sessionsItem}
+          <SidebarNavItem to="/rooms" label="Rooms" icon={UsersRound} />
+          <SidebarNavItem to="/channels" label="Channels" icon={Hash} />
           {conferenceRoomChatEnabled ? (
             <SidebarNavItem to="/board-chat" label="Conference Room" icon={MessagesSquare} />
           ) : null}
-          <SidebarNavItem to="/rooms" label="Rooms" icon={UsersRound} />
-          <SidebarNavItem to="/channels" label="Channels" icon={Hash} />
-        </div>
+        </SidebarSection>
+
+        {/* Keeping an eye on things: dashboards rather than lists to work. */}
+        <SidebarSection label="Track" collapsible={{ open: trackOpen, onOpenChange: setTrackOpen }}>
+          {showResponsibilities ? (
+            <SidebarNavItem to="/responsibilities" label="Responsibilities" icon={Compass} />
+          ) : null}
+          {overviewItem}
+          {showStatusCards ? (
+            <SidebarNavItem to="/status" label="Status" icon={LayoutGrid} textBadge="beta" />
+          ) : null}
+        </SidebarSection>
 
         <SidebarSection label="Work" collapsible={{ open: workOpen, onOpenChange: setWorkOpen }}>
-          {/* Agent Chat: Chat leads the Work group as a single row — the
-              agents you talk to live in the Chat surface's own secondary rail
-              (ChatContextualSidebar), not in the primary nav. */}
-          {responsibilitiesHome ? null : (
-            <>
-              {chatRail ? chatItem : null}
-              {tasksItem}
-            </>
-          )}
           {streamlinedUiEnabled ? (
             <>
               <SidebarNavItem to="/projects" label="Projects" icon={FolderOpen} shortcut={navShortcutKeys("projects")} />
@@ -279,6 +277,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
             </>
           ) : null}
           <SidebarNavItem to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          <SidebarNavItem to="/wiki" label="Wiki" icon={BookOpen} />
           <SidebarNavItem to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />
           {showCases ? (
@@ -293,6 +292,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
               aria-hidden="true"
             />
           ) : null}
+          <RetrosNavItem />
           {showWorkspacesLink ? (
             <SidebarNavItem to="/workspaces" label="Workspaces" icon={GitBranch} />
           ) : null}

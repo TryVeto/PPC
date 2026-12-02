@@ -1,3 +1,7 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { WorkStatusProvider } from "@/context/WorkStatusContext";
+import { ChatHistory } from "./ChatHistory";
+import { WorkspaceWallpaper } from "./wallpaper/WorkspaceWallpaper";
 import { useDesignSandbox } from "@/context/DesignSandboxContext";
 import { DesignSandboxSidebar } from "./DesignSandboxSidebar";
 import { BoardDialogs } from "./BoardDialogs";
@@ -44,7 +48,9 @@ import { useDialogActions } from "../context/DialogContext";
 import { usePanel } from "../context/PanelContext";
 import { useCompany } from "../context/CompanyContext";
 import { useSidebar } from "../context/SidebarContext";
+import { useNewSession } from "@/hooks/useNewSession";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
+import { OPEN_SHORTCUTS_EVENT, resolveNavShortcutPath } from "../lib/nav-shortcuts";
 import { useCompanyPageMemory } from "../hooks/useCompanyPageMemory";
 import { useMobileNavVisibility } from "../hooks/useMobileNavVisibility";
 import { useMobileVisualViewport } from "../hooks/useMobileVisualViewport";
@@ -114,7 +120,7 @@ export function Layout() {
     toggleSidebar,
     isMobile,
   } = useSidebar();
-  const { openNewIssue, openOnboarding } = useDialogActions();
+  const { openOnboarding, openQuickAdd, toggleQuickAdd } = useDialogActions();
   const { togglePanelVisible } = usePanel();
   // Optional: Layout also renders in harnesses without a ToastProvider.
   const pushToast = useOptionalToastActions()?.pushToast ?? null;
@@ -133,16 +139,14 @@ export function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const navigationType = useNavigationType();
-  const isTaskDetailRoute = classifyShellRoute(location.pathname, companyPrefix).isTaskDetail;
-  const isCompanySettingsRoute = [
-    "/company/settings",
-    "/company/export",
-    "/company/import",
-  ].some((settingsPath) => location.pathname.includes(settingsPath));
+  const shellRoute = classifyShellRoute(location.pathname, companyPrefix);
+  const isTaskDetailRoute = shellRoute.isTaskDetail;
+  const isCompanySettingsRoute = shellRoute.builtInContextualSurface === "settings";
   const companyPathSegments = getCompanyPathSegments(
     location.pathname,
     companyPrefix,
   );
+  const channelsFirstSessions = useChannelsFirstLayout() && companyPathSegments[0]?.toLowerCase() === "sessions";
   const isToolsRoute = companyPathSegments[0]?.toLowerCase() === "tools";
   const isAppsRoute = companyPathSegments[0]?.toLowerCase() === "apps";
   const appDetailApplicationId =
@@ -159,6 +163,11 @@ export function Layout() {
   const mobileNavVisible = useMobileNavVisibility(isMobile, location.pathname);
   const mobileViewportRef = useMobileVisualViewport(true);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setShortcutsOpen(true);
+    window.addEventListener(OPEN_SHORTCUTS_EVENT, open);
+    return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, open);
+  }, []);
   const matchedCompany = useMemo(() => {
     if (!companyPrefix) return null;
     const requestedPrefix = companyPrefix.toUpperCase();
@@ -326,13 +335,18 @@ export function Layout() {
 
   useCompanyPageMemory();
 
+  const openNewSession = useNewSession();
   useKeyboardShortcuts({
-    onNewIssue: () => openNewIssue(),
+    onNewSession: openNewSession,
+    onNewIssue: () => openQuickAdd(),
+    onQuickAdd: toggleQuickAdd,
     onSearch: openSearch,
     onToggleSidebar: toggleSidebar,
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
+    onNavigateHistory: navigate,
     onGoToInbox: () => navigate("/inbox"),
+    onGoTo: (destination) => navigate(resolveNavShortcutPath(destination)),
   });
 
   // Swipe gesture to open/close sidebar on mobile
@@ -453,6 +467,7 @@ export function Layout() {
 
   return (
     <ChatSetupSidebarProvider>
+    <WorkStatusProvider>
       <div
         ref={mobileViewportRef}
         data-mobile={isMobile ? "true" : undefined}
@@ -492,10 +507,10 @@ export function Layout() {
 
           {isMobile ? (
             <div
-              className={cn(
-                "fixed inset-y-0 left-0 z-50 flex flex-col overflow-hidden pt-(--sz-safe-top) transition-transform duration-100 ease-out",
-                sidebarOpen ? "translate-x-0" : "-translate-x-full",
-              )}
+              data-mobile-drawer="true"
+              inert={!sidebarOpen}
+              data-sidebar-slid-out={!sidebarOpen || undefined}
+              className="fixed inset-y-0 left-0 z-50 flex flex-col overflow-hidden pt-(--sz-safe-top)"
             >
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 <div className="w-60 shrink-0 overflow-hidden">
@@ -512,14 +527,14 @@ export function Layout() {
             >
               {designSandbox ? <DesignSandboxSidebar /> : <>
                 <div className="flex flex-1 min-h-0">
-                  <Sidebar />
+                  {isCompanySettingsRoute ? secondarySidebar : <Sidebar />}
                 </div>
                 <SidebarAccountMenu deploymentMode={health?.deploymentMode} />
               </>}
             </SidebarShell>
           )}
 
-          {!isMobile && hasSecondarySidebar ? (
+          {!isMobile && hasSecondarySidebar && !isCompanySettingsRoute ? (
             <SecondarySidebar>{secondarySidebar}</SecondarySidebar>
           ) : null}
 
@@ -529,6 +544,7 @@ export function Layout() {
               isMobile ? "w-full" : "h-full flex-1",
             )}
           >
+            <WorkspaceWallpaper />
             <div
               className={cn(
                 "app-breadcrumb",
@@ -547,6 +563,7 @@ export function Layout() {
             <div className={cn("app-content-row", isMobile ? "block" : "flex flex-1 min-h-0")}>
               <main
                 id="main-content"
+                data-session-strip-main={channelsFirstSessions || undefined}
                 ref={mainContentRef}
                 tabIndex={-1}
                 // Publish the pinned-composer bottom offset to descendants
@@ -598,6 +615,7 @@ export function Layout() {
             </div>
           </div>
         </div>
+        {!isMobile && selectedCompanyId && <ChatHistory key={selectedCompanyId} />}
         {isMobile && <MobileBottomNav visible={mobileNavVisible} />}
         <CommandPalette />
         <BoardDialogs />
@@ -609,6 +627,7 @@ export function Layout() {
         <ToastViewport />
         <PluginAppShellOverlays localTrusted={health?.deploymentMode === "local_trusted"} />
       </div>
+    </WorkStatusProvider>
     </ChatSetupSidebarProvider>
   );
 }

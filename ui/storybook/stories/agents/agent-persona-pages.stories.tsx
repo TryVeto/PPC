@@ -9,12 +9,12 @@ import { Layout } from "@/components/Layout";
 import { Agents } from "@/pages/Agents";
 import { AgentDetail } from "@/pages/AgentDetail";
 import { IssueDetail } from "@/pages/IssueDetail";
-import { Dashboard } from "@/pages/Dashboard";
+import CombinedDashboard from "@/pages/CombinedDashboard";
 import { NewAgent } from "@/pages/NewAgent";
 import { AgentBasicsDialog } from "@/components/new-agent/AgentBasicsDialog";
 import { queryKeys } from "@/lib/queryKeys";
 import { resolveAgentAppearance } from "@paperclipai/shared";
-import { storybookAgents, storybookIssues, storybookActivityEvents, storybookLiveRuns, storybookDashboardSummary } from "../../fixtures/paperclipData";
+import { storybookAgents, storybookIssues, storybookActivityEvents, storybookLiveRuns, storybookDashboardSummary, storybookEmptyCostSummary } from "../../fixtures/paperclipData";
 
 const companyId = "company-storybook";
 const agents = storybookAgents.map(agent => {
@@ -39,6 +39,7 @@ function installPageFixtures() {
     if (path.endsWith("/resource-memberships/me")) return json({ projectMemberships: {}, agentMemberships: {}, starredProjectIds: [], starredAgentIds: [], starredDocumentIds: [], projectStarredAt: {}, agentStarredAt: {}, documentStarredAt: {}, updatedAt: null });
     if (path === `/api/companies/${companyId}/agents`) return json(agents);
     if (path.endsWith("/dashboard")) return json(storybookDashboardSummary);
+    if (path.endsWith("/costs/summary")) return json(storybookEmptyCostSummary);
     if (path === `/api/companies/${companyId}/activity`) return json(storybookActivityEvents);
     if (path === `/api/companies/${companyId}/live-runs`) return json(liveRuns);
     const agentMatch = path.match(/^\/api\/agents\/([^/]+)(?:\/(.*))?$/);
@@ -103,7 +104,7 @@ function PersonaPage({ path, meet = false }: { path: string; meet?: boolean }) {
         <Route path="agents/new" element={<NewAgent />} />
         <Route path="agents/:agentId/:tab?" element={<AgentDetail />} />
         <Route path="issues/:issueId" element={<IssueDetail />} />
-        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="overview" element={<CombinedDashboard />} />
       </Route>
     </Routes>
     {meet && <AgentBasicsDialog open={dialogOpen} onClose={() => setDialogOpen(false)} onContinue={basics => { setDialogOpen(false); navigate(`/PAP/agents/new?name=${encodeURIComponent(basics.name)}&adapterType=${basics.adapterType}`); }} />}
@@ -135,6 +136,6 @@ export const AgentRuntimeMobile: Story = {
   parameters: { layout: "fullscreen", waitForViewport: true },
 };
 export const Task: Story = { render: () => <PersonaPage path={`/PAP/issues/${issue.identifier}`} /> };
-export const CompanyDashboard: Story = { name: "Dashboard", render: () => <PersonaPage path="/PAP/dashboard" /> };
+export const CompanyDashboard: Story = { name: "Overview", render: () => <PersonaPage path="/PAP/overview" /> };
 export const MeetYourNextAgent: Story = { render: () => <PersonaPage path="/PAP/agents/all" meet /> };
 export const NewAgentConnection: Story = { render: () => <PersonaPage path="/PAP/agents/new?name=Carl&adapterType=codex_local" /> };

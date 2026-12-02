@@ -1,3 +1,4 @@
+import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { describeError } from "../api/errors";
 import { useSelectedHeartbeatRun } from "../hooks/useSelectedHeartbeatRun";
@@ -6,7 +7,7 @@ import { GrokBotWorkSummary } from "@/components/GrokBotWorkSummary";
 import { PrimaryAgentCrownButton } from "@/components/primary-agent/PrimaryAgentPresentation";
 import { AiConnectionPoolRunDetails } from "@/components/ai-connections/AiConnectionPoolRunDetails";
 import { ProviderFailureNotice } from "@/components/ProviderFailureNotice";
-import { readProviderFailure, runFailureMessage } from "@paperclipai/shared";
+import { readProviderFailure, runFailureMessage, isBlockedAgentModel, isOutdatedAgentModel } from "@paperclipai/shared";
 import { AgentConnectionInstructions } from "@/features/connections/ConnectionInstructions";
 import type { AgentInstructionCandidate, AgentInstructionsBundle } from "@paperclipai/shared";
 import { InstructionHistory } from "../components/InstructionHistory";
@@ -401,6 +402,8 @@ export function AgentDetail() {
     enabled: canFetchAgent,
   });
   const { data: agent, isLoading, error } = agentQuery;
+  useRecordRecentlyViewed(agent ? { kind: "Agent", id: agent.id, title: agent.name,
+    to: `/agents/${encodeURIComponent(agentRouteRef(agent))}` } : null, agent?.companyId);
   const agentView = useQueryView(agentQuery);
   const lifecycle = useAgentLifecycleStatus(agent);
   const resolvedCompanyId = agent?.companyId ?? selectedCompanyId;
@@ -861,7 +864,7 @@ export function AgentDetail() {
       {/* Header */}
       <header className="agent-character-header flex items-center gap-2">
         <div role="img" aria-label={`${agent.name} avatar`} className="shrink-0">
-          <AgentCharacter agent={agent} state={characterStateForAgent(currentAgent.status) === "rest" ? "idle" : characterStateForAgent(currentAgent.status)} size={128} className="agent-header-character" trackingScope="page" followCursor />
+          <AgentCharacter agent={agent} state={characterStateForAgent(currentAgent.status) === "rest" ? "idle" : characterStateForAgent(currentAgent.status)} size={128} className="agent-header-character" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
@@ -976,6 +979,18 @@ export function AgentDetail() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {(() => {
+        const configuredModel = typeof agent.adapterConfig?.model === "string" ? agent.adapterConfig.model.trim() : "";
+        if (!configuredModel || !(isOutdatedAgentModel(configuredModel) || isBlockedAgentModel(configuredModel))) return null;
+        return (
+          <InlineBanner tone="warning" title="Outdated model">
+            {agent.name} runs <span className="font-mono">{configuredModel}</span>, an older model. Switch it to a current
+            one in <Link to={`/agents/${canonicalAgentRef}/configuration`} className="underline">Configuration</Link>, or set
+            company defaults in <Link to="/company/settings/agent-defaults" className="underline">Settings → Agent defaults</Link>.
+          </InlineBanner>
+        );
+      })()}
 
       {builtInState && (
         <InlineBanner
@@ -1709,7 +1724,7 @@ export function ConfigurationTab({
 
   const canCreateAgents = Boolean(agent.permissions?.canCreateAgents);
   const canCreateSkills = agent.permissions?.canCreateSkills !== false;
-  const canEmailOutsideCompany = agent.permissions?.canEmailOutsideCompany === true;
+  const canReadFinance = agent.permissions?.canReadFinance === true;
   const canAssignTasks = Boolean(agent.access?.canAssignTasks);
   const taskAssignSource = agent.access?.taskAssignSource ?? "none";
   const taskAssignLocked = agent.role === "ceo" || canCreateAgents;
@@ -1835,19 +1850,20 @@ export function ConfigurationTab({
           </div>
           <div className="flex min-h-11 items-center justify-between gap-4 px-(--agent-detail-module-inset) py-2 text-sm">
             <div className="space-y-1">
-              <div>May email people outside Veto (signed as itself)</div>
+              <div>May read Finance (balances, transactions, credit scores)</div>
               <p className="text-xs text-muted-foreground">
-                When off, email from this agent's own inbox to anyone outside Veto waits for your approval.
+                Read-only. When off, this agent can't see any Finance data. Nothing in Paperclip can move money.
               </p>
             </div>
             <ToggleSwitch
-              checked={canEmailOutsideCompany}
+              checked={canReadFinance}
+              aria-label="May read Finance"
               onCheckedChange={() =>
                 updatePermissions.mutate({
                   canCreateAgents,
                   canCreateSkills,
                   canAssignTasks,
-                  canEmailOutsideCompany: !canEmailOutsideCompany,
+                  canReadFinance: !canReadFinance,
                 })
               }
               disabled={updatePermissions.isPending}

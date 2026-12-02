@@ -1,3 +1,5 @@
+import { ChannelSkeleton } from "@/components/channel-workspace/ChannelStates";
+import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { agentChatsApi } from "@/api/agentChats";
@@ -14,10 +16,15 @@ import { TaskDetailSurface } from "./IssueDetail";
 import { isUuidLike, type Issue } from "@paperclipai/shared";
 import { afterVisibleConversationPaint, OnboardingWelcomeContext, rememberOnboardingWelcome, seenOnboardingWelcome } from "@/lib/onboarding-chat";
 import { captureOnboardingStepFailed } from "@/lib/analytics/onboarding-analytics";
+import { useSuppressConnectionBanner } from "@/components/ConnectionStatusBanner";
 import { Button } from "@/components/ui/button";
+import { AgentChatHeader } from "@/components/chat/AgentChatHeader";
 
-export function AgentChat() {
-  const { agentRef = "" } = useParams<{ agentRef: string }>();
+export function AgentChat({ embeddedRef, onIssue, onAgent }: {
+  embeddedRef?: string; onIssue?: (issueId: string | null) => void; onAgent?: (agentName: string) => void;
+} = {}) {
+  const params = useParams<{ agentRef: string }>();
+  const agentRef = embeddedRef ?? params.agentRef ?? "";
   const { selectedCompanyId } = useCompany();
   const location = useLocation();
   const { enabled, loaded } = useAgentChatEnabled();
@@ -58,7 +65,12 @@ export function AgentChat() {
     },
     enabled: enabled && !!agent && session.isFetched,
   });
+  useSuppressConnectionBanner(enabled && !!agent && chat.data !== undefined);
+  useEffect(() => { onIssue?.(chat.data?.companyId === selectedCompanyId ? chat.data?.id ?? null : null); }, [onIssue, chat.data?.id, chat.data?.companyId, selectedCompanyId]);
+  useEffect(() => { if (agent) onAgent?.(agent.name); }, [agent, onAgent]);
   const sessionView = useQueryView(session);
+  useRecordRecentlyViewed(enabled && agent && chat.data ? { kind: "Chat", id: chat.data.id, title: agent.name,
+    to: `/chats/${encodeURIComponent(agent.status === "terminated" ? agent.id : agentRouteRef(agent))}` } : null, agent?.companyId);
   const historyView = useQueryView(historyAgent);
   const chatView = useQueryView(chat);
   const creating = useRef<Promise<Issue> | null>(null);
@@ -127,7 +139,7 @@ export function AgentChat() {
   const reconnecting = agentsView.kind === "reconnecting" || sessionView.kind === "reconnecting"
     || chatView.kind === "reconnecting" || (!rosterAgent && historyView.kind === "reconnecting");
   if (!loaded || agents.isPending || session.isPending || historyAgent.isFetching && !agent || reconnecting)
-    return (
+    return embeddedRef !== undefined ? <ChannelSkeleton /> : (
       <p className="text-sm text-muted-foreground">Loading conversation…</p>
     );
   if (!enabled && !chat.data)
@@ -152,11 +164,12 @@ export function AgentChat() {
   if (!agent)
     return <p className="text-sm text-destructive">Agent not found.</p>;
   if (chat.isPending)
-    return (
+    return embeddedRef !== undefined ? <ChannelSkeleton /> : (
       <p className="text-sm text-muted-foreground">Loading conversation…</p>
     );
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col">
+      <AgentChatHeader agent={agent} chatIssueId={chat.data?.id ?? null} />
       {greetingError && <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
         <span>{greetingError}</span>
         <Button variant="outline" size="sm" onClick={() => setGreetingAttempt(attempt => attempt + 1)}>Retry welcome</Button>
@@ -169,11 +182,15 @@ export function AgentChat() {
         revealingChoices: revealingChoicesFor === welcomeIssueId,
         completeChoices,
       } : null}>
-        <TaskDetailSurface
-          key={`${agent.id}:${userId}`}
-          conversation={{ agent, issue: chat.data ?? null, ensureIssue, onReady }}
-        />
+        <div className="min-h-0 flex-1">
+          <TaskDetailSurface
+            key={`${agent.id}:${userId}`}
+            embedded={embeddedRef !== undefined || undefined}
+            paneLink={embeddedRef === undefined ? undefined : location.search + location.hash}
+            conversation={{ agent, issue: chat.data ?? null, ensureIssue, onReady }}
+          />
+        </div>
       </OnboardingWelcomeContext.Provider>
-    </>
+    </div>
   );
 }

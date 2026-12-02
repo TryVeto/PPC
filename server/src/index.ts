@@ -121,7 +121,8 @@ import { stdin, stdout } from "node:process";
 import { pathToFileURL } from "node:url";
 import type { Request as ExpressRequest, RequestHandler } from "express";
 import { warnIfUnsupportedNodeVersion } from "@paperclipai/shared/node-version";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql as drizzleSql } from "drizzle-orm";
+import { startServerHeartbeat } from "./sentry-heartbeat.js";
 import {
   createDb,
   ensurePostgresDatabase,
@@ -150,6 +151,10 @@ import { initializeCloudRuntimeConfig } from "./services/cloud-runtime-config.js
 import { loadCloudBootstrapConfig, loadConfig, type Config } from "./config.js";
 import { logger } from "./middleware/logger.js";
 import { startExternalInboxSync } from "./services/external-inbox/scheduler.js";
+import { startFinanceSync } from "./services/finance-sources/scheduler.js";
+import { startLinearBridgeSync } from "./services/linear-bridge/scheduler.js";
+import { linearBridgeService } from "./services/linear-bridge/service.js";
+import { startRunFailureTickets } from "./services/run-failure-tickets.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { setStartupQueuedRunPassPending, setStartupRecoveryPhase } from "./startup-recovery-state.js";
 import { startupTimeline } from "./startup-timeline.js";
@@ -1326,6 +1331,7 @@ async function startServerWithDatabaseTeardown(
     drainRunIds?: string[];
   }>) | null = null;
   let heartbeatSchedulerStopped = false;
+  let stopServerHeartbeat: () => void = () => {};
   const heartbeatSchedulerInFlight = new Set<Promise<void>>();
   const trackHeartbeatSchedulerWork = (work: Promise<unknown>) => {
     const finishIdleWork = beginIdleTrackedWork();
@@ -1585,6 +1591,21 @@ async function startServerWithDatabaseTeardown(
     isPaused: () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped,
   });
   server.on("close", stopExternalInboxSync);
+  // Finance (read-only): SimpleFIN and Mercury every 6 hours, credit score emails on the same clock.
+  const stopFinanceSync = startFinanceSync(db as any, {
+    isPaused: () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped,
+  });
+  server.on("close", stopFinanceSync);
+  // Linked Linear projects poll every few minutes; nothing runs until a project is linked by hand.
+  const isProjectSyncPaused = () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped;
+  const linearBridge = linearBridgeService(db);
+  const stopLinearBridgeSync = startLinearBridgeSync(db, { isPaused: isProjectSyncPaused, service: linearBridge });
+  server.on("close", stopLinearBridgeSync);
+  server.on("close", startRunFailureTickets(db, {
+    isPaused: isProjectSyncPaused,
+    publicBaseUrl: config.authPublicBaseUrl,
+    syncProject: (companyId, projectId) => linearBridge.syncProject(companyId, projectId, { afterCurrent: true }),
+  }));
   // Channel threads wake only the agents people @mention, on the same comment and run events.
   const stopChannelThreadEngine = startChannelThreadEngine(db as any, accountingHeartbeat, {
     isPaused: () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped,
@@ -2099,6 +2120,9 @@ async function startServerWithDatabaseTeardown(
     };
 
     const startHeartbeatScheduler = () => {
+      // Sentry Cron Monitor liveness: a missed beat means this process is down
+      // or wedged. Off unless a backend Sentry DSN is set.
+      stopServerHeartbeat = startServerHeartbeat({ ping: () => db.execute(drizzleSql`select 1`) });
       if (isCloudManagedInstance()) {
         const status = registerRoutineExecutionStatusWork(deliveryWork, routineExecutionStatusService(db as any),
           () => !isIdleTaskDrainActive() && !isWarmStandby() && !heartbeatSchedulerStopped);
@@ -2302,6 +2326,7 @@ async function startServerWithDatabaseTeardown(
     await preDrain.run("systemd_notify", () =>
       systemdNotify(["--stopping", `--status=Stopping after ${signal}`]));
     heartbeatSchedulerStopped = true;
+    stopServerHeartbeat();
     skillVersionRetentionWorker?.unsubscribe();
     await preDrain.run("task_drain_expiry_stop", () => taskDrainExpiryWork.stop());
     nativeRunnerEvidenceRetentionWorker?.unsubscribe();

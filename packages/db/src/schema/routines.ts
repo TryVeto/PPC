@@ -40,6 +40,7 @@ export const routines = pgTable(
     activityGateScope: text("activity_gate_scope").notNull().default("company"),
     originKind: text("origin_kind").notNull().default("manual"),
     originId: text("origin_id"),
+    issueStateRouting: boolean("issue_state_routing").notNull().default(false),
     variables: jsonb("variables").$type<RoutineVariable[]>().notNull().default([]),
     env: jsonb("env").$type<RoutineEnvConfig>(),
     latestRevisionId: uuid("latest_revision_id"),

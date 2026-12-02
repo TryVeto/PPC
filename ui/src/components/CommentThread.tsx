@@ -1027,6 +1027,7 @@ export function CommentThread({
       ) : (
         <div className="space-y-2">
           <MarkdownEditor
+            snippetsEnabled
             ref={editorRef}
             value={body}
             onChange={setBody}

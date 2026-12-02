@@ -1,3 +1,5 @@
+import { TriggersPausedBanner } from "@/components/settings/TriggersPausedBanner";
+import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Issue, RoutineDetail as RoutineDetailType, RoutineTrigger } from "@paperclipai/shared";
@@ -117,6 +119,8 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
   });
   const routineView = useQueryView(routineQuery);
   const routine = routineView.data;
+  useRecordRecentlyViewed(routine ? { kind: "Routine", id: routine.id, title: routine.title,
+    to: `/routines/${encodeURIComponent(routine.id)}` } : null, routine?.companyId);
   const routineRef = useRef(routine);
   routineRef.current = routine;
 
@@ -613,6 +617,7 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
 
   return (
     <div className="-m-4 md:-m-6">
+      {view === "routine" ? <div className="mx-auto w-full max-w-6xl px-4 empty:hidden md:px-8"><TriggersPausedBanner /></div> : null}
       {!actionsInToolbar && actions ? <div className="flex justify-end px-4 pt-3 md:px-8">{actions}</div> : null}
       {loadErrors.length > 0 ? (
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 pt-4 md:px-8">

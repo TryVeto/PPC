@@ -134,7 +134,7 @@ import {
   managedSecretLabel,
   type SecretOrigin,
 } from "./secrets/secret-origin";
-import { HowSecretsWork, ManagedSecretGroup, SecretProvidedBy, SecretUsedBy } from "./secrets/secret-list-parts";
+import { HowSecretsWork, ManagedSecretGroup, SecretUsedBy } from "./secrets/secret-list-parts";
 import { ImportFromVaultDialog } from "./secrets/ImportFromVaultDialog";
 import { MyUserSecretsTab } from "./secrets/MyUserSecretsTab";
 import { ProposalsTab } from "./secrets/ProposalsTab";
@@ -149,6 +149,7 @@ import {
   type SecretPathFolder,
 } from "./secrets/secret-path";
 import { SetMyUserSecretDialog } from "./secrets/SetMyUserSecretDialog";
+import { INFISICAL_SETUP_STEPS, infisicalOriginLabel } from "./secrets/infisical";
 import {
   coverageSummaryLabel,
   UserSecretChip,
@@ -202,6 +203,8 @@ type ProviderVaultForm = {
   address: string;
   mountPath: string;
   secretPathPrefix: string;
+  environment: string;
+  secretPath: string;
 };
 
 type SafeProviderErrorDetails = {
@@ -227,6 +230,7 @@ const EMPTY_PROVIDER_CONFIGS: CompanySecretProviderConfig[] = [];
 const PROVIDER_ORDER: SecretProvider[] = [
   "local_encrypted",
   "aws_secrets_manager",
+  "infisical",
   "gcp_secret_manager",
   "vault",
 ];
@@ -253,6 +257,8 @@ function emptyProviderVaultForm(provider: SecretProvider = "local_encrypted"): P
     address: "",
     mountPath: "",
     secretPathPrefix: "",
+    environment: "",
+    secretPath: "",
   };
 }
 
@@ -307,6 +313,8 @@ function providerVaultFormFromConfig(config: CompanySecretProviderConfig): Provi
     address: providerConfigValue(config.config, "address"),
     mountPath: providerConfigValue(config.config, "mountPath"),
     secretPathPrefix: providerConfigValue(config.config, "secretPathPrefix"),
+    environment: providerConfigValue(config.config, "environment"),
+    secretPath: providerConfigValue(config.config, "secretPath"),
   };
 }
 
@@ -458,28 +466,6 @@ function SecretProviderIndicator({
         </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-80 whitespace-pre-wrap break-words">{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function UpdatedWithTooltip({
-  updatedAt,
-  tooltip,
-}: {
-  updatedAt: Date | string | null | undefined;
-  tooltip: string;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          aria-label={tooltip}
-          className="inline-flex cursor-help border-b border-dotted border-muted-foreground/60 text-xs text-muted-foreground"
-        >
-          {formatRelative(updatedAt)}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-72 whitespace-pre-wrap">{tooltip}</TooltipContent>
     </Tooltip>
   );
 }
@@ -687,6 +673,12 @@ function buildProviderVaultConfig(form: ProviderVaultForm): Record<string, unkno
         location: compact(form.location),
         namespace: compact(form.namespace),
         secretNamePrefix: compact(form.secretNamePrefix),
+      };
+    case "infisical":
+      return {
+        projectId: compact(form.projectId),
+        environment: compact(form.environment),
+        secretPath: compact(form.secretPath),
       };
     case "vault":
       return {
@@ -1896,9 +1888,9 @@ export function Secrets() {
 
   /** Secret-name treatment: raw in flat view, muted-path/bold-leaf otherwise. */
   function renderSecretName(name: string) {
-    if (searching) return <SecretPathName name={name} className="text-sm" />;
-    if (showFolderView) return <SecretPathName name={name} basePath={folderPath} className="text-sm" />;
-    return <span className="truncate font-medium text-foreground">{name}</span>;
+    if (searching) return <SecretPathName name={name} className="font-mono text-xs" />;
+    if (showFolderView) return <SecretPathName name={name} basePath={folderPath} className="font-mono text-xs" />;
+    return <span className="truncate font-mono text-xs font-medium text-foreground">{name}</span>;
   }
 
   function renderFolderTableRow(folder: SecretPathFolder) {
@@ -2059,6 +2051,10 @@ export function Secrets() {
     const linked = secret.managedMode === "external_reference";
     if (!config && !linked && secret.provider === "local_encrypted") return null;
     const provider = vaultKindLabel(providers, secret.provider);
+    const infisicalLabel = secret.provider === "infisical" ? infisicalOriginLabel(secret.externalRef) : null;
+    if (infisicalLabel) {
+      return { linked: true, text: infisicalLabel, unavailable: Boolean(getProviderConfigBlockReason(config)) };
+    }
     return {
       linked,
       text: `${linked ? "Linked from" : "Stored in"} ${config ? `${config.displayName} · ${provider}` : provider}`,
@@ -2082,7 +2078,7 @@ export function Secrets() {
           {label ? (
             <span className="truncate font-medium text-foreground">{label}</span>
           ) : (
-            renderSecretName(row.kind === "company" ? row.secret.name : row.definition.name)
+            renderSecretName(row.kind === "company" ? row.secret.key : row.definition.key)
           )}
           {status !== "active" ? <StatusBadge status={status} /> : null}
         </div>
@@ -2101,18 +2097,31 @@ export function Secrets() {
       </>
     );
   }
-  function renderRowProvidedBy(row: UnifiedSecretRow) {
-    return (
-      <SecretProvidedBy
-        perUser={row.kind === "user"}
-        coverage={
-          row.kind === "user" ? (
-            <CoverageInline companyId={selectedCompanyId!} definitionId={row.definition.id} compact />
-          ) : undefined
-        }
-      />
-    );
+  function renderRowValue(row: UnifiedSecretRow) {
+    return row.kind === "company"
+      ? <span className="text-xs text-muted-foreground">{row.secret.latestVersion > 0 ? "Set" : "Not set"}</span>
+      : <CoverageInline companyId={selectedCompanyId!} definitionId={row.definition.id} compact />;
   }
+
+  function renderRowAccess(row: UnifiedSecretRow) {
+    const reference: AgentAccessReference = row.kind === "company"
+      ? { kind: "company", secret: row.secret }
+      : { kind: "user", definition: row.definition };
+    const origin = classifySecretOrigin(row.kind === "company" ? row.secret : row.definition);
+    const agents = rowAgents(row);
+    const labels = [
+      ...(origin === "connections" || origin === "chat" ? ["Connector"] : []),
+      ...(origin === "models" ? ["Model sign-in"] : []),
+      ...(origin === "routines" ? ["Webhook"] : []),
+      ...(origin === "observability" ? ["Observability"] : []),
+      ...(agents.some((agent) => envKeysReferencingSecret(agent.adapterConfig?.env, reference).length > 0) ? ["Environment variable"] : []),
+      ...(agents.some((agent) => apiAliasesReferencingSecret(agent.adapterConfig, reference).length > 0) ? ["API access"] : []),
+    ];
+    return labels.length > 0
+      ? <div className="flex flex-wrap gap-1">{labels.map((label) => <MetaChip key={label}>{label}</MetaChip>)}</div>
+      : <span className="text-xs text-muted-foreground">—</span>;
+  }
+
   function renderRowUsedBy(row: UnifiedSecretRow) {
     const agents = rowAgents(row);
     return (
@@ -2123,15 +2132,6 @@ export function Secrets() {
     );
   }
   function renderSecretTableRow(row: UnifiedSecretRow, label?: string) {
-    const updatedAt = row.kind === "company" ? row.secret.updatedAt : row.definition.updatedAt;
-    const updatedTooltip =
-      row.kind === "company"
-        ? [
-            `Updated: ${formatRelative(row.secret.updatedAt)}`,
-            `Value replaced: ${formatRelative(row.secret.lastRotatedAt)}`,
-            `Last used: ${formatRelative(row.secret.lastResolvedAt)}`,
-          ].join("\n")
-        : `Updated: ${formatRelative(row.definition.updatedAt)}`;
     return (
       <div
         key={row.id}
@@ -2143,11 +2143,9 @@ export function Secrets() {
         onClick={() => openRow(row)}
       >
         <div role="cell" className="min-w-0">{renderRowTitle(row, label)}</div>
-        <div role="cell" className="min-w-0">{renderRowProvidedBy(row)}</div>
+        <div role="cell" className="min-w-0">{renderRowValue(row)}</div>
+        <div role="cell" className="min-w-0">{renderRowAccess(row)}</div>
         <div role="cell" className="min-w-0">{renderRowUsedBy(row)}</div>
-        <div role="cell">
-          <UpdatedWithTooltip updatedAt={updatedAt} tooltip={updatedTooltip} />
-        </div>
         <div role="cell" className="text-right" onClick={(event) => event.stopPropagation()}>
           {renderRowActions(row)}
         </div>
@@ -2166,7 +2164,8 @@ export function Secrets() {
       >
         <div className="flex min-w-0 flex-col gap-1">
           <div className="min-w-0">{renderRowTitle(row, label)}</div>
-          {renderRowProvidedBy(row)}
+          {renderRowValue(row)}
+          {renderRowAccess(row)}
           {renderRowUsedBy(row)}
         </div>
         <div onClick={(event) => event.stopPropagation()}>{renderRowActions(row)}</div>
@@ -2205,6 +2204,19 @@ export function Secrets() {
             <h1 className="text-lg font-semibold">Secrets</h1>
           </div>
           <div className="flex items-center gap-2">
+            {activeTab === "secrets" ? (
+              <div className="relative hidden min-w-40 sm:block lg:w-64">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search all secrets"
+                  className="pl-7 text-xs sm:text-sm"
+                  aria-label="Search secrets"
+                  data-page-search-target="true"
+                />
+              </div>
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label="More secret actions">
@@ -2276,7 +2288,7 @@ export function Secrets() {
 
         <TabsContent value="secrets" className="flex flex-col gap-3">
           <div data-canonical-toolbar="secrets" role="toolbar" aria-label="Secrets controls" className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:w-64 md:w-80">
+            <div className="relative w-full sm:hidden">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
@@ -2410,17 +2422,17 @@ export function Secrets() {
                     <div
                       role="table"
                       aria-label="Secrets"
-                      className="hidden min-w-0 @min-[40rem]:block"
+                      className="hidden min-w-0 overflow-hidden rounded-md border border-border @min-[40rem]:block"
                       data-testid="secrets-table-view"
                     >
                       <div
                         role="row"
                         className="grid grid-cols-(--gtc-54) items-center gap-3 border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground"
                       >
-                        <div role="columnheader">Name</div>
-                        <div role="columnheader">Provided by</div>
-                        <div role="columnheader">Used by</div>
-                        <div role="columnheader">Updated</div>
+                        <div role="columnheader">Identifier</div>
+                        <div role="columnheader">Value</div>
+                        <div role="columnheader">Access</div>
+                        <div role="columnheader">Who can use it</div>
                         <div role="columnheader" className="sr-only">Actions</div>
                       </div>
                       <div role="rowgroup">
@@ -3260,6 +3272,8 @@ export function Secrets() {
                 ? `Edit ${editingVault.displayName}`
                 : vaultForm.provider === "aws_secrets_manager"
                   ? "Connect AWS Secrets Manager"
+                  : vaultForm.provider === "infisical"
+                    ? "Connect Infisical"
                   : vaultForm.provider === "local_encrypted"
                     ? "Add a Paperclip-encrypted vault"
                     : `Add a ${providerLabel(providers, vaultForm.provider)} vault`}
@@ -3267,7 +3281,9 @@ export function Secrets() {
             <DialogDescription>
               {vaultForm.provider === "aws_secrets_manager"
                 ? "Paperclip connects with the AWS role its server runs as. No access keys are stored."
-                : "Only settings are saved here. Credentials stay with Paperclip's server."}
+                : vaultForm.provider === "infisical"
+                  ? "Paperclip signs in with the Machine Identity in its server's .env and only reads from Infisical. Only the project, environment and folder are saved here."
+                  : "Only settings are saved here. Credentials stay with Paperclip's server."}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -3360,7 +3376,11 @@ export function Secrets() {
                 {vaultAdvancedOpen ? <ProviderVaultFields form={vaultForm} onChange={setVaultForm} /> : null}
               </div>
             ) : (
-              <ProviderVaultFields form={vaultForm} onChange={setVaultForm} />
+              <ProviderVaultFields
+                form={vaultForm}
+                onChange={setVaultForm}
+                providerConfigured={providers.find((provider) => provider.id === vaultForm.provider)?.configured !== false}
+              />
             )}
             {!editingVault && vaultForm.provider === "aws_secrets_manager" ? (
               <AwsProviderVaultDiscoveryPanel
@@ -3390,7 +3410,7 @@ export function Secrets() {
                   ? "Saving…"
                   : editingVault
                     ? "Save changes"
-                    : vaultForm.provider === "aws_secrets_manager"
+                    : vaultForm.provider === "aws_secrets_manager" || vaultForm.provider === "infisical"
                       ? "Connect vault"
                       : "Add vault"}
               </Button>
@@ -3864,6 +3884,7 @@ export function ProviderVaultsTab({
             key={config.id}
             config={config}
             providerName={vaultKindLabel(providers, config.provider)}
+            setupMissing={config.provider === "infisical" && providerMap.get("infisical")?.configured === false}
             isOverallDefault={config.id === effectiveLocalDefaultId}
             secretCount={secretCounts ? secretCounts.get(config.id) ?? 0 : null}
             pending={pendingActionId === config.id}
@@ -3884,6 +3905,7 @@ export function ProviderVaultsTab({
 function ProviderVaultCard({
   config,
   providerName,
+  setupMissing = false,
   isOverallDefault,
   secretCount,
   pending,
@@ -3897,6 +3919,8 @@ function ProviderVaultCard({
 }: {
   config: CompanySecretProviderConfig;
   providerName: string;
+  /** The server has not been given this provider's credentials yet. */
+  setupMissing?: boolean;
   /** True for the vault a new secret lands in when nobody picks one. */
   isOverallDefault: boolean;
   secretCount: number | null;
@@ -3931,7 +3955,9 @@ function ProviderVaultCard({
             <Badge variant="outline" className="text-muted-foreground">Not available yet</Badge>
           ) : null}
         </div>
-        {unavailable ? (
+        {setupMissing && !unavailable ? (
+          <InfisicalSetupSteps />
+        ) : unavailable ? (
           <p className="text-xs text-muted-foreground">
             {config.status === "disabled"
               ? "Secrets can't be stored in or read from this vault while it is disabled."
@@ -3993,13 +4019,14 @@ function ProviderVaultCard({
           <DropdownMenuItem onSelect={onHealthCheck}>
             <RefreshCw className="h-4 w-4" /> Check connection
           </DropdownMenuItem>
-          {config.provider === "aws_secrets_manager" ? (
+          {config.provider === "aws_secrets_manager" || config.provider === "infisical" ? (
             <DropdownMenuItem
               onSelect={onImportSecrets}
-              disabled={Boolean(blockReason)}
+              disabled={Boolean(blockReason) || setupMissing}
               data-testid={`provider-vault-refresh-secrets-${config.id}`}
             >
-              <Cloud className="h-4 w-4" /> Import secrets from it
+              <Cloud className="h-4 w-4" />{" "}
+              {config.provider === "infisical" ? "Link from Infisical" : "Import secrets from it"}
             </DropdownMenuItem>
           ) : null}
           {config.isDefault || blockReason ? null : (
@@ -4028,12 +4055,31 @@ function ProviderVaultCard({
   );
 }
 
+export function InfisicalSetupSteps() {
+  return (
+    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground" data-testid="infisical-setup-steps">
+      <p className="flex items-center gap-1.5 text-sm text-foreground">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        Infisical isn't set up on this Paperclip server yet.
+      </p>
+      <ol className="list-decimal space-y-1 pl-9">
+        {INFISICAL_SETUP_STEPS.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function ProviderVaultFields({
   form,
   onChange,
+  providerConfigured = true,
 }: {
   form: ProviderVaultForm;
   onChange: React.Dispatch<React.SetStateAction<ProviderVaultForm>>;
+  /** False when the server is missing this provider's environment config. */
+  providerConfigured?: boolean;
 }) {
   const setField = (key: keyof ProviderVaultForm, value: string | boolean) => {
     onChange((current) => ({ ...current, [key]: value }));
@@ -4062,6 +4108,22 @@ function ProviderVaultFields({
         <TextField label="KMS key id" value={form.kmsKeyId} onChange={(value) => setField("kmsKeyId", value)} placeholder="alias/paperclip-secrets" />
         <TextField label="Owner tag" value={form.ownerTag} onChange={(value) => setField("ownerTag", value)} placeholder="platform" />
         <TextField label="Environment tag" value={form.environmentTag} onChange={(value) => setField("environmentTag", value)} placeholder="prod" />
+      </div>
+    );
+  }
+
+  if (form.provider === "infisical") {
+    return (
+      <div className="flex flex-col gap-4">
+        {providerConfigured ? null : <InfisicalSetupSteps />}
+        <p className="text-xs text-muted-foreground">
+          Leave these empty to use INFISICAL_PROJECT_ID and INFISICAL_ENVIRONMENT from the server&apos;s .env and the root folder.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <TextField label="Project id" value={form.projectId} onChange={(value) => setField("projectId", value)} placeholder="From .env" />
+          <TextField label="Environment" value={form.environment} onChange={(value) => setField("environment", value)} placeholder="prod" />
+          <TextField label="Folder" value={form.secretPath} onChange={(value) => setField("secretPath", value)} placeholder="/" />
+        </div>
       </div>
     );
   }

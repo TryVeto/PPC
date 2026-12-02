@@ -3,6 +3,7 @@ import { currentPluginInteractionOrigin } from "./plugin-interaction-context.js"
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { preserveAgentInteractionPermissions } from "../lib/agent-interaction-permissions.js";
 import { assertOutsideEmailSwitchChange } from "./email-outside-recipients.js";
+import { assertFinanceSwitchChange } from "./finance-access.js";
 import { notifyMuseContactVerification } from "../modules/external-agents/index.js";
 import { assertEphemeralAgentInstructions } from "./agent-instructions.js";
 import { notifyStrandedAgentStatus } from "./live-run-recovery-notifications.js";
@@ -47,6 +48,8 @@ export async function prepareAgentConfiguration(db: Db, existing: AgentConfigura
     operation: "mention", texts: changedConfigurationText(data, existing) });
   if (data.permissions !== undefined) {
     assertOutsideEmailSwitchChange(existing.permissions, data.permissions,
+      Boolean(options?.recordRevision?.createdByAgentId || currentPluginInteractionOrigin()));
+    assertFinanceSwitchChange(existing.permissions, data.permissions,
       Boolean(options?.recordRevision?.createdByAgentId || currentPluginInteractionOrigin()));
     data = { ...data, permissions: preserveAgentInteractionPermissions(existing.permissions, data.permissions) };
   }
@@ -201,7 +204,9 @@ export async function completeAgentConfiguration(txDb: Db, existing: AgentConfig
 
   const priorRuntime = isPlainRecord(existing.runtimeConfig) ? existing.runtimeConfig : {};
   const nextRuntime = isPlainRecord(updated.runtimeConfig) ? updated.runtimeConfig : {};
-  if (!isDeepStrictEqual(priorRuntime.aiConnection, nextRuntime.aiConnection)) {
+  const changedAiConnection = !isDeepStrictEqual(priorRuntime.aiConnection, nextRuntime.aiConnection);
+  if (changedAiConnection || changedExecution) await notifyDeliveryWork(txDb, DELIVERY_QUEUES.connection);
+  if (changedAiConnection) {
     // A usage limit belongs to the account it was reported on. Work held for
     // it rechecks now, against the account the agent uses from here on.
     const actorAgentId = options?.recordRevision?.createdByAgentId;

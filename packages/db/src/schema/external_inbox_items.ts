@@ -4,7 +4,9 @@ import { companies } from "./companies.js";
 /**
  * Items pulled into the inbox from outside Paperclip: Gmail threads, Linear
  * issues, calendar invites and so on. Each row belongs to one board user, the
- * owner of the connected account; agents never see or act on these rows.
+ * owner of the connected account; agents never act on these rows. The one
+ * thing agents may do is read the company's Texts ("sms") rows, through the
+ * read-only GET /companies/:companyId/phone-activity (and its alias /texts).
  */
 export const externalInboxItems = pgTable(
   "external_inbox_items",
@@ -20,7 +22,8 @@ export const externalInboxItems = pgTable(
     sender: text("sender"),
     snippet: text("snippet"),
     url: text("url"),
-    status: text("status").$type<"open" | "done">().notNull().default("open"),
+    /** open: waiting in the inbox. done: handled. context: phone activity kept for agents, never in the inbox. */
+    status: text("status").$type<"open" | "done" | "context">().notNull().default("open"),
     receivedAt: timestamp("received_at", { withTimezone: true }),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),

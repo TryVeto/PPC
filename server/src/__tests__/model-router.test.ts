@@ -1,11 +1,13 @@
+import { withCompanyReasoningEffort } from "../services/heartbeat/company-reasoning-effort.js";
 import { describe, expect, it } from "vitest";
 import type { Db } from "@paperclipai/db";
 import { modelRouterBucket, parseModelRouterPolicy, type ModelRouterDecisionRecord } from "@paperclipai/shared";
 import { codexModelRouterCatalog, modelRouterHarness, modelRouterService, type ModelRouterDecideInput, type ModelRouterTaskHistory } from "../services/model-router.js";
 
 const noHistory = async (): Promise<ModelRouterTaskHistory> => ({ latestFailed: false, failures: 0 });
+type RouterOptions = NonNullable<Parameters<typeof modelRouterService>[1]>;
 
-function service(history: () => Promise<ModelRouterTaskHistory> = noHistory, decisionModel?: NonNullable<Parameters<typeof modelRouterService>[1]>["decisionModel"]) {
+function service(history: () => Promise<ModelRouterTaskHistory> = noHistory, decisionModel?: RouterOptions["decisionModel"]) {
   return modelRouterService({} as Db, { history, decisionModel, now: () => new Date("2026-12-01T00:00:00Z") });
 }
 
@@ -165,8 +167,8 @@ describe("written guidance", () => {
   const guidancePolicy = (extra: Record<string, unknown> = {}) =>
     parseModelRouterPolicy({ mode: "shadow", baseline: { model: "gpt-6-sol", effort: "high" }, guidanceDocumentId: guidanceId, ...extra })!;
   const withGuidance = (
-    guidance: NonNullable<Parameters<typeof modelRouterService>[1]>["guidance"],
-    decisionModel: NonNullable<Parameters<typeof modelRouterService>[1]>["decisionModel"],
+    guidance: RouterOptions["guidance"],
+    decisionModel: RouterOptions["decisionModel"],
   ) => modelRouterService({} as Db, { history: noHistory, guidance, decisionModel, now: () => new Date("2026-12-01T00:00:00Z") });
 
   it("hands the guidance to the decision model even when the policy's decider is the local rules", async () => {
@@ -223,5 +225,23 @@ describe("written guidance", () => {
     if (outcome.status !== "decided") throw new Error("expected a decision");
     expect(outcome.record.decider).toBe("heuristic");
     expect(outcome.record.guidance).toEqual({ documentId: guidanceId, revision: 2, followed: false });
+  });
+});
+
+describe("company reasoning effort", () => {
+  it("fills the harness field only when effort is inherited", () => {
+    expect(withCompanyReasoningEffort("codex_local", {}, "high")).toEqual({ modelReasoningEffort: "high" });
+    expect(withCompanyReasoningEffort("claude_local", { model: "claude-sonnet-4-6" }, "ultra"))
+      .toEqual({ model: "claude-sonnet-4-6", effort: "max" });
+    expect(withCompanyReasoningEffort("grok_local", { model: "grok-build" }, "xhigh"))
+      .toEqual({ model: "grok-build", reasoningEffort: "high" });
+    expect(withCompanyReasoningEffort("claude_local", { model: "claude-haiku-5-5" }, "high"))
+      .toEqual({ model: "claude-haiku-5-5" });
+    expect(withCompanyReasoningEffort("pi_local", { thinking: "off" }, "high")).toEqual({ thinking: "off" });
+  });
+
+  it("preserves an explicit effort, including the model router's run override", () => {
+    const routedConfig = { model: "gpt-6-sol", modelReasoningEffort: "low" };
+    expect(withCompanyReasoningEffort("codex_local", routedConfig, "high")).toBe(routedConfig);
   });
 });

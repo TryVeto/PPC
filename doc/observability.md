@@ -183,6 +183,24 @@ resolves to `null`; then it fetches no Sentry chunk. The two components
 resolve their DSN independently, so the operator can activate one
 component and leave the other inactive.
 
+### Slow load warnings
+
+When Sentry is active, Paperclip sends a warning when an agent startup exceeds
+60 seconds before the agent starts working. It groups ongoing starts by the
+current startup stage and includes the name and elapsed time of the active
+host preparation step when available. If first activity reaches the server before a delayed
+warning timer, Paperclip groups the measured start by the longest recorded
+preparation phase. Both use the tag `event_kind:slow_agent_start`.
+Completed API requests over 5 seconds also generate warnings, grouped by
+method and matched route template, with live streams and log tails excluded.
+Override these defaults with `PAPERCLIP_SENTRY_SLOW_START_MS` and
+`PAPERCLIP_SENTRY_SLOW_REQUEST_MS`, respectively.
+
+The browser reports foreground hard loads and client navigations over 4 seconds,
+grouped by the router's page template. Each runtime sends at most one warning
+per group every 10 minutes. The warnings use ordinary Sentry events and require
+only the corresponding Sentry client.
+
 ### Enabling Sentry
 
 #### 1. Install the Sentry peer dependency
@@ -306,8 +324,9 @@ navigation links through a bounded `beforeSend` hook.
 
 ### Server request data
 
-**A server event carries no request data at all.** It holds no URL, no
-method, no header, no cookie, no query string, and no body. This is a
+**A server event carries no automatic request data.** The slow API warning
+adds the HTTP method and matched route template as tags. The SDK leaves
+the event's request field empty. This is a
 verified result, not the Sentry SDK's documented default. A live test
 against the real `@sentry/node@10.71.0` package proves it: it captures an
 event from inside a real HTTP request handler and confirms the event

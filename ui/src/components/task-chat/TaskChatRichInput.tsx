@@ -98,6 +98,7 @@ export function TaskChatRichInput({
       data-question-answer={questionAnswer || undefined}
     >
       <MarkdownEditor
+        snippetsEnabled
         ref={editorRef}
         value={value}
         onChange={onChange}

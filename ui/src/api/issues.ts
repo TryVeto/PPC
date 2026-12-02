@@ -196,6 +196,7 @@ export type IssueListFilters = {
   ids?: readonly string[];
   parentIds?: readonly string[];
   oneChildPerParent?: boolean;
+  includeCostPricing?: boolean;
   projection?: "index" | "rows";
   attention?: "blocked";
   status?: string;
@@ -222,6 +223,7 @@ export type IssueListFilters = {
   includeAgentCreatedTasks?: boolean;
   includeParticipatedTasks?: boolean;
   includeRoutineExecutions?: boolean;
+  scope?: string;
   includeBlockedBy?: boolean;
   includeBlockedInboxAttention?: boolean;
   includeLiveDescendantSummary?: boolean;
@@ -272,6 +274,7 @@ function issueListSearchParams(filters?: IssueListFilters) {
   if (filters?.includeParticipatedTasks) params.set("includeParticipatedTasks", "true");
   if (filters?.includeAgentCreatedTasks !== undefined)
     params.set("includeAgentCreatedTasks", String(filters.includeAgentCreatedTasks));
+  if (filters?.scope) params.set("scope", filters.scope);
   if (filters?.includeRoutineExecutions)
     params.set("includeRoutineExecutions", "true");
   if (filters?.includeBlockedBy) params.set("includeBlockedBy", "true");
@@ -353,11 +356,25 @@ export const issuesApi = {
   ) => {
     const params = issueListSearchParams(filters);
     params.set("view", filters?.projection ?? "compact");
+    if (filters?.includeCostPricing) params.set("includeCostPricing", "true");
     if (filters?.ids) params.set("ids", filters.ids.join(","));
     const path = `/companies/${companyId}/issues?${params.toString()}`;
     return options
       ? api.get<CompactIssue[]>(path, options)
       : api.get<CompactIssue[]>(path);
+  },
+  listCompactAll: async (companyId: string, filters: Omit<IssueListFilters, "limit" | "offset" | "sortField" | "sortDir" | "afterId" | "attention">, options?: RequestOptions): Promise<CompactIssue[]> => {
+    const pageSize = 500;
+    const tasks: CompactIssue[] = [];
+    let afterId: string | undefined;
+    for (;;) {
+      const page = await issuesApi.listCompact(companyId, {
+        ...filters, projection: filters.projection ?? "rows", limit: pageSize, sortField: "id", sortDir: "asc", afterId,
+      }, options);
+      tasks.push(...page);
+      if (page.length < pageSize) return tasks;
+      afterId = page[page.length - 1]!.id;
+    }
   },
   count: (
     companyId: string,

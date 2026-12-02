@@ -10,6 +10,25 @@ The built-in TypeScript implementation constructs the provider descriptor in
 By default, the SDK prepares local files. It stages remote files through the
 existing execution driver.
 
+## Skill selection
+
+A fresh native Runner turn with more than 20 assigned skills uses the company
+decision model to rank them against the task and wake message. It stages up to
+20 ranked skills alongside explicit skill references and required system,
+environment, and connection skills. If the decision model is unavailable or
+any batch fails to complete within the shared eight-second deadline, the turn
+prepares the full assigned set.
+
+A compatible continuation retains the session's eligible pinned skills.
+A new explicit reference, version change, or access change can make the runtime
+context incompatible and trigger the existing fresh-session path. Recovery of
+an already admitted run uses that run's saved execution input.
+
+The `runtime_context.skill_selection` event records the selected keys, their
+selection reasons, and any fallback reason. `list_assigned_skills` also shows
+accessible assigned versions that were skipped, marked `staged: false`. Where
+available, `search_skills` and `load_skill` can read them from the company library.
+
 ## Managed sandbox storage
 
 Core holds a 256 MiB runner relaunch reserve only in managed sandboxes. It

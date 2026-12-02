@@ -1,3 +1,4 @@
+import { assertAgentIssueDelete } from "./company-guardrails.js";
 import { recordMcpAttachmentCleanup, type McpAttachmentCleanup } from "./public-mcp/upload-cleanup.js";
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { instancePublicOrigin, mayContainInventedHostLink, relativizeInventedHostLinks } from "./agent-invented-host-links.js";
@@ -5314,6 +5315,7 @@ const issueListSelect = {
   externalConversationState: externalConversationStateSql(),
   conversationAgentId: issues.conversationAgentId,
   conversationUserId: issues.conversationUserId,
+  conversationThreadId: issues.conversationThreadId,
   conversationState: issues.conversationState,
   conversationSessionGeneration: issues.conversationSessionGeneration,
   conversationBoundaryCommentId: issues.conversationBoundaryCommentId,
@@ -10661,12 +10663,14 @@ export function issueService(db: Db) {
       });
     },
 
-    listConversations: async (companyId: string, userId: string) => db.select().from(issues).where(and(
+    listConversations: async (companyId: string, userId: string, includeThreads = false) => db.select().from(issues).where(and(
       eq(issues.companyId, companyId), eq(issues.conversationUserId, userId), isNotNull(issues.conversationAgentId),
+      includeThreads ? undefined : isNull(issues.conversationThreadId),
     )).orderBy(desc(issues.updatedAt), asc(issues.id)),
 
-    getConversation: async (companyId: string, agentId: string, userId: string) => db.select().from(issues).where(and(
+    getConversation: async (companyId: string, agentId: string, userId: string, threadId?: string) => db.select().from(issues).where(and(
       eq(issues.companyId, companyId), eq(issues.conversationAgentId, agentId), eq(issues.conversationUserId, userId),
+      threadId ? eq(issues.conversationThreadId, threadId) : isNull(issues.conversationThreadId),
     )).then((rows) => rows[0] ?? null),
 
     create: async (
@@ -10782,10 +10786,13 @@ export function issueService(db: Db) {
         await assertParentInCompany(tx, companyId, issueData.parentId);
         await assertExecutionTaskParent(tx as unknown as Db, companyId, issueData.parentId);
         if (issueData.conversationAgentId && issueData.conversationUserId) {
-          const identity = `conversation:${companyId}:${issueData.conversationAgentId}:${issueData.conversationUserId}`;
+          const threadId = issueData.conversationThreadId;
+          const persistentIdentity = `conversation:${companyId}:${issueData.conversationAgentId}:${issueData.conversationUserId}`;
+          const identity = threadId ? `${persistentIdentity}:${threadId}` : persistentIdentity;
           await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identity}, 0))`);
           const [existing] = await tx.select().from(issues).where(and(eq(issues.companyId, companyId),
-            eq(issues.conversationAgentId, issueData.conversationAgentId), eq(issues.conversationUserId, issueData.conversationUserId)));
+            eq(issues.conversationAgentId, issueData.conversationAgentId), eq(issues.conversationUserId, issueData.conversationUserId),
+            threadId ? eq(issues.conversationThreadId, threadId) : isNull(issues.conversationThreadId)));
           if (existing) {
             const [enriched] = await withIssueLabels(tx, [existing]);
             const [withRelations] = await withIssueRelationSummaries(companyId, [enriched], tx);
@@ -12891,9 +12898,12 @@ export function issueService(db: Db) {
     remove: (id: string, actorAgentId?: string | null) =>
       db.transaction(async (tx) => {
         const [task] = await tx.select({ companyId: issues.companyId, parentId: issues.parentId,
-          executionWorkspaceId: issues.executionWorkspaceId }).from(issues).where(eq(issues.id, id)).for("update");
+          executionWorkspaceId: issues.executionWorkspaceId, creatorId: issues.createdByAgentId }).from(issues).where(eq(issues.id, id)).for("update");
         if (task) await assertAgentInteraction(tx, { companyId: task.companyId, actorAgentId,
           operation: "edit", issueId: id, lock: true });
+        if (task && actorAgentId) {
+          await assertAgentIssueDelete(tx as unknown as Db, task.companyId, id, actorAgentId, task.creatorId);
+        }
         const attachmentAssetIds = await tx
           .select({ assetId: issueAttachments.assetId })
           .from(issueAttachments)
@@ -13884,7 +13894,10 @@ export function issueService(db: Db) {
         completionReply?: boolean;
         sourceTrust?: typeof issueComments.$inferInsert.sourceTrust;
         createdAt?: Date | string | null;
+        agentChatReceipt?: boolean;
         clientRequestId?: string;
+        /** Server-only channel timeline projection for a reply. */
+        channelReplySharedTo?: string;
         proactiveChatMessage?: { sourceTaskId: string; userId: string };
         /** Server-only: authenticated Paperclip messages also belong in the Slack thread. */
         mirrorToSlack?: boolean;
@@ -13974,6 +13987,12 @@ export function issueService(db: Db) {
           if (existing.body !== redactedBody) throw conflict("Message request ID was already used for different content");
           return existing;
         }
+      }
+      if (options?.metadata?.agentChatReceipt || options?.metadata?.agentChatStopped) {
+        throw forbidden("Agent Chat turn metadata is server-owned");
+      }
+      if (options?.metadata?.channelReplySharedTo) {
+        throw forbidden("Channel reply sharing is server-owned");
       }
       if (options?.metadata?.chatMessage && !options.proactiveChatMessage) {
         throw forbidden("Chat message provenance is server-owned");
@@ -14139,6 +14158,10 @@ export function issueService(db: Db) {
             actor.onBehalfOfUserId,
           )
         : null;
+      const agentChatReceipt = options?.agentChatReceipt && actor.userId && issue.conversationAgentId
+        ? { agentId: issue.conversationAgentId }
+        : undefined;
+      const channelReplySharedTo = options?.channelReplySharedTo;
       const metadata = issueCommentMetadataSchema
         .nullable()
         .parse(
@@ -14147,7 +14170,14 @@ export function issueService(db: Db) {
                 options?.metadata ?? null,
                 options?.authorizationReason,
               )
-            : (options?.metadata ?? null),
+            : agentChatReceipt || channelReplySharedTo
+              ? {
+                  version: 1,
+                  sections: [],
+                  ...(agentChatReceipt ? { agentChatReceipt } : {}),
+                  ...(channelReplySharedTo ? { channelReplySharedTo } : {}),
+                }
+              : (options?.metadata ?? null),
         );
       let comment: typeof issueComments.$inferSelect | null = null;
       if (createdByRunId && !options?.proactiveChatMessage && !(actor.userId && options?.clientRequestId)) {
@@ -14254,6 +14284,10 @@ export function issueService(db: Db) {
         }));
       }
       if (!comment) throw new Error("Failed to create issue comment");
+      if (authorType === "agent" && issue.conversationAgentId && actor.agentId === issue.conversationAgentId && createdByRun && !options?.proactiveChatMessage) {
+        const { clearAgentChatReceipts } = await import("./agent-conversations.js");
+        await clearAgentChatReceipts(dbOrTx, issue.companyId, issueId, parseObject(createdByRun.contextSnapshot));
+      }
       if (options?.completionReply && actor.agentId && createdByRunId) await acknowledgeChatCompletionReply(dbOrTx, createdByRunId, comment.id);
 
       const boundAttachments: Array<{

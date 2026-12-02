@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, FlaskConical, Lock, Play } from "lucide-react";
+import { AlertTriangle, Lock, Play } from "lucide-react";
 import type {
   InstanceExperimentalSettings,
   InstanceExperimentalSettingsWithManaged,
@@ -8,9 +8,10 @@ import type {
   ManagedSettingMetadata,
   PatchInstanceExperimentalSettings,
 } from "@paperclipai/shared";
-import { experimentalSettingKey } from "@paperclipai/shared";
+import { experimentalSettingKey, INSTANCE_FEATURE_CATALOG } from "@paperclipai/shared";
 import { instanceSettingsApi } from "@/api/instanceSettings";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
+import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { useHiddenSettings } from "@/hooks/useHiddenSettings";
 import { getWorktreeInstanceId, isWorktreeRuntime } from "../lib/worktree-branding";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -18,8 +19,9 @@ import { queryKeys } from "../lib/queryKeys";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow } from "@/components/settings/SettingsGroup";
 import { ClassicWorkspaceSetting } from "@/components/ClassicWorkspaceSetting";
+import { setChannelsFirstLayout, useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { describeError } from "@/api/errors";
 
 type WorktreeRunExecutionDisplayState =
@@ -94,30 +96,101 @@ function ExperimentalToggleCard({
   ariaLabel: string;
 }) {
   const { hidden: hiddenSettings } = useHiddenSettings();
+  const cloud = useCloudInstance();
   const isManaged = managed?.managed === true;
+  const feature = INSTANCE_FEATURE_CATALOG[settingKey];
+  const defaultValue = cloud?.managed ? feature.cloudDefault : feature.selfHostedDefault;
+  const overridden = !isManaged && checked !== defaultValue;
+  const workInProgress = !defaultValue && ![
+    "enableClassicTaskInterface", "enableLegacyComposerSubmit", "enableGoalsSidebarLink",
+  ].includes(settingKey);
   if (hiddenSettings.has(experimentalSettingKey(settingKey))) return null;
   return (
-    <Card id={`experimental-${settingKey}`} className="block scroll-mt-4 bg-transparent p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1.5">
+    <div
+      id={`experimental-${settingKey}`}
+      data-slot="settings-row"
+      className="scroll-mt-4 border-b border-border px-5 py-4 last:border-b-0"
+    >
+      <div className="flex items-center justify-between gap-6">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold">{title}</h3>
+            <h3 className="text-sm font-normal text-foreground">{title}</h3>
+            {workInProgress ? <Badge variant="outline" className="text-muted-foreground">Work in progress</Badge> : null}
             {isManaged ? <ManagedByCloudBadge /> : null}
           </div>
-          <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>
+          <p className="text-xs text-muted-foreground">
+            {overridden ? "Overridden for this instance · " : ""}Default {defaultValue ? "on" : "off"}
+          </p>
+          <p className="max-w-2xl text-(length:--text-compact) leading-normal text-muted-foreground">{description}</p>
           {footnote ? <p className="max-w-2xl text-xs text-muted-foreground">{footnote}</p> : null}
         </div>
-        <ToggleSwitch
-          checked={checked}
-          onCheckedChange={(next) => {
-            if (isManaged) return;
-            onCheckedChange(next);
-          }}
-          disabled={disabled || isManaged}
-          aria-label={ariaLabel}
-        />
+        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+          {overridden ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-xs text-muted-foreground"
+              disabled={disabled}
+              onClick={() => onCheckedChange(defaultValue)}
+            >
+              Reset to default
+            </Button>
+          ) : null}
+          <ToggleSwitch
+            checked={checked}
+            onCheckedChange={(next) => {
+              if (isManaged) return;
+              onCheckedChange(next);
+            }}
+            disabled={disabled || isManaged}
+            aria-label={ariaLabel}
+          />
+        </div>
       </div>
-    </Card>
+    </div>
+  );
+}
+
+function FeatureFlagsHeader() {
+  return (
+    <SettingsPageHeader
+      title="Experimental"
+      description="Paperclip's own flags: features that are still being tried out before they become the default. Changes save as you flip them."
+    />
+  );
+}
+
+function ChannelsFirstLayoutSetting() {
+  const channelsFirst = useChannelsFirstLayout();
+  return (
+    <SettingsRow label="Channels-first layout" htmlFor="channels-first-layout"
+      description="Open Paperclip in Channels with a compact navigation rail and multi-pane Sessions. This browser only · Default off">
+      <ToggleSwitch id="channels-first-layout" checked={channelsFirst} onCheckedChange={setChannelsFirstLayout} />
+    </SettingsRow>
+  );
+}
+
+function PersonalWorkspaceGroup() {
+  return (
+    <SettingsGroup title="Just for you" testId="feature-flags-personal">
+      <ClassicWorkspaceSetting key="personal-workspace" />
+      <ChannelsFirstLayoutSetting />
+    </SettingsGroup>
+  );
+}
+
+export function PersonalExperimentalSettings() {
+  const { setBreadcrumbs } = useBreadcrumbs();
+  useEffect(() => {
+    setBreadcrumbs([{ label: "Settings", href: "/company/settings" }, { label: "Experimental" }]);
+  }, [setBreadcrumbs]);
+  return (
+    <SettingsPage>
+      <SettingsPageHeader title="Experimental" />
+      <SettingsGroup title="Just for you">
+        <ChannelsFirstLayoutSetting />
+      </SettingsGroup>
+    </SettingsPage>
   );
 }
 
@@ -182,23 +255,27 @@ export function InstanceExperimentalSettings() {
 
   if (experimentalQuery.isLoading || experimentalView.kind === "reconnecting") {
     return (
-      <div className="max-w-6xl space-y-6">
-        <ClassicWorkspaceSetting key="personal-workspace" />
-        <div className="text-sm text-muted-foreground">Loading experimental settings...</div>
-      </div>
+      <SettingsPage>
+        <FeatureFlagsHeader />
+        <PersonalWorkspaceGroup />
+        <div className="text-sm text-muted-foreground">Loading feature flags…</div>
+      </SettingsPage>
     );
   }
 
   if (experimentalView.kind === "error") {
     return (
-<div className="max-w-6xl space-y-6"><ClassicWorkspaceSetting key="personal-workspace" />      <QueryErrorState
-        size="page"
-        error={experimentalQuery.error}
-        action="load experimental settings"
-        onRetry={experimentalView.retry}
-        retrying={experimentalView.isFetching}
-      />
-</div>
+      <SettingsPage>
+        <FeatureFlagsHeader />
+        <PersonalWorkspaceGroup />
+        <QueryErrorState
+          size="page"
+          error={experimentalQuery.error}
+          action="load feature flags"
+          onRetry={experimentalView.retry}
+          retrying={experimentalView.isFetching}
+        />
+      </SettingsPage>
     );
   }
 
@@ -265,18 +342,25 @@ export function InstanceExperimentalSettings() {
   ] satisfies InstanceFeatureKey[]).some(isVisible);
   const showLegacySection = isVisible("enableClassicTaskInterface") || isVisible("enableGoalsSidebarLink");
   return (
-    <div className="max-w-6xl space-y-6">
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <FlaskConical className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">Experimental</h1>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Opt into features that are still being evaluated before they become default behavior.
-        </p>
-      </div>
+    <SettingsPage>
+      <FeatureFlagsHeader />
 
-      <ClassicWorkspaceSetting key="personal-workspace" />
+      {isVisible("enableSliteInstructionSync") && (
+        <SettingsGroup title="Custom" testId="feature-flags-custom">
+          <ExperimentalToggleCard
+            title="Slite → Paperclip instruction sync"
+            description="Lets agents run the job that copies agent instructions from Slite into Paperclip. Slite calls work either way."
+            checked={experimentalQuery.data?.enableSliteInstructionSync === true}
+            onCheckedChange={(checked) => toggleMutation.mutate({ enableSliteInstructionSync: checked })}
+            disabled={toggleMutation.isPending}
+            settingKey="enableSliteInstructionSync"
+            managed={managedKeys.enableSliteInstructionSync}
+            ariaLabel="Toggle Slite to Paperclip instruction sync"
+          />
+        </SettingsGroup>
+      )}
+
+      <PersonalWorkspaceGroup />
 
       <div
         role="alert"
@@ -300,15 +384,11 @@ export function InstanceExperimentalSettings() {
         </div>
       )}
 
-      <section className="space-y-3" aria-labelledby="experimental-features-heading">
-        <div className="space-y-1">
-          <h2 id="experimental-features-heading" className="text-sm font-semibold">
-            Experimental features
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Optional product features that are still being evaluated.
-          </p>
-        </div>
+      <SettingsGroup
+        title="Experimental features"
+        description="Optional product features that are still being evaluated. Each one applies to everyone on this instance."
+        testId="feature-flags-experimental"
+      >
 
         <ExperimentalToggleCard
           title="Areas & Responsibilities dashboard"
@@ -671,18 +751,14 @@ export function InstanceExperimentalSettings() {
             ariaLabel="Toggle isolated workspaces by default experimental setting"
           />
         )}
-      </section>
+      </SettingsGroup>
 
       {showDeveloperSection ? (
-        <section className="space-y-3" aria-labelledby="developer-mode-heading">
-          <div className="space-y-1">
-            <h2 id="developer-mode-heading" className="text-sm font-semibold">
-              Paperclip Developer Mode
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Internal tools for developing, testing, and debugging Paperclip.
-            </p>
-          </div>
+        <SettingsGroup
+          title="Paperclip Developer Mode"
+          description="Internal tools for developing, testing, and debugging Paperclip."
+          testId="feature-flags-developer"
+        >
 
           <ExperimentalToggleCard
             title="Auto-Restart Dev Server When Idle"
@@ -724,12 +800,12 @@ export function InstanceExperimentalSettings() {
           />
 
           {showWorktreeRunExecution ? (
-            <Card className="block bg-transparent p-5">
+            <div data-slot="settings-row" className="border-b border-border px-5 py-4 last:border-b-0">
               <div className="flex flex-col gap-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold">Run tasks in this worktree</h3>
+                      <h3 className="text-sm font-normal text-foreground">Run tasks in this worktree</h3>
                       {worktreeRunExecutionManaged ? <ManagedByCloudBadge /> : null}
                     </div>
                     <p className="max-w-2xl text-sm text-muted-foreground">
@@ -777,7 +853,7 @@ export function InstanceExperimentalSettings() {
                   </div>
                 ) : null}
               </div>
-            </Card>
+            </div>
           ) : null}
 
           <ExperimentalToggleCard
@@ -816,17 +892,11 @@ export function InstanceExperimentalSettings() {
             managed={managedKeys.enableIssuePlanDecompositions}
             ariaLabel="Toggle task plan decomposition panel experimental setting"
           />
-        </section>
+        </SettingsGroup>
       ) : null}
 
       {showLegacySection ? (
-        <section className="space-y-3" aria-labelledby="legacy-heading">
-          <div className="space-y-1">
-            <h2 id="legacy-heading" className="text-sm font-semibold">
-              Legacy
-            </h2>
-            <p className="text-sm text-muted-foreground">These features are going to be removed.</p>
-          </div>
+        <SettingsGroup title="Legacy" description="These features are going to be removed." testId="feature-flags-legacy">
 
           <ExperimentalToggleCard
             title="Classic Task Interface"
@@ -854,8 +924,8 @@ export function InstanceExperimentalSettings() {
             managed={managedKeys.enableGoalsSidebarLink}
             ariaLabel="Toggle goals sidebar link experimental setting"
           />
-        </section>
+        </SettingsGroup>
       ) : null}
-    </div>
+    </SettingsPage>
   );
 }

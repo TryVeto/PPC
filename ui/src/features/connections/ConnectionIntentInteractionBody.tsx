@@ -13,12 +13,14 @@ import { AgentMailIntentSetup } from "./AgentMailIntentSetup";
 import { connectionIntentsApi } from "@/api/connection-intents";
 import { aiConnectionsApi } from "@/api/ai-connections";
 import { agentsApi } from "@/api/agents";
-import { describeError } from "@/api/errors";
+import { describeError, isTransientError } from "@/api/errors";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { AiConnectionCredentialStep } from "@/components/ai-connections/AiConnectionCredentialStep";
 import { AiProviderSetup } from "@/components/ai-connections/AiProviderSetup";
 import { defaultAiConnectionName } from "@/components/ai-connections/model";
 import { AppLogo } from "@/pages/apps/AppLogo";
+import { aiAccountsSettingsHref } from "@/pages/ai-accounts-href";
+import { Link } from "@/lib/router";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -141,23 +143,31 @@ export function ConnectionIntentInteractionBody({
 
   const setupQuery = useQuery({
     queryKey: ["connection-intent", interaction.id, "setup-options"],
-    queryFn: () => connectionIntentsApi.setupOptions(interaction.id),
+    queryFn: ({ signal }) => connectionIntentsApi.setupOptions(interaction.id, signal),
+    retry: false,
+    networkMode: "always",
     enabled: isAddressee && isPending,
-    refetchInterval: isPending && (open || interaction.payload.phase === "authorizing") ? 2_000 : false,
+    refetchInterval: (query) => {
+      if (!open && interaction.payload.phase !== "authorizing") return false;
+      if (query.state.status !== "error") return 2_000;
+      // Keep usable cached options while a transient failure clears.
+      return query.state.data && isTransientError(query.state.error) ? 2_000 : false;
+    },
   });
   const setupView = useQueryView(setupQuery);
+  const setupFailed = setupQuery.isError && !setupQuery.data;
   // Loaded options stay usable through a transient refetch failure (`stale`);
   // only a real failure, or nothing loaded yet, shows the setup placeholder.
-  const setupUnavailable = setupQuery.isLoading || setupView.kind === "reconnecting" || setupView.kind === "error";
+  const setupUnavailable = setupQuery.isLoading || setupFailed || setupView.kind === "error";
 
   useEffect(() => {
     const current = setupQuery.data?.interaction;
-    if (current && current.status !== "pending" && isPending) {
+    if (current && isPending && (current.status !== "pending" || current.payload.serviceSlug !== interaction.payload.serviceSlug)) {
       void invalidateTask(current);
       setOpen(false);
       returnFocusToCard();
     }
-  }, [setupQuery.data?.interaction, isPending]);
+  }, [setupQuery.data?.interaction, isPending, interaction.payload.serviceSlug]);
 
   const completeMutation = useMutation({
     mutationFn: (connectionId: string) =>
@@ -290,6 +300,14 @@ export function ConnectionIntentInteractionBody({
             title: accessRequest ? "Access declined" : "Connection declined",
             body: accessRequest ? null : isAi ? "The task still needs a working AI connection before it can run." : `${interaction.payload.requestingAgentName} was notified and can continue without it.`,
           }
+        : interaction.status === "expired" && isAi && resultOutcome === "expired" && interaction.result && "connectionId" in interaction.result
+          ? {
+              // Retired by the server because the agent's AI connection works
+              // again (reconnected, or switched outside this card).
+              icon: CheckCircle2,
+              title: `${serviceName} connected`,
+              body: "The agent’s AI connection works again. The task resumes automatically.",
+            }
         : interaction.status === "expired"
           ? {
               icon: Clock,
@@ -381,7 +399,7 @@ export function ConnectionIntentInteractionBody({
             Access applies to {interaction.payload.requestingAgentName} only{askFirst > 0 ? ` · ${askFirst} still ${askFirst === 1 ? "asks" : "ask"} you first` : ""}.
           </NeedsYouPanelNote>
         </NeedsYouPanel>
-        {setupView.kind === "error" ? <QueryErrorState error={setupView.error} onRetry={setupView.retry} /> : null}
+        {setupFailed || setupView.kind === "error" ? <QueryErrorState error={setupView.error} onRetry={setupView.retry} /> : null}
         {completeMutation.error || declineMutation.error ? <p role="alert" className="text-sm text-destructive">{describeError(completeMutation.error ?? declineMutation.error).body}</p> : null}
         {setupQuery.data?.canGrantAccess === false ? <p role="status" className="text-sm text-muted-foreground">Connection manager required.</p> : null}
         <DecisionCardFooter leading={footerSlot}>
@@ -411,7 +429,7 @@ export function ConnectionIntentInteractionBody({
             <span className="shrink-0 text-muted-foreground">{tool.permission === "allowed" ? "Allowed" : "Ask first"}</span>
           </li>)}
         </ul>
-        {setupView.kind === "error" ? <QueryErrorState size="inline" error={setupQuery.error} action="load this access request" onRetry={setupView.retry} retrying={setupView.isFetching} /> : null}
+        {setupFailed || setupView.kind === "error" ? <QueryErrorState size="inline" error={setupQuery.error} action="load this access request" onRetry={setupView.retry} retrying={setupView.isFetching} /> : null}
         {completeMutation.error || declineMutation.error ? <p role="alert" className="text-sm text-destructive">{describeError(completeMutation.error ?? declineMutation.error).body}</p> : null}
         {setupQuery.data?.canGrantAccess === false ? <p role="status" className="text-sm text-muted-foreground">Connection manager required.</p> : null}
         <DecisionCardFooter leading={footerSlot}>
@@ -431,12 +449,12 @@ export function ConnectionIntentInteractionBody({
   const readyForAdoption = setupQuery.data?.aiConnectionRequiresAdoption
     ? adoptionConnectionId ?? (selectedReady ? repair.connection.id : null)
     : null;
-  const setupContent = setupQuery.isLoading || setupView.kind === "reconnecting" ? (
+  const setupContent = setupQuery.isLoading ? (
                 <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading
                   connection options…
                 </div>
-              ) : setupView.kind === "error" ? (
+              ) : setupFailed || setupView.kind === "error" ? (
                 <div className="py-6">
                   <QueryErrorState
                     error={setupQuery.error}
@@ -487,10 +505,37 @@ export function ConnectionIntentInteractionBody({
         allAgents={false}
         onComplete={(result) => selectAiAccountMutation.mutate({ ...result, generation })}
         onCancel={() => { closeSetup(); returnFocusToCard(); }}
-      /> : <p role="status" className={cn("text-sm text-muted-foreground", ANALYTICS_MASK_CLASS)}>
-        {repair.connection.ownership === "personal" ? `${repair.connection.ownerName ?? "The account owner"} must reconnect ${repair.connection.name}.` : `The account owner must reconnect ${repair.connection.name}.`}
-        {" "}You can continue here once it is restored.
-      </p>
+      /> : <div className="space-y-4">
+        {/* Only the person who saved an account can sign it in again (server
+            rule). Connecting a fresh account and switching this agent to it
+            is the same repair, so the card never dead-ends here. */}
+        <p role="status" className={cn("text-sm text-muted-foreground", ANALYTICS_MASK_CLASS)}>
+          {repair.connection.name} was saved by {repair.connection.ownership === "personal" ? repair.connection.ownerName ?? "someone else" : "someone else"}, so it can’t be signed in again from here.
+          {" "}Connect another {aiProviderName} account below and {interaction.payload.requestingAgentName} switches to it.
+          {" "}<Link to={aiAccountsSettingsHref()} className="underline underline-offset-2 hover:text-foreground">Manage AI accounts</Link>
+        </p>
+        {repair.connection.routing ? <AiProviderSetup
+          companyId={interaction.companyId}
+          agentId={interaction.payload.requestingAgentId}
+          initialProvider={repair.connection.routing.kind}
+          initialProtocol={repair.connection.routing.protocol}
+          onComplete={(binding) => selectAiAccountMutation.mutate({ connectionId: binding.connectionId, grantId: binding.grantId, method: binding.method ?? "api_key", generation })}
+          onCancel={() => { closeSetup(); returnFocusToCard(); }}
+        /> : <AiConnectionCredentialStep
+          companyId={interaction.companyId}
+          provider={repair.connection.provider}
+          initialMethod={repair.connection.method}
+          fixedMethod={false}
+          name={defaultAiConnectionName(addresseeName ?? addresseeLabel, repair.connection.provider, repair.connection.method)}
+          nameForMethod={(method) => defaultAiConnectionName(addresseeName ?? addresseeLabel, repair.connection.provider, method)}
+          hideName
+          ownership={repair.connection.ownership}
+          agentIds={[interaction.payload.requestingAgentId]}
+          allAgents={false}
+          onComplete={(result) => selectAiAccountMutation.mutate({ ...result, generation })}
+          onCancel={() => { closeSetup(); returnFocusToCard(); }}
+        />}
+      </div>
     : aiConnection && aiConnection.mode !== "responsible_user"
       ? <p role="status" className="text-sm text-muted-foreground">The selected account is no longer available to you. Ask its owner to restore access, or choose an available AI connection in the agent’s settings.</p>
       : aiConnection ? <AiConnectionCredentialStep
@@ -587,8 +632,10 @@ export function ConnectionIntentInteractionBody({
             >
               Not now
             </Button>}
-            {isAi ? <Button type="button" disabled={completeMutation.isPending || adoptMutation.isPending || selectAiAccountMutation.isPending} onClick={() => open ? closeSetup() : setOpen(true)}>
-              <Plug className="h-4 w-4" />{open ? "Close setup" : readyForAdoption ? "Continue setup" : needsOwnAiConnection ? `Connect ${aiProviderName}` : "Fix connection"}
+            {isAi ? open ? (readyForAdoption || selectedReady) && <Button type="button" variant="ghost" disabled={completeMutation.isPending || adoptMutation.isPending || selectAiAccountMutation.isPending} onClick={() => { closeSetup(); returnFocusToCard(); }}>
+              Cancel
+            </Button> : <Button type="button" disabled={completeMutation.isPending || adoptMutation.isPending || selectAiAccountMutation.isPending} onClick={() => setOpen(true)}>
+              <Plug className="h-4 w-4" />{readyForAdoption ? "Continue setup" : needsOwnAiConnection ? `Connect ${aiProviderName}` : `Reconnect ${aiProviderName}`}
             </Button> : <Dialog open={open} onOpenChange={setOpen}>
               <DialogTrigger asChild>
                 <Button type="button">

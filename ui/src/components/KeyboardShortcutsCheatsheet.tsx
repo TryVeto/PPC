@@ -1,7 +1,8 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { NAV_SHORTCUTS, modKeyLabel } from "@/lib/nav-shortcuts";
+import { HISTORY_SHORTCUTS, NAV_SHORTCUTS, modKeyLabel, newSessionKeys } from "@/lib/nav-shortcuts";
 
-interface ShortcutEntry {
+export interface ShortcutEntry {
   keys: string[];
   label: string;
   /** Render keys as a simultaneous chord (joined with "+") rather than a
@@ -9,23 +10,31 @@ interface ShortcutEntry {
   combo?: boolean;
 }
 
-interface ShortcutSection {
+export interface ShortcutSection {
   title: string;
   shortcuts: ShortcutEntry[];
 }
 
-function buildSections(): ShortcutSection[] {
+export function buildSections(channelsFirst = false): ShortcutSection[] {
   return [
     {
       title: "Global",
       shortcuts: [
         { keys: [modKeyLabel(), "K"], label: "Command menu", combo: true },
         { keys: ["/"], label: "Search current page or quick search" },
-        { keys: ["n"], label: "New task" },
-        { keys: ["c"], label: "New task" },
+        { keys: newSessionKeys(), label: "New session", combo: true },
+        { keys: ["q"], label: "Quick add a task (n and c work too)" },
+        { keys: ["⇧", "q"], label: "Ramble tasks out loud", combo: true },
+        { keys: ["⌥", "Space"], label: "Quick add from anywhere, even mid-typing", combo: true },
+        { keys: ["⌥", "⇧", "R"], label: "Quick Ramble from anywhere", combo: true },
         { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
         { keys: ["["], label: "Collapse or expand sidebar" },
         { keys: ["]"], label: "Toggle panel" },
+        ...HISTORY_SHORTCUTS.map(({ key, label }) => ({
+          keys: [modKeyLabel(), key],
+          label,
+          combo: true,
+        })),
         { keys: ["?"], label: "Show keyboard shortcuts" },
         { keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true },
       ],
@@ -34,7 +43,11 @@ function buildSections(): ShortcutSection[] {
       title: "Go to",
       shortcuts: NAV_SHORTCUTS.map((shortcut) => ({
         keys: ["g", shortcut.key],
-        label: shortcut.label,
+        label: channelsFirst && shortcut.id === "home" ? "Channels"
+          : channelsFirst && shortcut.id === "overview" ? "Inbox"
+          : channelsFirst && shortcut.id === "chats" ? "Agent chats"
+          : channelsFirst && shortcut.id === "agents" ? "Agents"
+          : shortcut.label,
       })),
     },
     {
@@ -82,7 +95,7 @@ function buildSections(): ShortcutSection[] {
   ];
 }
 
-function KeyCap({ children }: { children: string }) {
+export function KeyCap({ children }: { children: string }) {
   return (
     <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-sm border border-input px-1 font-mono text-(length:--text-micro) font-medium text-muted-foreground">
       {children.length === 1 ? children.toUpperCase() : children}
@@ -91,7 +104,8 @@ function KeyCap({ children }: { children: string }) {
 }
 
 export function KeyboardShortcutsCheatsheetContent() {
-  const sections = buildSections();
+  const channelsFirst = useChannelsFirstLayout();
+  const sections = buildSections(channelsFirst);
   return (
     <>
       <div className="divide-y divide-border border-t border-border">

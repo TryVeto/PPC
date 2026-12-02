@@ -7,6 +7,11 @@ import {
 } from "./company-routes";
 
 describe("company routes", () => {
+  it("prefixes Channels inbox and thread links with the active company", () => {
+    expect(applyCompanyPrefix("/channels/threads", "PAP")).toBe("/PAP/channels/threads");
+    expect(applyCompanyPrefix("/channels/t/thread?c=reply", "PAP")).toBe("/PAP/channels/t/thread?c=reply");
+    expect(toCompanyRelativePath("/PAP/channels/threads")).toBe("/channels/threads");
+  });
   it("keeps public Dot consent outside company-prefixed routes", () => {
     const path = `/dot-connect/pcmcp_request_${"a".repeat(43)}`;
     expect(extractCompanyPrefixFromPath(path)).toBeNull();
@@ -23,6 +28,13 @@ describe("company routes", () => {
     expect(isBoardPathWithoutPrefix("/tasks")).toBe(true);
     expect(extractCompanyPrefixFromPath("/tasks")).toBeNull();
     expect(applyCompanyPrefix("/tasks", "PAP")).toBe("/PAP/tasks");
+  });
+
+  it("recognizes the legacy dashboard preview as a board route", () => {
+    expect(isBoardPathWithoutPrefix("/dashboard-preview")).toBe(true);
+    expect(extractCompanyPrefixFromPath("/dashboard-preview")).toBeNull();
+    expect(extractCompanyPrefixFromPath("/VET/dashboard-preview")).toBe("VET");
+    expect(applyCompanyPrefix("/overview?done=all#finished", "VET")).toBe("/VET/overview?done=all#finished");
   });
 
   it("treats execution workspace paths as board routes that need a company prefix", () => {

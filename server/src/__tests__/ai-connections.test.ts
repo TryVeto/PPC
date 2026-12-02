@@ -1,6 +1,8 @@
+import { connectionIntentBoardRoutes } from "../routes/connection-intents.js";
 import { completeSetupTokenAiConnection } from "../services/setup-token-ai-connection.js";
 import { connectionIntentService } from "../services/connection-intents.js";
 import { connectionIntentDeliveryService } from "../services/connection-intent-delivery.js";
+import { satisfiedConnectionIntentService } from "../services/satisfied-connection-intents.js";
 import { issueRecoveryActionService } from "../services/issue-recovery-actions.js";
 import { localAiLoginService } from "../services/local-ai-login.js";
 // Background plan observations have their own provider-fixture coverage. Runtime
@@ -3166,6 +3168,101 @@ describe("AI connection recovery delivery", () => {
       }
     }, 30000,
   );
+});
+
+describe("AI connection repaired outside the card (ORG-1406)", () => {
+  it.each(["connected elsewhere", "default changed", "still unavailable", "provider changed", "provider changed and unavailable"])("a blocked AI card resumes only when the agent's connection works: %s", async (scenario) => {
+    const userId = `outside-${randomUUID()}`;
+    const agentId = randomUUID();
+    const issueId = randomUUID();
+    const failedRunId = randomUUID();
+    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: userId, status: "active", membershipRole: "member" });
+    await db.insert(agents).values({ id: agentId, companyId, name: "Outside repair agent", status: "active", adapterType: "claude_local", runtimeConfig: { aiConnection: binding } });
+    await db.insert(issues).values({ id: issueId, companyId, title: "Repair outside the card", status: "in_progress", assigneeAgentId: agentId });
+    await db.insert(heartbeatRuns).values({ id: failedRunId, companyId, agentId, status: "running", responsibleUserId: userId, contextSnapshot: { issueId } });
+    const existing = scenario === "default changed" ? await create(userId, `Existing ${issueId}`) : null;
+    if (existing) await db.delete(aiProviderDefaults).where(and(eq(aiProviderDefaults.companyId, companyId), eq(aiProviderDefaults.userId, userId)));
+    const intents = connectionIntentService(db);
+    const pending = await intents.request({ sub: agentId, company_id: companyId, run_id: failedRunId, responsible_user_id: userId }, "anthropic", { purpose: "ai" });
+    await db.update(heartbeatRuns).set({ status: "failed", errorCode: "configuration_incomplete", resultJson: { configurationIncomplete: { reason: "ai_connection_unavailable" } } }).where(eq(heartbeatRuns.id, failedRunId));
+    await db.update(issues).set({ status: "blocked" }).where(eq(issues.id, issueId));
+    await issueRecoveryActionService(db).upsertSourceScoped({ companyId, sourceIssueId: issueId, kind: "configuration_validation", cause: "configuration_incomplete", fingerprint: `ai:${issueId}`, nextAction: "Reconnect", ownerType: "board", evidence: { latestRunId: failedRunId } });
+    // The account is saved from Settings → AI accounts, never through this card.
+    const valid = scenario === "connected elsewhere" || scenario === "provider changed" || existing !== null;
+    if (existing) await service.setDefault(companyId, userId, existing.grantId);
+    else if (valid) await create(userId, `Outside ${issueId}`);
+    if (scenario.startsWith("provider changed")) {
+      const [original] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, pending.interactionId!));
+      await db.update(issueThreadInteractions).set({
+        title: "Connect OpenAI",
+        payload: { ...original!.payload, serviceSlug: "openai", serviceName: "OpenAI" },
+      }).where(eq(issueThreadInteractions.id, pending.interactionId!));
+    }
+    const wakeup = vi.fn(async (_agentId, opts) => {
+      await db.insert(agentWakeupRequests).values({ companyId, agentId, source: "automation", status: "queued", idempotencyKey: opts.idempotencyKey });
+      return null;
+    });
+    const app = express();
+    app.use((req, _res, next) => {
+      req.actor = { type: "board", source: "session", userId, companyIds: [companyId] };
+      next();
+    });
+    app.use(connectionIntentBoardRoutes(db, { wakeup } as never));
+    const setup = await request(app).get(`/connection-intents/${pending.interactionId}/setup-options`);
+    expect(setup.status).toBe(200);
+    expect(setup.body.interaction.status).toBe(valid ? "expired" : "pending");
+    const recheck = satisfiedConnectionIntentService(db);
+    await recheck.sweepPending({ companyId, userId });
+    const delivery = connectionIntentDeliveryService(db, { wakeup } as never);
+    await delivery.deliver(pending.interactionId!);
+    await delivery.deliver(pending.interactionId!);
+    const [issue] = await db.select().from(issues).where(eq(issues.id, issueId));
+    const [card] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, pending.interactionId!));
+    if (scenario.startsWith("provider changed")) {
+      expect(card.title).toBe("Connect Anthropic (Claude)");
+      expect(card.payload).toMatchObject({ serviceSlug: "anthropic" });
+    }
+    if (valid) {
+      expect(card.status).toBe("expired");
+      expect(issue.status).toBe("in_progress");
+      expect(wakeup).toHaveBeenCalledTimes(1);
+      expect(wakeup).toHaveBeenCalledWith(agentId, expect.objectContaining({ contextSnapshot: expect.objectContaining({ forceFreshSession: true }) }));
+      expect(await issueRecoveryActionService(db).getActiveForIssue(companyId, issueId)).toBeNull();
+    } else {
+      expect(card.status).toBe("pending");
+      expect(issue.status).toBe("blocked");
+      expect(wakeup).not.toHaveBeenCalled();
+    }
+  }, 30000);
+
+  it("retires the setup card for an execution that already ran after setup", async () => {
+    const userId = `completed-setup-${randomUUID()}`;
+    const agentId = randomUUID();
+    const issueId = randomUUID();
+    const runId = randomUUID();
+    await db.insert(companyMemberships).values({ companyId, principalType: "user", principalId: userId, status: "active", membershipRole: "member" });
+    await db.insert(agents).values({ id: agentId, companyId, name: "Verified agent", status: "active", adapterType: "claude_local", runtimeConfig: { aiConnection: binding } });
+    await db.insert(issues).values({ id: issueId, companyId, title: "Setup completed outside the card", status: "in_progress", assigneeAgentId: agentId });
+    await db.insert(heartbeatRuns).values({ id: runId, companyId, agentId, status: "running", responsibleUserId: userId, contextSnapshot: { issueId } });
+    const pending = await connectionIntentService(db).request({ sub: agentId, company_id: companyId, run_id: runId, responsible_user_id: userId }, "anthropic", { purpose: "ai" });
+    const [original] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, pending.interactionId!));
+    await db.update(issueThreadInteractions).set({
+      payload: { ...original!.payload, agentSetup: true, agentSetupOperationId: randomUUID() },
+    }).where(eq(issueThreadInteractions.id, pending.interactionId!));
+    await db.update(issues).set({ status: "in_review" }).where(eq(issues.id, issueId));
+    await db.update(heartbeatRuns).set({ status: "succeeded", runtimeMode: "native", startedAt: new Date(), finishedAt: new Date() }).where(eq(heartbeatRuns.id, runId));
+    const recheck = satisfiedConnectionIntentService(db);
+    const scope = { companyId, userId, interactionId: pending.interactionId! };
+    expect(await recheck.sweepPending(scope)).toMatchObject({ satisfied: 0 });
+    await create(userId, `Verified ${issueId}`);
+    expect(await recheck.sweepPending(scope)).toMatchObject({ satisfied: 1 });
+    expect(await recheck.sweepPending(scope)).toMatchObject({ satisfied: 0 });
+    const [card] = await db.select().from(issueThreadInteractions).where(eq(issueThreadInteractions.id, pending.interactionId!));
+    expect(card.status).toBe("expired");
+    expect(card.result).toMatchObject({ outcome: "expired" });
+    expect(card.result).not.toHaveProperty("connectionId");
+    expect(await db.select().from(connectionIntentDeliveries).where(eq(connectionIntentDeliveries.interactionId, pending.interactionId!))).toEqual([]);
+  }, 30000);
 });
 
 function deferredSignal() {

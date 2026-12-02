@@ -1207,6 +1207,9 @@ export const issueCommentMetadataSchema = z
     }).strict().optional(),
     recoveryResponsibility: z.enum(["system", "user"]).optional(),
     onboardingWelcomeAgentId: z.uuid().optional(),
+    agentChatReceipt: z.object({ agentId: z.uuid() }).strict().optional(),
+    agentChatStopped: z.object({ agentId: z.uuid(), runId: z.uuid() }).strict().optional(),
+    channelReplySharedTo: z.uuid().optional(),
     attachmentPreparation: z.object({ attachmentId: z.uuid() }).strict().optional(),
     sourceChannel: z.enum(CHAT_PROVIDERS).optional(),
     sourceRunId: z.string().guid().nullable().optional(),
@@ -1228,7 +1231,11 @@ export const issueCommentMetadataSchema = z
     sections: z.array(issueCommentMetadataSectionSchema).max(20),
   })
   .strict()
-  .refine(metadata => metadata.onboardingWelcomeAgentId !== undefined || metadata.sections.length > 0, {
+  .refine(metadata => metadata.onboardingWelcomeAgentId !== undefined
+    || metadata.agentChatReceipt !== undefined
+    || metadata.agentChatStopped !== undefined
+    || metadata.channelReplySharedTo !== undefined
+    || metadata.sections.length > 0, {
     path: ["sections"],
     message: "Comment metadata requires at least one section",
   });

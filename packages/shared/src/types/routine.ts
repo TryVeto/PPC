@@ -86,6 +86,7 @@ export interface Routine {
   catchUpPolicy: string;
   activityGatePolicy: string;
   activityGateScope: string;
+  issueStateRouting?: boolean;
   originKind?: string;
   originId?: string | null;
   variables: RoutineVariable[];
@@ -131,6 +132,7 @@ export interface RoutineRevisionSnapshotRoutineV1 {
   catchUpPolicy: RoutineCatchUpPolicy;
   activityGatePolicy: RoutineActivityGatePolicy;
   activityGateScope: RoutineActivityGateScope;
+  issueStateRouting?: boolean;
   originKind?: string;
   originId?: string | null;
   variables: RoutineVariable[];
@@ -270,7 +272,7 @@ export interface RoutineRunWorkspaceContext {
 }
 
 export interface RoutineListItem extends Routine {
-  triggers: Pick<RoutineTrigger, "id" | "kind" | "label" | "enabled" | "cronExpression" | "timezone" | "nextRunAt" | "lastFiredAt" | "lastResult">[];
+  triggers: Array<Pick<RoutineTrigger, "id" | "kind" | "label" | "enabled" | "cronExpression" | "timezone" | "nextRunAt" | "lastFiredAt" | "lastResult" | "setupPending"> & Partial<Pick<RoutineTrigger, "signingMode">>>;
   lastRun: RoutineRunSummary | null;
   activeIssue: RoutineIssueSummary | null;
 }

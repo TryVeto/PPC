@@ -4,10 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { AttentionFeed, AttentionItem } from "@paperclipai/shared";
 import { expect, waitFor, within } from "storybook/test";
 import { coordinatorAttentionQueryKey } from "@/lib/coordinator-attention";
-import { storybookAuthSession } from "../../fixtures/paperclipData";
+import { installFixtureApi } from "../../support/capability-gaps/api";
+import { storybookAuthSession, storybookEmptyCostSummary } from "../../fixtures/paperclipData";
 import { Layout } from "@/components/Layout";
 import { Route, Routes } from "@/lib/router";
-import { Dashboard } from "@/pages/Dashboard";
+import CombinedDashboard from "@/pages/CombinedDashboard";
 import { PluginLauncherProvider } from "@/plugins/launchers";
 
 const companyId = "company-storybook";
@@ -55,7 +56,7 @@ function RoutedDashboardPage() {
     <PluginLauncherProvider>
       <Routes>
         <Route path="/:companyPrefix" element={<Layout />}>
-          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="overview" element={<CombinedDashboard />} />
         </Route>
       </Routes>
     </PluginLauncherProvider>
@@ -67,13 +68,18 @@ const meta = {
   id: "activity-dashboard-mobile",
   title: "Oversight and operation/Dashboards and audit trails/Dashboard (Mobile)",
   component: RoutedDashboardPage,
+  beforeEach: () => installFixtureApi([
+    { path: `/api/companies/${companyId}/costs/summary`, read: () => storybookEmptyCostSummary },
+    { path: `/api/companies/${companyId}/costs/by-agent`, read: () => [] },
+    { path: `/api/companies/${companyId}/costs/by-project`, read: () => [] },
+  ]).cleanup,
   parameters: {
     layout: "fullscreen",
-    initialEntries: ["/PAP/dashboard"],
+    initialEntries: ["/PAP/overview"],
     docs: {
       description: {
         component:
-          "Production Dashboard (home) page inside the app shell at mobile (390×844) and desktop viewports: counters, Working now, Needs you and Recently done.",
+          "The production Overview inside the app shell at mobile (390×844) and desktop viewports, including Now, Needs you, and Finished.",
       },
     },
     paperclip: {
@@ -82,7 +88,7 @@ const meta = {
       implementation: "production",
       boundary: "fixtures",
       notes:
-        "Mounts Layout with the shipped Dashboard route over Storybook API fixtures, with a seeded For you attention feed. Verifies the home blocks render and zero horizontal overflow on mobile; live WebSocket updates and server aggregation are not verified.",
+        "Mounts Layout with the shipped Overview route over Storybook API fixtures, with a seeded For you attention feed. Checks that the dashboard panels render and zero horizontal overflow on mobile; live WebSocket updates and server aggregation are not verified.",
     },
   },
 } satisfies Meta<typeof RoutedDashboardPage>;
@@ -95,12 +101,12 @@ export const DashboardMobile: Story = {
   parameters: {
     layout: "fullscreen",
     waitForViewport: true,
-    initialEntries: ["/PAP/dashboard"],
+    initialEntries: ["/PAP/overview"],
   },
   play: async () => {
     const page = within(document.body);
-    await expect(await page.findByText("Working now")).toBeVisible();
-    await expect(await page.findByText("Needs you", { selector: "h2" })).toBeVisible();
+    await expect(await page.findByRole("heading", { name: "Now" })).toBeVisible();
+    await expect(await page.findByRole("heading", { name: "Needs you" })).toBeVisible();
     await waitFor(() => expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth));
   },
 };
@@ -108,11 +114,12 @@ export const DashboardMobile: Story = {
 export const DashboardDesktop: Story = {
   parameters: {
     layout: "fullscreen",
-    initialEntries: ["/PAP/dashboard"],
+    initialEntries: ["/PAP/overview"],
   },
   play: async () => {
     const page = within(document.body);
-    await expect(await page.findByText("Working now")).toBeVisible();
-    await expect(await page.findByText("Recently done")).toBeVisible();
+    await expect(await page.findByRole("heading", { name: "Now" })).toBeVisible();
+    await expect(await page.findByRole("heading", { name: "Needs you" })).toBeVisible();
+    await expect(await page.findByRole("heading", { name: "Finished" })).toBeVisible();
   },
 };

@@ -1,3 +1,5 @@
+import { useWorkStatus } from "@/context/WorkStatusContext";
+import { WorkStatusIndicator } from "@/components/WorkStatusIndicator";
 import { PrimaryAgentIndicator } from "@/components/primary-agent/PrimaryAgentPresentation";
 import { AgentBulkRoster } from "@/components/agents/AgentBulkRoster";
 import { AgentRosterFilters, useAgentRosterFilters } from "@/components/agents/AgentRosterFilters";
@@ -25,7 +27,7 @@ import { QueryErrorState, useQueryView } from "../components/QueryView";
 import { relativeTime, cn, agentRouteRef, agentUrl } from "../lib/utils";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, Bot, Plus, List, GitBranch } from "lucide-react";
-import { AGENT_ROLE_LABELS, type Agent, type Environment, type EnvironmentCapabilities } from "@paperclipai/shared";
+import { AGENT_ROLE_LABELS, type Agent, type Environment, type EnvironmentCapabilities, isBlockedAgentModel, isOutdatedAgentModel } from "@paperclipai/shared";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 
 import { getAdapterLabel } from "../adapters/adapter-display-registry";
@@ -404,18 +406,15 @@ export function Agents() {
     );
   };
 
-  const renderAgentStatus = (agent: Agent) => (
-    <div className="flex items-center gap-3">
-      {liveRunByAgent.has(agent.id) && (
-        <LiveRunIndicator
-          agentRef={agentRouteRef(agent)}
-          runId={liveRunByAgent.get(agent.id)!.runId}
-          liveCount={liveRunByAgent.get(agent.id)!.liveCount}
-        />
-      )}
-      <AgentStatusBadge status={agent.status} />
-    </div>
-  );
+  const { forAgent } = useWorkStatus();
+  const renderAgentStatus = (agent: Agent) => {
+    const status = forAgent(agent);
+    const run = liveRunByAgent.get(agent.id);
+    const indicator = <WorkStatusIndicator status={status} />;
+    return status.working && !status.needsAttention && run
+      ? <Link to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`} aria-label="Open active run">{indicator}</Link>
+      : indicator;
+  };
 
   return (
     <div className="space-y-4">
@@ -677,6 +676,9 @@ function AgentMetaColumns({
           title={model ?? undefined}
         >
           {model ?? "—"}
+          {model && (isOutdatedAgentModel(model) || isBlockedAgentModel(model)) ? (
+            <span className="ml-1 rounded-sm bg-(--rf-held-bg) px-1 font-sans text-(length:--text-nano) text-(--rf-held)" title="Older model. Move this agent to a current one.">outdated</span>
+          ) : null}
         </div>
         <div className="truncate font-mono text-(length:--text-micro) text-muted-foreground/70" title={adapterLabel}>
           {adapterLabel}
