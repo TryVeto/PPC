@@ -147,6 +147,10 @@ describe("captureCheckIn", () => {
       { monitorSlug: "paperclip-server-heartbeat", status: "error", duration: 0.25 },
       { schedule: { type: "interval", value: 5, unit: "minute" }, checkinMargin: 5, maxRuntime: 5, failureIssueThreshold: 2, recoveryThreshold: 1 },
     ]);
+    captureCheckIn("paperclip-server-heartbeat", "in_progress", { intervalMinutes: 5, checkinMarginMinutes: 5, maxRuntimeMinutes: 5 });
+    expect(sdk.captureCheckIn.mock.calls[1]?.[0]).toEqual({
+      monitorSlug: "paperclip-server-heartbeat", status: "in_progress",
+    });
   });
 });
 

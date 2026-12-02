@@ -1281,6 +1281,8 @@ export interface IssueCommentMetadataSection {
 export interface IssueCommentMetadata {
   version: 1;
   onboardingWelcomeAgentId?: string;
+  agentChatReceipt?: { agentId: string };
+  agentChatStopped?: { agentId: string; runId: string };
   /** Channel in which this thread reply was also posted. */
   channelReplySharedTo?: string;
   chatMessage?: {
