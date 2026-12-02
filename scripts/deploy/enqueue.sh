@@ -1,4 +1,5 @@
 #!/bin/bash
+set +E
 set -euo pipefail
 source "$(dirname "$0")/queue.sh"
 

@@ -103,6 +103,8 @@ echo "deploy queue drain response checks passed"
     esac
     step=$((step + 1))
   }
+  # Use a test clock that advances only in the mocked sleep.
+  unset SECONDS
   SECONDS=0
   wait_for_idle > "$scratch/drain.log"
   [[ "$step" == 6 ]]
@@ -132,13 +134,58 @@ echo "deploy queue retries failed probes and reports long waits"
 )
 echo "deploy queue compiler wait checks passed"
 
-# A normal cold start has no listener yet and must never invoke the ERR trap.
+# Bash 3.2 inherits ERR with errtrace even for an assignment with a status handler.
 (
+  set -E
   lsof() { return 1; }
   trap 'touch "$scratch/unexpected-probe-error"' ERR
-  [[ -z "$(find_listener)" ]]
+  output=$(find_listener)
+  [[ -z "$output" ]]
   test ! -e "$scratch/unexpected-probe-error"
   lsof() { printf '%s\n' 123 123 456; }
-  [[ "$(find_listener)" == $'123\n456' ]]
+  output=$(find_listener)
+  [[ "$output" == $'123\n456' ]]
 )
+(
+  lsof() { return 2; }
+  if identify_server; then
+    echo "Listener lookup failed open" >&2
+    exit 2
+  fi
+  exit 3
+) > "$scratch/listener.log" && exit 1
+grep -q 'BLOCKED could not inspect port 3200' "$scratch/listener.log"
 echo "deploy queue listener discovery checks passed"
+
+(
+  listener=123
+  wrapper=456
+  shutdown_timeout=90
+  # Use a test clock that advances only in the mocked sleep.
+  unset SECONDS
+  SECONDS=0
+  step=0
+  kill() { [[ "$1" == -0 && "$2" == "$listener" && "$step" -lt 3 ]]; }
+  deploy_node() {
+    [[ "$*" == "$scripts/shutdown-safety.ts 123 test-identity" ]] || exit 99
+    case "$step" in
+      1) echo "2 heartbeat runs still running"; return 1 ;;
+      2) echo "234 567" ;;
+      *) exit 99 ;;
+    esac
+  }
+  sleep() {
+    step=$((step + 1))
+    case "$step" in
+      1) SECONDS=90 ;;
+      2) SECONDS=100 ;;
+      3) SECONDS=101 ;;
+      *) exit 99 ;;
+    esac
+  }
+  wait_for_shutdown test-identity > "$scratch/shutdown.log"
+  grep -q '2 heartbeat runs still running. Continuing to wait' "$queue/ALERT"
+  grep -q 'Shutdown safety net fired for listener 123. Terminated PostgreSQL backend PIDs: 234 567' "$queue/ALERT"
+  grep -q 'exited after 101 seconds' "$scratch/shutdown.log"
+)
+echo "deploy queue shutdown wait and safety alert checks passed"

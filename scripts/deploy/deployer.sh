@@ -1,4 +1,5 @@
 #!/bin/bash
+set +E
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/queue.sh"
 source "$scripts/release.sh"
@@ -35,7 +36,7 @@ block() {
 drain_api() {
   local header
   # Pass the credential on stdin rather than in command arguments or logs.
-  header=$(jq -er --arg url "$local_url" '
+  header=$(trap - ERR; jq -er --arg url "$local_url" '
     .credentials[$url].token | strings | select(length > 0) | "Authorization: Bearer \(.)"
   ' "$auth_store") || {
     log "Could not read the local CLI admin credential" >&2
@@ -48,16 +49,18 @@ drain_api() {
 find_listener() {
   local pids status=0
   # lsof returns 1 when the port has no listener during an ordinary restart.
-  pids=$(lsof -nP -t -iTCP:3200 -sTCP:LISTEN) || status=$?
+  # Bash 3.2 can inherit ERR here even though the assignment handles failure.
+  pids=$(trap - ERR; lsof -nP -t -iTCP:3200 -sTCP:LISTEN) || status=$?
   if (( status > 1 )); then return "$status"; fi
   if [[ -n "$pids" ]]; then sort -u <<< "$pids"; fi
 }
 
 release_drain() {
-  local status
+  local status pid
   [[ -n "$drain_started" ]] || return 0
-  if [[ "$(find_listener)" == "$drain_pid" ]]; then
-    status=$(drain_api) || return 1
+  pid=$(find_listener) || return 1
+  if [[ "$pid" == "$drain_pid" ]]; then
+    status=$(trap - ERR; drain_api) || return 1
     if jq -e --arg started "$drain_started" '.draining and .startedAt == $started and (.ownerId == null)' <<< "$status" >/dev/null; then
       drain_api -X DELETE >/dev/null || return 1
     fi
@@ -113,7 +116,7 @@ drain_needs_recovery() {
 }
 
 wait_for_idle() {
-  local status remaining owned check_error last= last_logged=0
+  local status remaining owned pid check_error last= last_logged=0
   local errors_since= waiting_since= error_alerted= wait_alerted=
   drain_pid=$listener
   # Recover a drain from an interrupted worker only on the same server and start time.
@@ -124,9 +127,10 @@ wait_for_idle() {
     rm -f "$queue/drain"
   fi
   while true; do
-    [[ "$(find_listener)" == "$listener" ]] || block "listener changed during drain"
+    pid=$(find_listener) || block "could not inspect port 3200"
+    [[ "$pid" == "$listener" ]] || block "listener changed during drain"
     check_error=
-    if status=$(drain_query='?upgradeReadiness=1' drain_api); then
+    if status=$(trap - ERR; drain_query='?upgradeReadiness=1' drain_api); then
       if ! drain_status_valid <<< "$status"; then check_error="returned invalid data"; fi
     else
       check_error="failed (exit $?)"
@@ -156,9 +160,9 @@ wait_for_idle() {
         fi
         remaining="Waiting for Paperclip to recover restartable preparations with admission open"
       elif [[ "$owned" == false ]]; then
-        status=$(drain_api -X POST -H 'Content-Type: application/json' -d '{"ttlMs":86400000}') ||
+        status=$(trap - ERR; drain_api -X POST -H 'Content-Type: application/json' -d '{"ttlMs":86400000}') ||
           block "could not close new run admission"
-        drain_started=$(jq -er '.startedAt | strings' <<< "$status") || block "task drain returned no start time"
+        drain_started=$(trap - ERR; jq -er '.startedAt | strings' <<< "$status") || block "task drain returned no start time"
         store drain "$listener $drain_started"
         log "Closed run admission on PID $listener"
         continue
@@ -195,14 +199,15 @@ healthy() {
 }
 
 wait_for_listener() {
-  local started=$SECONDS pid
+  local started=$SECONDS pid bound_pid
   # A cold source-mode boot can take time before binding the socket. If it is
   # still booting, let it reach the listener before starting the health window.
   log "Waiting for the launchd listener"
   while (( SECONDS - started < 300 )); do
-    if [[ -n "$(find_listener)" ]]; then return 0; fi
+    bound_pid=$(find_listener) || block "could not inspect port 3200"
+    if [[ -n "$bound_pid" ]]; then return 0; fi
     if (( SECONDS - started >= 20 )); then
-      pid=$(cat "$data/ppc.pid" 2>/dev/null) || return 0
+      pid=$(trap - ERR; cat "$data/ppc.pid" 2>/dev/null) || return 0
       [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null || return 0
     fi
     sleep 3
@@ -219,7 +224,7 @@ verify_release() {
     if healthy "$local_url" "$sha" 2>/dev/null && healthy "$public_url" "$sha" 2>/dev/null &&
        curl -fsS --max-time 5 -o /dev/null "$public_url/" 2>/dev/null; then
       if [[ -z "$previous" ]]; then return; fi
-      next=$(find_listener) || return 1
+      next=$(find_listener) || block "could not inspect port 3200"
       if jq -e --arg old "$previous" --arg new "$next" '
         (.previousServerPid | tostring) == $old and (.newServerPid | tostring) == $new
         and .previousServerPid != .newServerPid and .drainRequired == true
@@ -235,19 +240,22 @@ verify_release() {
 }
 
 identify_server() {
-  local cwd
-  listener=$(find_listener) || listener=
-  wrapper=$(cat "$data/ppc.pid" 2>/dev/null) || wrapper=
+  local cwd parent
+  listener=$(find_listener) || block "could not inspect port 3200"
+  wrapper=$(trap - ERR; cat "$data/ppc.pid" 2>/dev/null) || wrapper=
   if [[ -z "$listener" ]]; then
     if [[ "$wrapper" =~ ^[1-9][0-9]*$ ]] && kill -0 "$wrapper" 2>/dev/null; then
       block "PPC wrapper is alive without a listener. Cannot prove an idle shutdown"
     fi
     return 0
   fi
-  [[ "$listener" =~ ^[1-9][0-9]*$ && "$wrapper" =~ ^[1-9][0-9]*$ &&
-     "$(ps -p "$listener" -o ppid= | tr -d ' ')" == "$wrapper" ]] ||
+  [[ "$listener" =~ ^[1-9][0-9]*$ && "$wrapper" =~ ^[1-9][0-9]*$ ]] ||
     block "port 3200 is not owned by the expected PPC wrapper"
-  cwd=$(lsof -a -p "$listener" -d cwd -Fn | sed -n 's/^n//p') ||
+  parent=$(trap - ERR; ps -p "$listener" -o ppid= | tr -d ' ') ||
+    block "could not inspect the PPC listener's parent"
+  [[ "$parent" == "$wrapper" ]] ||
+    block "port 3200 is not owned by the expected PPC wrapper"
+  cwd=$(trap - ERR; lsof -a -p "$listener" -d cwd -Fn | sed -n 's/^n//p') ||
     block "could not verify the PPC listener's source directory"
   [[ "$cwd" == "$checkout" || "$cwd" == "$releases/"* ]] ||
     block "PPC listener is executing from an unexpected directory"
@@ -259,14 +267,7 @@ arm_restart() {
   if [[ -z "$listener" ]]; then return; fi
   while true; do
     wait_for_idle
-    if (
-      cd "$checkout"
-      unset DATABASE_URL PAPERCLIP_API_KEY PAPERCLIP_RUN_ID
-      PAPERCLIP_HOME="$data" PAPERCLIP_CONFIG="$data/instances/default/config.json" \
-        PAPERCLIP_INSTANCE_ID=default PAPERCLIP_API_URL="$local_url" \
-        PPC_DEPLOYER=1 node cli/node_modules/tsx/dist/cli.mjs \
-        "$scripts/../request-hot-restart.ts" --server-pid "$listener" --drain-required
-    ); then
+    if deploy_node "$scripts/../request-hot-restart.ts" --server-pid "$listener" --drain-required; then
       break
     else
       rc=$?
@@ -276,18 +277,59 @@ arm_restart() {
   done
 }
 
+deploy_node() (
+  cd "$checkout" || exit 1
+  unset DATABASE_URL PAPERCLIP_API_KEY PAPERCLIP_RUN_ID
+  PAPERCLIP_HOME="$data" PAPERCLIP_CONFIG="$data/instances/default/config.json" \
+    PAPERCLIP_INSTANCE_ID=default PAPERCLIP_API_URL="$local_url" \
+    PPC_DEPLOYER=1 node cli/node_modules/tsx/dist/cli.mjs "$@"
+)
+
+wait_for_shutdown() {
+  local identity=$1 started=$SECONDS retry_at pids warning=
+  retry_at=$((started + shutdown_timeout))
+  log "Waiting for listener $listener and wrapper $wrapper to exit"
+  while kill -0 "$listener" 2>/dev/null || kill -0 "$wrapper" 2>/dev/null; do
+    if (( SECONDS >= retry_at )) && kill -0 "$listener" 2>/dev/null; then
+      retry_at=$((SECONDS + 10))
+      if pids=$(trap - ERR; deploy_node "$scripts/shutdown-safety.ts" "$listener" "$identity"); then
+        if [[ -n "$pids" ]]; then
+          log "Shutdown safety net terminated PostgreSQL backend PIDs: $pids"
+          alert "Shutdown safety net fired for listener $listener. Terminated PostgreSQL backend PIDs: $pids"
+          warning=
+          pids=
+        else
+          pids="no matching idle-in-transaction backends"
+        fi
+      else
+        pids=${pids:-could not verify shutdown safety}
+      fi
+      if [[ -n "$pids" && "$warning" != "$pids" ]]; then
+        warning=$pids
+        log "Listener $listener still shutting down: $warning"
+        alert "Listener $listener still shutting down: $warning. Continuing to wait"
+      fi
+    fi
+    sleep 1
+  done
+  log "Listener $listener and wrapper $wrapper exited after $((SECONDS - started)) seconds"
+}
+
 start_release() {
-  local sha=$1 marker
+  local sha=$1 marker pid identity
   restart_pid=$listener
   if [[ -n "$listener" ]]; then
-    [[ "$(find_listener)" == "$listener" ]] || block "listener changed before SIGTERM"
+    pid=$(find_listener) || block "could not inspect port 3200"
+    [[ "$pid" == "$listener" ]] || block "listener changed before SIGTERM"
+    identity=$(trap - ERR; LC_ALL=C ps -p "$listener" -o lstart=) ||
+      block "could not record the PPC listener's start time"
+    [[ -n "$identity" ]] || block "PPC listener start time is empty"
     log "Sending SIGTERM to PPC listener $listener"
     kill -TERM "$listener" || block "SIGTERM failed for PPC listener $listener"
-    log "Waiting for listener $listener and wrapper $wrapper to exit"
-    while kill -0 "$listener" 2>/dev/null || kill -0 "$wrapper" 2>/dev/null; do sleep 1; done
+    wait_for_shutdown "$identity"
     release_drain || block "could not clear saved drain state"
   fi
-  marker=$(mktemp "$data/.deploy-source.XXXXXX") || block "could not prepare release pointer"
+  marker=$(trap - ERR; mktemp "$data/.deploy-source.XXXXXX") || block "could not prepare release pointer"
   printf '%s\n' "$releases/$sha" > "$marker" || block "could not write release pointer"
   mv -f "$marker" "$pointer" || block "could not publish release pointer"
   log "Starting PPC at $sha through launchd. Startup applies pending migrations"
@@ -356,7 +398,7 @@ deploy_batch() {
   if [[ -n "$listener" ]]; then wait_for_idle; fi
   check_checkout
   log "Fast-forwarding PPC master to $target"
-  if ! ff=$(git -C "$checkout" -c merge.autostash=false merge --ff-only "$target" 2>&1); then
+  if ! ff=$(trap - ERR; git -C "$checkout" -c merge.autostash=false merge --ff-only "$target" 2>&1); then
     log "$ff"
     block "git refused to fast-forward PPC master: $(head -n 1 <<< "$ff")"
   fi
@@ -390,7 +432,10 @@ main() {
   trap 'block "deployer interrupted"' HUP INT TERM
   trap 'block "unexpected command failure at line $LINENO"' ERR
 
-  launcher=$(command -v ppc) || block "ppc launcher is missing"
+  shutdown_timeout=${PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS:-90}
+  [[ "$shutdown_timeout" =~ ^[1-9][0-9]{0,4}$ ]] ||
+    block "PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS must be a positive integer of at most five digits"
+  launcher=$(trap - ERR; command -v ppc) || block "ppc launcher is missing"
   mkdir -p "$releases"
   log "Deployer started (PID $$)"
   while true; do

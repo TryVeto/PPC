@@ -284,12 +284,14 @@ export const DEDICATED_CONNECTION_IDLE_MAX = 4;
 export const DEFAULT_DEDICATED_CONNECTION_MAX = 24;
 export const DEFAULT_DEDICATED_CONNECTION_WAIT_MS = 30_000;
 
-type DedicatedConnectionWaiter = { grant(): void; timer: ReturnType<typeof setTimeout> };
+type DedicatedConnectionWaiter = { grant(): void; cancel(): void; timer: ReturnType<typeof setTimeout> };
 type DedicatedConnectionSet = {
   create(): Db;
   idle: Db[];
+  borrowed: Set<Db>;
   ended: WeakSet<Db>;
   closed: boolean;
+  ownerEnded: boolean;
   limit: number;
   waitMs: number;
   inUse: number;
@@ -306,7 +308,8 @@ const openTransactions = new AsyncLocalStorage<OpenTransaction>();
 
 function dedicatedConnectionSet(create: DedicatedConnectionSet["create"], resolved: DatabaseClientOptions): DedicatedConnectionSet {
   const limit = resolved.dedicatedConnectionMax ?? DEFAULT_DEDICATED_CONNECTION_MAX;
-  return { create, idle: [], ended: new WeakSet(), closed: false, limit, inUse: 0, waiters: [],
+  return { create, idle: [], borrowed: new Set(), ended: new WeakSet(), closed: false, ownerEnded: false,
+    limit, inUse: 0, waiters: [],
     waitMs: resolved.dedicatedConnectionWaitMs ?? DEFAULT_DEDICATED_CONNECTION_WAIT_MS,
     stats: { limit, inUse: 0, peakInUse: 0, waiting: 0, queued: 0, overLimit: 0, nestedOverLimit: 0 } };
 }
@@ -336,9 +339,10 @@ async function admitDedicatedConnection(set: DedicatedConnectionSet, nested: boo
     return;
   }
   set.stats.queued++;
-  await new Promise<void>(resolve => {
+  await new Promise<void>((resolve, reject) => {
     const waiter: DedicatedConnectionWaiter = {
       grant: () => { clearTimeout(waiter.timer); takeDedicatedSlot(set); resolve(); },
+      cancel: () => { clearTimeout(waiter.timer); reject(new Error("dedicated_connection_owner_closed")); },
       timer: setTimeout(() => {
         const index = set.waiters.indexOf(waiter);
         if (index < 0) return;
@@ -451,7 +455,9 @@ export async function closeDedicatedDbConnections(db: Db, timeoutSeconds: number
   const set = dedicatedConnectionSets.get(db);
   if (!set) return;
   set.closed = true;
-  await endDedicatedConnections(set.idle.splice(0), timeoutSeconds);
+  // A shutdown worker can be waiting for a lock held by an unfinished action.
+  // Close its borrowed socket too, so PostgreSQL rolls back the transaction.
+  await endDedicatedConnections([...set.idle.splice(0), ...set.borrowed], timeoutSeconds);
 }
 
 export interface OwnedDatabaseListener {
@@ -475,22 +481,26 @@ export async function withDedicatedDbConnection<T>(db: Db, action: (dedicated: D
   options: DedicatedDbConnectionOptions = {}): Promise<T> {
   const set = dedicatedConnectionSets.get(db);
   if (!set) throw new Error("dedicated_connection_requires_create_db");
+  if (set.ownerEnded) throw new Error("dedicated_connection_owner_closed");
   await admitDedicatedConnection(set, options.admitWithoutWaiting === true || holdsLiveDedicatedOrTransaction(set));
   const hold: DedicatedConnectionHold = { set, active: true };
   let dedicated: Db | undefined;
   let completed = false;
   try {
+    if (set.ownerEnded) throw new Error("dedicated_connection_owner_closed");
     while (!dedicated && set.idle.length) {
       const candidate = set.idle.pop()!;
       if (!set.ended.has(candidate)) dedicated = candidate;
     }
     dedicated ??= set.create();
+    set.borrowed.add(dedicated);
     const connection = dedicated;
     const result = await heldDedicatedConnections.run([...(heldDedicatedConnections.getStore() ?? []), hold], () => action(connection));
     completed = true;
     return result;
   } finally {
     hold.active = false;
+    if (dedicated) set.borrowed.delete(dedicated);
     try {
       if (dedicated && completed && !set.closed && !set.ended.has(dedicated)
         && (set.idle.length < DEDICATED_CONNECTION_IDLE_MAX || set.idle.length + set.inUse <= set.limit)) {
@@ -652,7 +662,12 @@ function createDbClient(url: string, resolved: DatabaseClientOptions, owner?: ob
       ...resolved, maxConnections: 1, applicationName: "paperclip-workspace-finalization-lock",
     }, db, set), resolved);
     dedicatedConnectionSets.set(db, set);
-    trackClientEnd(db, timeoutSeconds => closeDedicatedDbConnections(db, timeoutSeconds ?? 1));
+    trackClientEnd(db, timeoutSeconds => {
+      set.ownerEnded = true;
+      for (const waiter of set.waiters.splice(0)) waiter.cancel();
+      set.stats.waiting = 0;
+      return closeDedicatedDbConnections(db, timeoutSeconds ?? 1);
+    });
   }
   ownedDatabaseListenerFactories.set(db, () => createDbClient(url, {
     ...resolved, maxConnections: 1,

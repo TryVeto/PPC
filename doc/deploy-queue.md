@@ -25,8 +25,22 @@ preparations remain, admission stays open so Paperclip can recover them. The
 worker closes admission again, checks persisted running rows
 using the restart script, then sends SIGTERM to the verified server listener.
 It waits for the listener and CLI wrapper to exit before asking launchd to start
-the next release. It verifies both health endpoints, the exact build SHA, and
-the restart report when there was a previous listener.
+the next release and logs how long shutdown took. If the old listener still
+runs after 90 seconds, the worker checks persisted heartbeat runs again. Set
+`PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS` in the enqueue environment to override
+the threshold for a newly started worker. A nonzero run count or an
+inconclusive check produces an alert and leaves the worker waiting.
+
+The server gives its shutdown workers a bounded wait before closing the
+database pools. Closing the pools rolls back any unfinished transactions on
+both retained and checked-out connections.
+
+With zero running rows, the worker can terminate PostgreSQL backends whose
+state is `idle in transaction` and whose TCP endpoints match established
+sockets held by the verified old listener. It records the PostgreSQL PIDs
+in the deployer log and `ALERT`. It continues waiting for the old processes
+to exit. The worker verifies both health endpoints, the exact build SHA,
+and the zero-lost-runs restart report when there was a previous listener.
 
 ## Mac setup
 

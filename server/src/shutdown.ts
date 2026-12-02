@@ -229,25 +229,16 @@ export async function finalizeServerShutdown(input: {
     }
   }
 
-  // Await the application service cleanup, so a live setup-token login session
-  // releases its sandbox lease before the database and the provider stop. A
-  // rejected cleanup stays durable for the reaper; it does not block the exit.
-  try {
-    await input.shutdownAppServices?.();
-  } catch (err) {
-    input.log.error({ err, signal }, "Application service shutdown failed");
+  // Services and failure reports normally finish while the database is open.
+  // If they are waiting on a transaction this process owns, pool shutdown
+  // must still run. Closing the socket rolls back the unfinished transaction
+  // and releases its locks. Lease cleanup that times out stays durable.
+  const databaseWork = createPreDrainShutdownBudget({ signal, log: input.log, budgetMs: 15_000 });
+  if (input.shutdownAppServices) {
+    await databaseWork.run("app_services_stop", input.shutdownAppServices);
   }
-
-  // Wait for every in-flight run-failure Sentry report before the database
-  // pool ends. `reportRunFailure` is fire-and-forget: without this wait, a
-  // report that started just before shutdown can lose its database read to
-  // the pool end below, or lose its Sentry call to the flush further down.
   if (input.drainPendingRunFailureReports) {
-    try {
-      await input.drainPendingRunFailureReports();
-    } catch (err) {
-      input.log.error({ err, signal }, "run-failure report drain failed");
-    }
+    await databaseWork.run("run_failure_reports_drain", input.drainPendingRunFailureReports);
   }
 
   // End the client pools once nothing needs them any more. Without this the

@@ -235,8 +235,38 @@ describe("finalizeServerShutdown", () => {
     expect(closeDatabase).toHaveBeenCalledOnce();
     expect(log.error).toHaveBeenCalledWith(
       expect.objectContaining({ err: drainError, signal: "SIGTERM" }),
-      "run-failure report drain failed",
+      "shutdown step failed; continuing shutdown",
     );
+  });
+
+  it("reaches pool shutdown when a worker and failure reporter are blocked by an open transaction", async () => {
+    vi.useFakeTimers();
+    try {
+      const transactionReleased = deferred();
+      const closeDatabase = vi.fn(async () => transactionReleased.resolve());
+      const log = stubLogger();
+      const finalize = finalizeServerShutdown({
+        signal: "SIGTERM",
+        shutdownAppServices: () => transactionReleased.promise,
+        drainPendingRunFailureReports: () => transactionReleased.promise,
+        closeDatabase,
+        stopEmbeddedPostgres: null,
+        shutdownInstrumentation: vi.fn(async () => undefined),
+        shutdownSentry: vi.fn(async () => undefined),
+        log,
+      });
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(closeDatabase).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(closeDatabase).toHaveBeenCalledOnce();
+      expect(log.info).toHaveBeenCalledWith(
+        expect.objectContaining({ step: "app_services_stop" }),
+        "shutdown step timed out; continuing shutdown without it",
+      );
+      await finalize;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("skips the database stop when no embedded PostgreSQL runs in this process", async () => {
@@ -256,7 +286,7 @@ describe("finalizeServerShutdown", () => {
 
     expect(shutdownAppServices).toHaveBeenCalledOnce();
     expect(shutdownInstrumentation).toHaveBeenCalledOnce();
-    expect(log.info).not.toHaveBeenCalled();
+    expect(log.info).not.toHaveBeenCalledWith(expect.anything(), "Stopping embedded PostgreSQL");
   });
 });
 

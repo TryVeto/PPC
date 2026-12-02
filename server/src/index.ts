@@ -2413,7 +2413,8 @@ async function startServerWithDatabaseTeardown(
       });
     }
 
-    await workspaceRecoveryStop;
+    const workerShutdown = createPreDrainShutdownBudget({ signal, log: logger, budgetMs: 10_000 });
+    await workerShutdown.run("workspace_recovery_finish", () => workspaceRecoveryStop);
 
     const releaseSettledNativeProcesses = releaseSettledNativeProcessesForShutdown;
     if (releaseSettledNativeProcesses) {
@@ -2441,11 +2442,13 @@ async function startServerWithDatabaseTeardown(
       });
     }
 
-    await cancellationDelivery?.stop();
-    await runtimeResponseDelivery?.stop();
-    await deploymentHints?.stop();
-    await deliveryWork.stop();
-    await managedEnvironmentRecovery.stop();
+    await workerShutdown.run("delivery_work_finish", async () => {
+      await cancellationDelivery?.stop();
+      await runtimeResponseDelivery?.stop();
+      await deploymentHints?.stop();
+      await deliveryWork.stop();
+    });
+    await workerShutdown.run("managed_environment_recovery_stop", () => managedEnvironmentRecovery.stop());
 
     // Whatever the drain did not finalize (timed-out runs, the hot-restart
     // skip path) still has a local-only tail when the in-flight run-log

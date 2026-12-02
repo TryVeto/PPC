@@ -184,6 +184,35 @@ describe.skipIf(!support.supported)("withDedicatedDbConnection connection reuse"
     expect(await eventually(openDedicatedSessions, rows => rows.length === 0)).toEqual([]);
   });
 
+  it("rolls back a checked-out transaction when its owner closes", async () => {
+    const db = owner();
+    let release!: () => void;
+    let entered!: (session: Session) => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const transactionOpen = new Promise<Session>(resolve => { entered = resolve; });
+    const transaction = withDedicatedDbConnection(db, dedicated => dedicated.transaction(async tx => {
+      const mine = await session(tx);
+      await tx.execute(sql`select pg_advisory_xact_lock(${mine.pid})`);
+      entered(mine);
+      await gate;
+    }));
+    void transaction.catch(() => undefined);
+
+    try {
+      const held = await transactionOpen;
+      await db.$client.end({ timeout: 0 });
+      expect(await eventually(openDedicatedSessions, rows => rows.length === 0)).not.toContainEqual(held);
+      const [row] = await observer.execute<{ acquired: boolean }>(
+        sql`select pg_try_advisory_xact_lock(${held.pid}) as acquired`,
+      );
+      expect(row.acquired).toBe(true);
+      await expect(withDedicatedDbConnection(db, session)).rejects.toThrow("dedicated_connection_owner_closed");
+    } finally {
+      release();
+      await transaction.catch(() => undefined);
+    }
+  });
+
   it("shares one retained set with nested dedicated actions without blocking them", async () => {
     const db = owner();
     const [outer, inner] = await withDedicatedDbConnection(db, async dedicated => {
