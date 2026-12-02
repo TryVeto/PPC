@@ -1,8 +1,9 @@
 import { useMemo, type ReactNode } from "react";
 import { Link } from "@/lib/router";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Agent, AttentionItem, CompactIssue, IssueCostSummary } from "@paperclipai/shared";
 import { Bot, LayoutDashboard, PauseCircle } from "lucide-react";
+import { costsApi } from "../api/costs";
 import { dashboardApi } from "../api/dashboard";
 import { issuesApi } from "../api/issues";
 import { agentsApi } from "../api/agents";
@@ -319,22 +320,14 @@ export function MyOverview() {
     () => [...new Set(shownWorking.map((run) => run.issueId).filter((id): id is string => Boolean(id)))],
     [shownWorking],
   );
-  const costQueries = useQueries({
-    queries: workingIssueIds.map((issueId) => ({
-      queryKey: queryKeys.issues.costSummary(issueId),
-      queryFn: () => issuesApi.getCostSummary(issueId),
-      staleTime: 15_000,
-      refetchInterval: 15_000,
-    })),
+  const { data: issueCosts } = useQuery({
+    queryKey: [...queryKeys.costs(selectedCompanyId!), "by-issue", workingIssueIds],
+    queryFn: ({ signal }) => costsApi.byIssue(selectedCompanyId!, workingIssueIds, signal),
+    enabled: !!selectedCompanyId && workingIssueIds.length > 0,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
   });
-  const costByIssueId = useMemo(() => {
-    const map = new Map<string, IssueCostSummary>();
-    costQueries.forEach((query, index) => {
-      const issueId = workingIssueIds[index];
-      if (query.data && issueId) map.set(issueId, query.data);
-    });
-    return map;
-  }, [costQueries, workingIssueIds]);
+  const costByIssueId = useMemo(() => new Map((issueCosts ?? []).map((summary) => [summary.issueId, summary])), [issueCosts]);
 
   if (!selectedCompanyId) {
     if (companies.length === 0) {

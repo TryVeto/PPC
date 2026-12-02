@@ -3967,11 +3967,15 @@ export function agentRoutes(
     }
     await assertCanReadAgent(req, agent);
 
+    const preference = readPaperclipSkillSyncPreference(agent.adapterConfig as Record<string, unknown>);
+    if (req.query.view === "assigned") {
+      const connectors = await resolveConnectorAssignments(db, { companyId: agent.companyId, agentId: agent.id });
+      res.json({ desiredSkills: [...new Set([...preference.desiredSkills, ...connectors.map(({ skillKey }) => skillKey)])] });
+      return;
+    }
+
     const adapter = findActiveServerAdapter(agent.adapterType);
     if (!adapter?.listSkills) {
-      const preference = readPaperclipSkillSyncPreference(
-        agent.adapterConfig as Record<string, unknown>,
-      );
       const desiredSkillEntries = preference.desiredSkillEntries.filter(
         (entry, index, entries) => entries.findIndex((candidate) => candidate.key === entry.key) === index,
       );

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { LayoutDashboard } from "lucide-react";
-import type { CompactIssue, IssueCostSummary } from "@paperclipai/shared";
+import type { CompactIssue } from "@paperclipai/shared";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { agentsApi } from "../api/agents";
 import { costsApi } from "../api/costs";
@@ -35,7 +35,7 @@ import {
 /** Done tasks are read newest-updated first, a page at a time, until the window is covered. */
 const DONE_PAGE_SIZE = 500;
 const DONE_MAX_PAGES = 6;
-/** Rows in the Done table; each one reads its task's cost summary. */
+/** Rows in the Done table. */
 const DONE_ROW_LIMIT = 25;
 
 export const overviewQueryKeys = {
@@ -120,21 +120,13 @@ export function Overview() {
   const latest = useMemo(() => summary.current.slice(0, DONE_ROW_LIMIT), [summary.current]);
 
   const costIssueIds = useMemo(() => latest.map((task) => task.id), [latest]);
-  const costQueries = useQueries({
-    queries: costIssueIds.map((issueId) => ({
-      queryKey: queryKeys.issues.costSummary(issueId),
-      queryFn: () => issuesApi.getCostSummary(issueId),
-      staleTime: 60_000,
-    })),
+  const { data: issueCosts } = useQuery({
+    queryKey: [...queryKeys.costs(companyId), "by-issue", costIssueIds],
+    queryFn: ({ signal }) => costsApi.byIssue(companyId, costIssueIds, signal),
+    enabled: !!companyId && costIssueIds.length > 0,
+    staleTime: 60_000,
   });
-  const costByIssueId = useMemo(() => {
-    const map = new Map<string, IssueCostSummary>();
-    costQueries.forEach((query, index) => {
-      const issueId = costIssueIds[index];
-      if (query.data && issueId) map.set(issueId, query.data);
-    });
-    return map;
-  }, [costQueries, costIssueIds]);
+  const costByIssueId = useMemo(() => new Map((issueCosts ?? []).map((summary) => [summary.issueId, summary])), [issueCosts]);
 
   const agentNameById = useMemo(() => new Map((agents ?? []).map((agent) => [agent.id, agent.name])), [agents]);
   const agentOptions = useMemo(

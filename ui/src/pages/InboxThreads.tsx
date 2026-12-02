@@ -68,7 +68,9 @@ export function InboxThreads() {
   useEffect(() => { setBreadcrumbs([{ label: "Inbox" }]); }, [setBreadcrumbs]);
 
   const mine = useAttentionViewFeed(companyId, "mine");
-  const archived = useAttentionViewFeed(companyId, "archived");
+  // Needs can show its incoming threads before it has the history for the other tabs.
+  const wantsArchive = !!threadId || tab !== "needs" || mine.isFetched;
+  const archived = useAttentionViewFeed(companyId, "archived", { enabled: wantsArchive });
   const mineTasks = useQuery({
     queryKey: [...queryKeys.issues.listMineByMe(companyId ?? ""), "inbox-threads", userId] as const,
     queryFn: ({ signal }) => issuesApi.inboxMine(companyId!, { signal }),
@@ -327,7 +329,7 @@ export function InboxThreads() {
     );
   }
 
-  const loading = mine.isLoading && !mine.data;
+  const loading = (mine.isLoading && !mine.data) || (tab !== "needs" && archived.isLoading);
   return (
     <div className="mx-auto flex w-full max-w-(--inbox-max-w,100%) flex-col px-4 pb-10 pt-7 sm:px-7">
       <InboxThreadList
