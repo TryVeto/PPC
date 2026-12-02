@@ -4,7 +4,9 @@ import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { useCallback, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, ChevronDown, FileText, Image as ImageIcon, X } from "lucide-react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { LayoutGroup, motion } from "motion/react";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { attentionCardType, type AttentionCloseMode, type AttentionItem, type AttentionPersonalView } from "@paperclipai/shared";
 import { accessApi } from "@/api/access";
 import { attentionApi } from "@/api/attention";
@@ -124,7 +126,7 @@ export function CoordinatorNeedsYou() {
     return params;
   }, { replace: true }), [setSearchParams]);
   const assignee = coordinatorAssignee(view, forUserId);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const [query, setQuery] = useState("");
   const [waitingFilters, setWaitingFilters] = useState({ agentId: "", projectId: "" });
   const changeFolder = (next: "needs" | "waiting" | "history") => {
@@ -250,7 +252,7 @@ export function CoordinatorNeedsYou() {
     const card = document.getElementById(`coordinator-decision-${deepLinkDecisionId}`);
     if (!card) return;
     card.focus({ preventScroll: true });
-    card.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+    card.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
     setSearchParams(current => { const next = new URLSearchParams(current); next.delete("decisionId"); return next; }, { replace: true });
   }, [deepLinkDecisionId, selectedCompanyId, pendingItems, currentItems, staleItems, feedWaiting, everyone, view, query, toolbar.agentId, projectFilter, forUserId, setView, clearToolbarFilters, renderLimit, reducedMotion, setSearchParams]);
   const keptProjectId = waitingOpen ? undefined : toolbar.project?.id;

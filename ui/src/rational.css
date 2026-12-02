@@ -58,7 +58,7 @@ html:root {
   --rf-overlay-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.12);
   --rf-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --rf-hover-ms: 150ms;
-  --rf-reveal-ms: 350ms;
+  --rf-reveal-ms: 300ms;
 }
 
 html.dark {
@@ -201,14 +201,4 @@ html :where(h1, h2) {
 }
 html :where(h3, h4) {
   letter-spacing: -0.01em;
-}
-
-/* Motion under input only. */
-@media (prefers-reduced-motion: reduce) {
-  html *,
-  html *::before,
-  html *::after {
-    animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
-  }
 }

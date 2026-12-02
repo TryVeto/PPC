@@ -1,4 +1,5 @@
 import { PERSONAL_ARCHIVE_QUERY_KEY } from "@/lib/inboxArchiveCache";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { QueryErrorState } from "./QueryView";
 import { ISSUE_SORT_FIELDS, sortIssues, type IssueSort, type IssueSortField } from "../lib/issue-sort";
 import { useIssueRowDetails } from "../hooks/useIssueRowDetails";
@@ -2309,7 +2310,7 @@ function StreamlinedIssuesList({
                         event.stopPropagation();
                         const target = document.getElementById(`issue-workflow-row-${firstVisibleBlockerChip.blockerId}`);
                         if (!target) return;
-                        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        target.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "nearest" });
                         target.focus?.();
                       }}
                       className="inline-flex items-center rounded-full border border-(--rf-held)/45 bg-(--rf-held-bg) px-1.5 py-0.5 text-(length:--text-nano) font-medium text-(--rf-held) hover:bg-(--rf-held-bg) dark:border-(--rf-held)/35 dark:bg-(--rf-held-bg)"

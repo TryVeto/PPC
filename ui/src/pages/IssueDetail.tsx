@@ -1,4 +1,5 @@
 import { agentChatUnavailableReason } from "../lib/agent-chat-availability";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { createUuid } from "@/lib/uuid";
 import { invalidateInteractionRecordViews } from "@/lib/attention-record-views";
@@ -6926,7 +6927,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
         }
         return;
       }
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
       element.classList.add("ring-2", "ring-primary/50", "transition-shadow");
       timer = setTimeout(
         () =>

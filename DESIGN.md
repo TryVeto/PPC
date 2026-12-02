@@ -66,6 +66,12 @@ control spacing tokens in `ui/src/index.css`. The control unit is 0.23rem,
 the base corner radius is 10px, and compact captions use 13px. Page layout
 spacing continues to use the standard grid.
 
+### Motion
+
+Keep each UI animation and transition at or below 300ms. Staggers and
+reading holds are separate from motion durations. Reduced motion settles UI
+changes without perceptible movement and preserves their completion behavior.
+
 ### Keyboard hints
 
 Reserve space for shortcut hints within labeled controls. Reveal them on hover
@@ -416,11 +422,11 @@ permission receipts, a failed test and retry, file preview, usage and a second
 final. Demo answers and permissions advance automatically; no approval affects
 a real run. Settled turns retain inspectable Activity history. Pause freezes the preview clock; resume continues
 and replay resets it. At completion the response keeps the same mounted bubble:
-preceding live activity fades over 180ms, then releases its height over 480ms so
+preceding live activity fades over 180ms, then releases its height over 300ms so
 the final reply glides into place. The Activity footer appears after the fold;
 reduced motion settles immediately. This handoff is shared by the Storybook and
 sandbox playback. Preview prose arrives in complete words with a subtle
-320ms fade from near-transparent on newly mounted word spans; existing words remain stable. Reduced
+300ms fade from near-transparent on newly mounted word spans; existing words remain stable. Reduced
 motion disables the word fade. No provider or command runs. Saved conversations on other
 tasks remain available. The Typography **Conversation playback** story uses the
 same controller; Conversation styles and Conversation type spec retain the
@@ -518,6 +524,7 @@ classification while retaining its explicit story ID and exports.
 - Titles stay on one line with ellipsis. Every truncated column uses the same
   `CellMarquee`: hover reveals only the cell in that column, scrolling left once
   at a constant speed until the last character is visible, then holding there.
+  Speed increases for longer text so the reveal never takes more than 300ms.
   Moving to another column or leaving the row resets immediately. Fitting cells
   stay still. Keyboard focus also reveals truncated cells; Escape stops the
   reveal. Recheck overflow when width, text, or fonts change. Reduced motion

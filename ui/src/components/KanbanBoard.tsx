@@ -1,4 +1,5 @@
 import { AgentIdentity } from "@/components/AgentIdentity";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import {
@@ -405,6 +406,7 @@ export function KanbanBoard({
   issueHref,
   onUpdateIssue,
 }: KanbanBoardProps) {
+  const reducedMotion = usePrefersReducedMotion();
   const [activeId, setActiveId] = useState<string | null>(null);
   const paginationKey = `${initialVisibleCount}:${revealIncrement}`;
   const [visibleState, setVisibleState] = useState<{
@@ -501,7 +503,7 @@ export function KanbanBoard({
       {showOverflowFades
         ? <HorizontalScrollViewport label="Task board columns" contentClassName="flex gap-3 pb-4 px-2">{columns}</HorizontalScrollViewport>
         : <div className="flex gap-3 overflow-x-auto pb-4 -mx-2 px-2">{columns}</div>}
-      <DragOverlay>
+      <DragOverlay dropAnimation={reducedMotion ? null : undefined}>
         {activeIssue ? (
           <KanbanCard issue={activeIssue} agents={agents} isOverlay compact={compactCards} />
         ) : null}

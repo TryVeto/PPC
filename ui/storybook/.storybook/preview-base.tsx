@@ -1,3 +1,4 @@
+import "@/lib/configure-motion";
 import { activatePreparedFixtures } from "../support/capability-gaps/api";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { Preview } from "@storybook/react-vite";

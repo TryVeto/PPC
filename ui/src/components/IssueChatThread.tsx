@@ -1,4 +1,5 @@
 import { createUuid } from "@/lib/uuid";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { useCurrentAccountGuard } from "../hooks/useAccountBoundMutation";
 import { resolveIssueChatHumanAuthor } from "@/lib/issue-chat-human-author";
@@ -4264,9 +4265,9 @@ function useIssueThreadVirtualizer({
     }
     top = Math.max(0, Math.min(top, targetMax));
     if (mode.kind === "window") {
-      window.scrollTo({ top, behavior: options?.behavior });
+      window.scrollTo({ top, behavior: accessibleScrollBehavior(options?.behavior ?? "auto") });
     } else {
-      mode.element.scrollTo({ top, behavior: options?.behavior });
+      mode.element.scrollTo({ top, behavior: accessibleScrollBehavior(options?.behavior ?? "auto") });
     }
     rerender((value) => value + 1);
   };
@@ -4885,14 +4886,14 @@ const IssueChatComposer = forwardRef<
   function focusComposer() {
     if (typeof composerContainerRef.current?.scrollIntoView === "function") {
       composerContainerRef.current.scrollIntoView({
-        behavior: "smooth",
+        behavior: accessibleScrollBehavior(),
         block: "end",
       });
     }
     requestAnimationFrame(() => {
       window.scrollBy({
         top: COMPOSER_FOCUS_SCROLL_PADDING_PX,
-        behavior: "smooth",
+        behavior: accessibleScrollBehavior(),
       });
       editorRef.current?.focus();
     });
@@ -6192,7 +6193,7 @@ export function IssueChatThread({
     const element = document.getElementById(anchorId);
     if (!element) return false;
     element.scrollIntoView({
-      behavior: options?.behavior ?? "smooth",
+      behavior: accessibleScrollBehavior(options?.behavior),
       block:
         options?.align === "start"
           ? "start"
@@ -6362,7 +6363,7 @@ export function IssueChatThread({
       if (cancelled || lastScrolledHashRef.current === hash) return;
       const didScroll = scrollToThreadAnchor(targetId, {
         align: "center",
-        behavior: "smooth",
+        behavior: accessibleScrollBehavior(),
       });
       if (!didScroll) return;
       if (
@@ -6425,7 +6426,7 @@ export function IssueChatThread({
       return;
     }
     bottomAnchorRef.current?.scrollIntoView({
-      behavior: "smooth",
+      behavior: accessibleScrollBehavior(),
       block: "end",
     });
   }
@@ -6556,7 +6557,7 @@ export function IssueChatThread({
       const offBottom = elBottom - containerBottom;
 
       if (Math.abs(offBottom) > TOLERANCE_PX) {
-        el.scrollIntoView({ behavior: "smooth", block: "end" });
+        el.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "end" });
       }
 
       const currentScrollTop = container?.scrollTop ?? window.scrollY;

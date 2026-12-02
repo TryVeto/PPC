@@ -443,7 +443,7 @@ function WelcomeMessage({
 
       {/* Chips — fade in after message */}
       {showChips && (
-        <div className="flex gap-2 ml-auto justify-end animate-in fade-in duration-500">
+        <div className="flex gap-2 ml-auto justify-end animate-in fade-in duration-300">
           <button
             className="rounded-full border border-border px-3 py-1 text-xs hover:bg-accent/50 transition-colors text-muted-foreground hover:text-foreground"
             onClick={onDiscuss}

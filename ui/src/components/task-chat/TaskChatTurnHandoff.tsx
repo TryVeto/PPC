@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useReducedMotion } from "motion/react";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { parseCssTimeMs } from "./motion-tokens";
 
 /** Keep the answer mounted while its preceding live activity fades, then
@@ -9,15 +9,18 @@ export function TaskChatTurnHandoff({ settled, activity, children }: {
   activity: ReactNode;
   children: (complete: boolean) => ReactNode;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const previousActivity = useRef<ReactNode>(null);
   const [finished, setFinished] = useState(false);
   useLayoutEffect(() => {
     if (!settled) {
       previousActivity.current = activity;
       setFinished(false);
+    } else if (reducedMotion) {
+      previousActivity.current = null;
+      setFinished(true);
     }
-  }, [settled, activity]);
+  }, [settled, activity, reducedMotion]);
   const transitioning = settled && Boolean(previousActivity.current) && reducedMotion === false && !finished;
   const complete = settled && !transitioning;
   useEffect(() => {

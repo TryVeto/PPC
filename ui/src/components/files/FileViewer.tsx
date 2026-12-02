@@ -1,4 +1,5 @@
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type UIEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -103,7 +104,7 @@ function revealQuote(container: HTMLElement | null, quote: string): boolean {
       const range = document.createRange();
       range.setStart(node, at);
       range.setEnd(node, at + quote.length);
-      node.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });
+      node.parentElement?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
@@ -115,7 +116,7 @@ function revealQuote(container: HTMLElement | null, quote: string): boolean {
   const blocks = Array.from(container.querySelectorAll<HTMLElement>("p, li, h1, h2, h3, h4, td, th, pre, blockquote"))
     .filter((element) => (element.textContent ?? "").includes(quote))
     .sort((a, b) => (a.textContent ?? "").length - (b.textContent ?? "").length);
-  blocks[0]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  blocks[0]?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
   return blocks.length > 0;
 }
 
@@ -537,7 +538,7 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
     if (!note.anchor) return;
     setHighlighted(note.id);
     if (note.anchor.kind === "text") revealQuote(content, note.anchor.quote);
-    else document.querySelector(`[data-file-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    else document.querySelector(`[data-file-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
     window.setTimeout(() => setHighlighted((current) => (current === note.id ? null : current)), 1800);
   }, [content]);
 
@@ -692,7 +693,7 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
           <Outline
             headings={headings}
             active={activeHeading}
-            onJump={(heading) => heading.element.scrollIntoView({ block: "start", behavior: "smooth" })}
+            onJump={(heading) => heading.element.scrollIntoView({ block: "start", behavior: accessibleScrollBehavior() })}
           />
           {PINNABLE.has(kind) && !loading && !failed ? (
             <button

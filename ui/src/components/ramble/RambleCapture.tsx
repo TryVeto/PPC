@@ -82,7 +82,6 @@ function WaveBars({ active }: { active: boolean }) {
           style={{
             height: active ? `${[40, 80, 100, 70, 45][bar]}%` : "30%",
             animationDelay: `${bar * 120}ms`,
-            animationDuration: "900ms",
           }}
         />
       ))}

@@ -1,4 +1,5 @@
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import {
   useEffect,
   useLayoutEffect,
@@ -196,7 +197,7 @@ export function BoardChat() {
   const wasNearBottomRef = useRef(true);
 
   const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
-    messagesEndRef.current?.scrollIntoView({ behavior, block: "end" });
+    messagesEndRef.current?.scrollIntoView({ behavior: accessibleScrollBehavior(behavior), block: "end" });
     wasNearBottomRef.current = true;
     setHasNewBelow(false);
   }, []);

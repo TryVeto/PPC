@@ -1,3 +1,4 @@
+import "./lib/configure-motion";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
