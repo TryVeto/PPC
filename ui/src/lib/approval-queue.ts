@@ -21,7 +21,7 @@ export function isPendingApprovalItem(item: Pick<AttentionItem, "sourceKind" | "
   }
 }
 
-type ApprovalQueueEntry =
+export type ApprovalQueueEntry =
   | { kind: "attention"; item: AttentionItem; key: string; createdAt: string }
   | { kind: "board"; item: Approval; key: string; createdAt: Date }
   | { kind: "tool"; item: ToolActionRequestListItem; key: string; createdAt: Date };

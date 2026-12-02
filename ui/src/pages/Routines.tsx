@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { TriggersPausedBanner } from "@/components/settings/TriggersPausedBanner";
 import { useRoutineListView } from "../hooks/useRoutineListView";
 import { routineFilterKeys } from "../lib/routine-list-view";
@@ -201,6 +202,9 @@ export function Routines() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const channelsFirst = useChannelsFirstLayout();
+  const requestedStatus = channelsFirst ? searchParams.get("status") : null;
+  const listStatus = requestedStatus === "active" || requestedStatus === "paused" ? requestedStatus : null;
   const { pushToast } = useToastActions();
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [folderDialogTarget, setFolderDialogTarget] = useState<FolderListItem | null>(null);
@@ -464,8 +468,8 @@ export function Routines() {
   const userById = useMemo(() => buildCompanyUserProfileMap(companyMembers?.users), [companyMembers]);
   const filterOptions = useMemo(() => buildRoutineFilterOptions({ projects: projects ?? [], agents: agents ?? [], userById, routines: routines ?? [] }), [projects, agents, userById, routines]);
   const { visibleRoutines, sortedRoutines, railFolderResult } = useMemo(
-    () => selectRoutineRows(routines ?? [], routineViewState, routineFolders, folderSelection),
-    [routines, routineViewState, routineFolders, folderSelection],
+    () => selectRoutineRows(routines ?? [], listStatus ? { ...routineViewState, statuses: [listStatus] } : routineViewState, routineFolders, folderSelection),
+    [routines, listStatus, routineViewState, routineFolders, folderSelection],
   );
   const liveIssueIds = useMemo(
     () => collectLiveIssueIds(liveRuns, routineExecutionIssues),
@@ -494,9 +498,9 @@ export function Routines() {
   const loopRows = useMemo(
     () => sortedRoutines.filter((routine) =>
       (scope === "all" || isMyLoop(routine, viewerId))
-      && (showDisabled || routine.status === "active")
+      && (listStatus !== null || showDisabled || routine.status === "active")
       && (triggerFilter.length === 0 || triggerFilter.includes(loopTriggerKind(routine)))),
-    [scope, showDisabled, sortedRoutines, triggerFilter, viewerId],
+    [scope, listStatus, showDisabled, sortedRoutines, triggerFilter, viewerId],
   );
   const routineSections = useMemo(
     () => buildRoutineSections(loopRows, effectiveGroupBy, projectById, agentById, folderById),
@@ -764,7 +768,7 @@ export function Routines() {
             />
           ) : null}
           {visibleRoutines.length === 0 && !routineViewState.statuses.length ? (
-            <LoopsEmpty message="No active routines." actionLabel="New routine" onAction={openCreateRoutine} />
+            <LoopsEmpty message={listStatus === "paused" ? "No paused routines." : "No active routines."} actionLabel="New routine" onAction={openCreateRoutine} />
           ) : loopRows.length === 0 ? (
             <LoopsEmpty
               message={query.trim()

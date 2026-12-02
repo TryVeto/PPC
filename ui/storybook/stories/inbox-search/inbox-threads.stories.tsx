@@ -218,6 +218,7 @@ const meta = {
   id: "pages-thread-inbox",
   title: "Tasks and conversations/Inbox, decisions, and search/Pages/Thread inbox",
   component: InboxThreads,
+  args: { channelsFirst: false },
   parameters: {
     layout: "fullscreen",
     initialEntries: ["/PAP/inbox/mine"],
@@ -239,7 +240,7 @@ const meta = {
 } satisfies Meta<typeof InboxThreads>;
 
 export default meta;
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<{ channelsFirst?: boolean }>;
 
 export const NeedsYou: Story = {};
 export const AgentThread: Story = { parameters: { initialEntries: ["/PAP/inbox/mine/a-o5"] } };

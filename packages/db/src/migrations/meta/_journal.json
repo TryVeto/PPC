@@ -3704,6 +3704,13 @@
       "when": 1796186029658,
       "tag": "0530_company_guardrails",
       "breakpoints": true
+    },
+    {
+      "idx": 531,
+      "version": "7",
+      "when": 1796198993021,
+      "tag": "0531_personal_preferences",
+      "breakpoints": true
     }
   ]
 }

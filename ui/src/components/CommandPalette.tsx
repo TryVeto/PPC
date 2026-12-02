@@ -1,3 +1,8 @@
+import { useAttentionBadge } from "@/hooks/useAttentionViews";
+import { channelsFirstSection } from "@/lib/channels-first-navigation";
+import { classifyShellRoute } from "@/lib/shell-navigation";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { closeSessionStripPane, matchSessionStripPath, newSessionDraftId, openSessionStripPane, readSessionStrip, sessionStripHref } from "@/lib/session-strip-url";
 import { closePane, openFreshPane, sessionPanesStore } from "@/lib/session-panes";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,6 +44,11 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
+  Hash,
+  Layers,
+  LayoutGrid,
+  GitBranch,
+  Lightbulb,
   SquarePen,
   Sun,
   Target,
@@ -68,8 +78,8 @@ import { usePrimaryAgent } from "@/hooks/usePrimaryAgent";
 import { isAgentTaskTarget } from "@/lib/company-members";
 import { createUuid } from "@/lib/uuid";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
-import { useLocation, useNavigate } from "@/lib/router";
-import { INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
+import { useActiveCompanyPrefix, useLocation, useNavigate } from "@/lib/router";
+import { experimentalSettingsPath, INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { taskStatusIconProps, taskStatusLabel } from "@/lib/task-status-presentation";
 import {
@@ -258,6 +268,12 @@ export function CommandPalette() {
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
+  const channelsFirst = useChannelsFirstLayout();
+  const companyPrefix = useActiveCompanyPrefix();
+  const channelSection = channelsFirst ? channelsFirstSection(classifyShellRoute(location.pathname, companyPrefix ?? undefined).companySegments) : null;
+  const sessionRoute = channelsFirst ? matchSessionStripPath(location.pathname) : null;
+  const sessionRef = sessionRoute?.ref ?? null;
+  const sessionsSearch = sessionRoute ? location.search : "";
   const queryClient = useQueryClient();
   const toast = useOptionalToastActions();
   const { selectedCompanyId, selectedCompany } = useCompany();
@@ -378,7 +394,12 @@ export function CommandPalette() {
   });
 
   const inboxBadge = useInboxBadge(open ? selectedCompanyId : null);
-  const needsYou = inboxBadge.inbox;
+  const { count: attentionCount } = useAttentionBadge(selectedCompanyId, { enabled: channelsFirst });
+  const needsYou = channelsFirst ? attentionCount : inboxBadge.inbox;
+  const showStatus = experimentalSettings?.enableStatusCards === true;
+  const showCases = experimentalSettings?.enableCases === true;
+  const showWorkspaces = experimentalSettings?.enableIsolatedWorkspaces === true;
+  const showConferenceRoom = experimentalSettings?.enableConferenceRoomChat === true;
   const { data: primaryAgent } = usePrimaryAgent(open ? selectedCompanyId : null);
 
   // Ask AI (⌘↵): the question becomes a task for your main agent, and its answer comes back to your Inbox.
@@ -477,7 +498,7 @@ export function CommandPalette() {
         hint: "made for you",
         kind: "Action",
         description: "Opens your Inbox.",
-        run: () => go("/inbox"),
+        run: () => go(channelsFirst ? "/inbox/mine" : "/inbox"),
       });
     }
     entries.push({
@@ -601,7 +622,31 @@ export function CommandPalette() {
         openFeedbackDialog();
       },
     });
-    if (!isMobile) {
+    if (channelsFirst) {
+      const current = readSessionStrip(sessionsSearch, sessionRef);
+      entries.push({
+        id: "action:new-session-pane",
+        group: "actions",
+        title: "New session pane",
+        keywords: ["sessions", "pane", "new chat"],
+        icon: MessagesSquare,
+        kind: "Action",
+        run: () => go(sessionStripHref(sessionsSearch, openSessionStripPane(current, newSessionDraftId()))),
+      });
+      const active = current.active;
+      if (active) entries.push({
+        id: "action:close-session-pane",
+        group: "actions",
+        title: "Close session pane",
+        keywords: ["sessions", "pane", "close"],
+        icon: MessagesSquare,
+        keys: [modKeyLabel(), "W"],
+        kind: "Action",
+        searchOnly: true,
+        run: () => go(sessionStripHref(sessionsSearch, closeSessionStripPane(current, active))),
+      });
+    }
+    if (!isMobile && !channelsFirst) {
       entries.push({
         id: "action:new-session-pane",
         group: "actions",
@@ -635,6 +680,8 @@ export function CommandPalette() {
           go(ref ? `/sessions/${encodeURIComponent(ref)}` : "/sessions");
         },
       });
+    }
+    if (channelsFirst ? channelSection !== null : !isMobile) {
       entries.push({
         id: "action:toggle-sidebar",
         group: "actions",
@@ -643,7 +690,7 @@ export function CommandPalette() {
         icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose,
         keys: sidebarToggleKeys(),
         kind: "Action",
-        description: "Shrinks the sidebar to an icon rail, or opens it again.",
+        description: channelsFirst ? "Shows or hides this section’s sidebar." : "Shrinks the sidebar to an icon rail, or opens it again.",
         searchOnly: true,
         run: () => {
           close();
@@ -653,11 +700,30 @@ export function CommandPalette() {
     }
 
     // Pages
-    page("dashboard", "Home", resolveNavShortcutPath("home"), House, { keywords: ["home", "dashboard", "new task", "prompt"], keys: navShortcutKeys("home") });
-    if (responsibilitiesEnabled) {
-      page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"] });
+    if (channelsFirst) {
+      page("channels", "Channels", "/channels", Hash, { keywords: ["home", "channels", "conversations"], keys: navShortcutKeys("home") });
+      page("dashboard", "Home composer", "/home", House, { keywords: ["new task", "new session", "prompt"], searchOnly: true });
+      if (showStatus) page("status", "Status", "/status", LayoutGrid, { searchOnly: true });
+      if (showCases) page("cases", "Cases", "/cases", Layers, { searchOnly: true });
+      if (showWorkspaces) page("workspaces", "Workspaces", "/workspaces", GitBranch, { searchOnly: true });
+      if (showConferenceRoom) page("conference-room", "Board chat", "/board-chat", MessagesSquare, { keywords: ["conference room"], searchOnly: true });
+      page("ideas", "Ideas", "/ideas", Lightbulb, { searchOnly: true });
+      page("wiki", "Wiki", "/wiki", Library, { searchOnly: true });
+      page("org", "Org chart", "/org", Users, { searchOnly: true });
+      page("standup", "Standup", "/standup", MessageSquareText, { searchOnly: true });
+      page("retros", "Retros", "/retros", History, { searchOnly: true });
+      page("live-dashboard", "Live dashboard", "/dashboard/live", ChartNoAxesColumn, { searchOnly: true });
+      page("companies", "Organizations", "/companies", Users, { searchOnly: true });
+      page("timeline", "Timeline", "/activity/timeline", History, { searchOnly: true });
+      page("commentary", "Commentary", "/activity/commentary", MessageSquareText, { searchOnly: true });
+      page("decisions", "Decisions", "/decisions", Inbox, { searchOnly: true });
+    } else {
+      page("dashboard", "Home", resolveNavShortcutPath("home"), House, { keywords: ["home", "dashboard", "new task", "prompt"], keys: navShortcutKeys("home") });
     }
-    page("inbox", "Needs you", resolveNavShortcutPath("inbox"), Inbox, {
+    if (responsibilitiesEnabled) {
+      page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"], searchOnly: channelsFirst });
+    }
+    page("inbox", channelsFirst ? "Inbox" : "Needs you", channelsFirst ? "/inbox/mine" : resolveNavShortcutPath("inbox"), Inbox, {
       keywords: ["inbox", "decisions", "approvals", "pending", "review", "attention", "notifications"],
       description: "What's waiting on you: decisions, approvals and questions from agents.",
       keys: navShortcutKeys("inbox"),
@@ -665,14 +731,14 @@ export function CommandPalette() {
     if (combinedInboxTasksEnabled) {
       page("my-work", "My work", "/issues?view=mine", Inbox, { keywords: ["assigned to me", "mine"] });
     }
-    page("chat", "Agents", "/chats", MessageCircle, { keywords: ["chat", "messages", "conversations", "dm", "talk"], keys: navShortcutKeys("chats") });
+    page("chat", channelsFirst ? "Agent chats" : "Chat", "/chats", MessageCircle, { keywords: ["chat", "messages", "conversations", "dm", "talk"], keys: navShortcutKeys("chats") });
     page("sessions", "Sessions", "/sessions", MessagesSquare, { keywords: ["threads", "work", "conversations", "craft"], keys: navShortcutKeys("sessions") });
     page("rooms", "Rooms", "/rooms", UsersRound, { keywords: ["group chat", "multi-agent", "channels"], searchOnly: true });
     page("tasks", "Tasks", "/issues", CircleCheck, { keywords: ["issues", "tickets", "todo", "board"], keys: navShortcutKeys("tasks") });
     page("projects", "Projects", "/projects", Hexagon, { keywords: ["bets", "cycles"], keys: navShortcutKeys("projects") });
-    page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], keys: navShortcutKeys("overview") });
+    page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], ...(channelsFirst ? { searchOnly: true } : { keys: navShortcutKeys("overview") }) });
     page("goals", "Goals", "/goals", Target, { keywords: ["objectives", "okrs"], searchOnly: true });
-    page("agents", "All agents", "/agents/all", Bot, { keywords: ["team", "org chart", "employees", "bots"], keys: navShortcutKeys("agents") });
+    page("agents", channelsFirst ? "Agents" : "All agents", "/agents/all", Bot, { keywords: ["team", "org chart", "employees", "bots"], keys: navShortcutKeys("agents") });
     page("routines", "Routines", "/routines", Repeat, { keywords: ["loops", "schedules", "recurring", "cron"], keys: navShortcutKeys("loops") });
     page("artifacts", "Artifacts", "/artifacts", Package, { keywords: ["files", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
     page("skills", "Skills", "/skills", Library, { keywords: ["abilities", "playbooks"], searchOnly: true });
@@ -715,9 +781,9 @@ export function CommandPalette() {
     if (!isCloud && showSetting("company.import")) {
       setting("import", "Import", "/company/import", Upload, ["restore", "upload"], "Bring a workspace in from an export.");
     }
-    if (showSetting("instance.experimental")) {
-      setting("experimental", "Experimental", `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`, FlaskConical, ["labs", "beta", "feature flags", "flags"], "Features that are still being tried out.");
-    }
+    setting("experimental", "Experimental",
+      experimentalSettingsPath(showSetting("instance.experimental")),
+      FlaskConical, ["labs", "beta", "feature flags", "channels-first layout"], "Features that are still being tried out.");
     if (showSetting("instance.plugins")) {
       setting("system-plugins", "System plugins", `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, Puzzle, ["extensions", "installed plugins"], "Plugins installed on this instance.");
     }
@@ -816,6 +882,14 @@ export function CommandPalette() {
   }, [
     agents,
     close,
+    channelsFirst,
+    channelSection,
+    showStatus,
+    showCases,
+    showWorkspaces,
+    showConferenceRoom,
+    sessionRef,
+    sessionsSearch,
     combinedInboxTasksEnabled,
     fileViewerEnabled,
     go,

@@ -88,14 +88,16 @@ function TypingBubble() {
   );
 }
 
-export function BoardChat() {
+export function BoardChat({ embedded = false, onIssue, onSettings }: {
+  embedded?: boolean; onIssue?: (issueId: string | null) => void; onSettings?: () => void;
+} = {}) {
   const { selectedCompanyId, selectedCompany } = useCompany();
   const { setBreadcrumbs } = useBreadcrumbs();
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Board chat" }]);
-  }, [setBreadcrumbs]);
+    if (!embedded) setBreadcrumbs([{ label: "Board chat" }]);
+  }, [setBreadcrumbs, embedded]);
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -178,6 +180,7 @@ export function BoardChat() {
   const [statusText, setStatusText] = useState("");
   const [errorText, setErrorText] = useState("");
   const [boardIssueId, setBoardIssueId] = useState<string | null>(null);
+  useEffect(() => { onIssue?.(boardIssueId); }, [onIssue, boardIssueId]);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [optimisticMessage, setOptimisticMessage] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -656,7 +659,7 @@ export function BoardChat() {
   }
 
   return (
-    <div className="flex h-(--sz-calc-29) flex-col -m-6">
+    <div className={cn("flex min-h-0 flex-col", embedded ? "flex-1" : "h-(--sz-calc-29) -m-6")}>
       <div
         ref={splitContainerRef}
         className="flex min-h-0 min-w-0 flex-1 flex-row"
@@ -665,10 +668,10 @@ export function BoardChat() {
         <div
           className={cn(
             "relative flex min-h-0 min-w-0 shrink-0 flex-col bg-background",
-            "w-full md:w-auto",
-            innerWidth <= 0 && "md:w-2/3",
+            embedded ? "w-full" : "w-full md:w-auto",
+            !embedded && innerWidth <= 0 && "md:w-2/3",
           )}
-          style={innerWidth > 0 && containerWidth >= 2 * SPLIT_MIN_PANE_PX + SPLIT_DIVIDER_PX ? { width: leftPaneWidth } : undefined}
+          style={!embedded && innerWidth > 0 && containerWidth >= 2 * SPLIT_MIN_PANE_PX + SPLIT_DIVIDER_PX ? { width: leftPaneWidth } : undefined}
         >
           <div className="relative flex shrink-0 items-center justify-between gap-2 px-4 py-3">
             <div
@@ -676,9 +679,8 @@ export function BoardChat() {
               aria-hidden
             />
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold">
-                {ceoAgent?.name ?? "Board chat"}
-              </h3>
+              {onSettings ? <button type="button" className="channel-title-button" onClick={onSettings}>Board chat</button>
+                : <h3 className="text-sm font-semibold">{ceoAgent?.name ?? "Board chat"}</h3>}
               <p className="text-xs text-muted-foreground">
                 {selectedCompany?.name ?? "Your organization"}
               </p>
@@ -966,6 +968,7 @@ export function BoardChat() {
           </div>
         </div>
 
+        {!embedded && <>
         {/* Resize handle — hidden on mobile */}
         <div
           role="separator"
@@ -984,10 +987,11 @@ export function BoardChat() {
         <div className="hidden md:flex md:min-h-0 md:min-w-0 md:flex-1">
           <ActivityFeed />
         </div>
+        </>}
       </div>
 
       {/* Mobile: floating feed toggle + sheet drawer */}
-      <div className="md:hidden">
+      {!embedded && <div className="md:hidden">
         <Sheet open={mobileFeedOpen} onOpenChange={setMobileFeedOpen}>
           <SheetTrigger asChild>
             <Button
@@ -1004,7 +1008,7 @@ export function BoardChat() {
             <ActivityFeed />
           </SheetContent>
         </Sheet>
-      </div>
+      </div>}
     </div>
   );
 }

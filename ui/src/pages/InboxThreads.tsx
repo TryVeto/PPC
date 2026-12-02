@@ -5,6 +5,7 @@ import type { AttentionCloseMode, AttentionItem } from "@paperclipai/shared";
 import { accessApi } from "@/api/access";
 import { agentsApi } from "@/api/agents";
 import { heartbeatsApi } from "@/api/heartbeats";
+import { decisionsApi } from "@/api/decisions";
 import { issuesApi } from "@/api/issues";
 import { Kbd } from "@/components/Kbd";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
@@ -12,10 +13,12 @@ import { useCompany } from "@/context/CompanyContext";
 import { useDialogActions } from "@/context/DialogContext";
 import { useOptionalToastActions } from "@/context/ToastContext";
 import { useAttentionCloseActions, useAttentionViewFeed } from "@/hooks/useAttentionViews";
+import { useApprovalQueue } from "@/hooks/useApprovalQueue";
 import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceEnabled";
 import { buildCompanyUserLabelMap } from "@/lib/company-members";
 import { createIssueDetailPath } from "@/lib/issueDetailBreadcrumb";
 import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "@/lib/keyboardShortcuts";
+import { groupInboxRequests, inboxApprovalThreadKey } from "@/lib/inbox-request-groups";
 import { queryKeys } from "@/lib/queryKeys";
 import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import {
@@ -33,6 +36,9 @@ import {
   type InboxThreadFilter,
 } from "@/components/inbox-symphony/inbox-threads";
 import { InboxFilterButton, InboxThreadFooter, InboxThreadList } from "@/components/inbox-symphony/InboxThreadList";
+import { InboxPendingRequests } from "@/components/inbox-symphony/InboxPendingRequests";
+import { QueryErrorState } from "@/components/QueryView";
+import { needsYouItems } from "./Dashboard";
 import { InboxLaterPicker, InboxMessageCard, InboxOpenSourceButton, InboxThreadView } from "@/components/inbox-symphony/InboxThreadView";
 import { InboxAttentionActions, InboxExternalThread, InboxTaskMessages, InboxTaskReply } from "@/components/inbox-symphony/InboxThreadBodies";
 
@@ -55,7 +61,7 @@ function pathParts(pathname: string): { tabPath: string | undefined; threadId: s
   return { tabPath: at >= 0 ? parts[at + 1] : undefined, threadId: at >= 0 && parts[at + 2] ? decodeURIComponent(parts[at + 2]!) : null };
 }
 
-export function InboxThreads() {
+export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolean } = {}) {
   const { selectedCompanyId: companyId } = useCompany();
   const { userId } = useCoordinatorWorkspaceEnabled();
   const { setBreadcrumbs } = useBreadcrumbs();
@@ -71,6 +77,8 @@ export function InboxThreads() {
 
   const mine = useAttentionViewFeed(companyId, "mine");
   const archived = useAttentionViewFeed(companyId, "archived");
+  const showPending = channelsFirst && tab === "needs" && !threadId;
+  const queue = useApprovalQueue(showPending ? companyId : null);
   const mineTasks = useQuery({
     queryKey: [...queryKeys.issues.listMineByMe(companyId ?? ""), "inbox-threads", userId] as const,
     queryFn: ({ signal }) => issuesApi.inboxMine(companyId!, { signal }),
@@ -125,7 +133,31 @@ export function InboxThreads() {
   const filter = useMemo(() => readInboxThreadFilter(searchParams), [searchParams]);
   const setFilter = (next: InboxThreadFilter) => setSearchParams(writeInboxThreadFilter(searchParams, next));
   const tabAll = useMemo(() => threadsInTab(threads, tab), [threads, tab]);
-  const list = useMemo(() => applyInboxFilter(tabAll, filter), [tabAll, filter]);
+  const decisionThreads = useMemo(() => showPending ? tabAll.filter((thread) => thread.item?.sourceKind === "decision") : [],
+    [showPending, tabAll]);
+  const openDecisions = useQuery({
+    queryKey: queryKeys.decisions.list(companyId ?? "", "open"),
+    queryFn: () => decisionsApi.list(companyId!, { status: "open" }),
+    enabled: !!companyId && decisionThreads.length > 1,
+  });
+  const requestGroups = useMemo(() => showPending
+    ? groupInboxRequests(queue.entries, decisionThreads, queue.board.data ?? [], openDecisions.data ?? [])
+    : [], [showPending, queue.entries, decisionThreads, queue.board.data, openDecisions.data]);
+  const approvalThreadKeys = useMemo(() => new Set(queue.entries.map(inboxApprovalThreadKey)), [queue.entries]);
+  const personalThreads = useMemo(() => {
+    const bySubject = new Map<string, string>();
+    if (showPending) {
+      for (const { id, item } of tabAll) {
+        if (item) bySubject.set(`${item.sourceKind}:${item.subject.id}`, id);
+      }
+    }
+    return bySubject;
+  }, [showPending, tabAll]);
+  const otherThreads = useMemo(() => showPending ? tabAll.filter(({ item }) =>
+    !item || (item.sourceKind !== "decision" && !approvalThreadKeys.has(`${item.sourceKind}:${item.subject.id}`))) : tabAll,
+  [showPending, tabAll, approvalThreadKeys]);
+  const list = useMemo(() => applyInboxFilter(otherThreads, filter), [otherThreads, filter]);
+  const needsYouCount = showPending ? mine.data?.deskBadgeCount ?? needsYouItems(mine.data?.items).length : 0;
   const later = useMemo(() => threadsInTab(threads, "later"), [threads]);
   const current = threadId ? threads.find((thread) => thread.id === threadId) ?? null : null;
   const currentList = current ? (current.tab === "later" ? later : threadsInTab(threads, current.tab)) : list;
@@ -204,6 +236,7 @@ export function InboxThreads() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey) return;
+      if (channelsFirst && (event.key === "Tab" || (event.target instanceof Element && event.target.closest("[data-inbox-requests]")))) return;
       if (hasBlockingShortcutDialog() || isKeyboardShortcutTextInputTarget(event.target)) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" && !stateRef.current.current) {
         event.preventDefault();
@@ -246,7 +279,7 @@ export function InboxThreads() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [backToList, closeThread, nav, openNewIssue, openSource, openThread, undo]);
+  }, [backToList, closeThread, nav, openNewIssue, openSource, openThread, undo, channelsFirst]);
 
   if (!companyId) return <p className="text-sm text-muted-foreground">Choose a company to see its inbox.</p>;
 
@@ -337,9 +370,23 @@ export function InboxThreads() {
         threads={loading ? [] : list}
         later={later}
         counts={counts}
+        channelsFirst={channelsFirst}
+        summary={showPending ? (
+          <p aria-label="Inbox summary" className="flex flex-wrap gap-x-2 text-(length:--channels-first-type-meta) tabular-nums text-muted-foreground">
+            {mine.data ? <span className="text-(--channels-first-needs-you)">{needsYouCount} {needsYouCount === 1 ? "needs" : "need"} you</span> : null}
+            {queue.accountReady && [queue.attention, queue.board, queue.tools].every((source) => source.data !== undefined) ? (
+              <span>{mine.data ? "· " : ""}{queue.entries.length} pending {queue.entries.length === 1 ? "approval" : "approvals"}</span>
+            ) : null}
+          </p>
+        ) : undefined}
+        beforeThreads={showPending ? <>
+          {mine.isError && !mine.data ? <QueryErrorState error={mine.error} action="load items that need you" onRetry={() => void mine.refetch()} retrying={mine.isFetching} /> : null}
+          <InboxPendingRequests companyId={companyId} agentMap={agentMap} queue={queue} groups={requestGroups} personalThreads={personalThreads} />
+        </> : undefined}
+        hideEmpty={showPending && (requestGroups.length > 0 || mine.isError)}
         selected={selected}
         ticked={ticked}
-        showHint={hint && !loading}
+        showHint={hint && !loading && !channelsFirst}
         laterOpen={laterOpen}
         onToggleLater={() => setLaterOpen((value) => !value)}
         onTab={changeTab}
@@ -355,10 +402,10 @@ export function InboxThreads() {
             >
               <PenLine className="size-3.5" />New thread<Kbd reveal keys="N" className="ml-1" />
             </button>
-            <InboxFilterButton filter={filter} onChange={setFilter} shown={list.length} total={tabAll.length} />
+            <InboxFilterButton filter={filter} onChange={setFilter} shown={list.length} total={otherThreads.length} />
           </>
         )}
-        zero={loading ? <span className="text-sm text-muted-foreground">Loading…</span> : (
+        zero={loading ? <span className="text-sm text-muted-foreground">Loading…</span> : channelsFirst ? undefined : (
           <div className="flex flex-col gap-3">
             <button
               type="button"

@@ -520,6 +520,33 @@ The Channels sidebar opens existing agent chats. Its presence dots use the agent
 
 Use **Also send to #channel** when a reply belongs in the channel timeline. The timeline shows the reply with a link to its place in the thread.
 
+**Channels-first layout** in Settings → Experimental is off by default and applies
+to the current browser. It opens the workspace in Channels, moves Overview’s
+entry point to Inbox, and gives each section a collapsible sidebar beside the
+workspace rail. Use Command+Backslash (Control+Backslash elsewhere) to show or
+hide that sidebar. The command palette keeps Sessions and the secondary pages
+available. Channel stars in this layout are saved in the current browser for the
+signed-in person and company.
+
+Open channel threads, tasks, sessions, and files beside the conversation. The
+channel URL keeps the open panes and the selected pane, including through
+reload and Back. On a phone, use Back to return to the conversation. Use
+Command+Period (Control+Period elsewhere) to show or hide the work pane.
+
+Channel work comes from tasks linked to the conversation and their direct
+subtasks. The Scheduled view uses scheduled task checks and retries, plus loops
+associated with those tasks. In Make, This task follows the selected task pane.
+Archived shows files from tasks archived in your Inbox. Channel settings show
+the description, the agents available in that conversation, and linked loops.
+Rooms, direct agent chats, and the Conference Room keep their existing URLs and
+appear alongside Channels when the layout is enabled.
+
+In the channels-first Inbox, Mine summarizes personal attention and pending
+approvals in one line. The approval queue keeps the same requests and actions
+as Approvals. Repeated requests with the same subject and action share a row
+that opens to the individual requests. The approval total and the rail’s
+personal Needs you badge count items.
+
 ### Slack task progress
 
 Slack threads reuse one editable progress message for each active run. Native

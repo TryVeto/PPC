@@ -222,6 +222,7 @@ import {
   taskDateGroupSeparator,
   type TaskDateGroup,
 } from "../lib/task-date-groups";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
 
 const INBOX_HEARTBEAT_RUN_LIMIT = 200;
@@ -727,10 +728,19 @@ export interface InboxSurfaceProps {
 export function Inbox(props: InboxSurfaceProps = {}) {
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const coordinator = useCoordinatorPresentation();
-  if (!streamlinedUiEnabled && !coordinator) return <LegacyInbox />;
+  const channelsFirst = useChannelsFirstLayout();
+  const location = useLocation();
   // The standalone /inbox page is the thread inbox (Wonder "Titan app"); Tasks
   // still hosts the work-item inbox through these props.
   const hosted = props.tab !== undefined || props.toolbarContext !== undefined || props.surfaceLabel !== undefined;
+  if (channelsFirst && !hosted) {
+    return (
+      <div className="channels-first-inbox contents">
+        {location.pathname.endsWith("/inbox/blocked") ? <StreamlinedInbox tab="blocked" /> : <InboxThreads channelsFirst />}
+      </div>
+    );
+  }
+  if (!streamlinedUiEnabled && !coordinator) return <LegacyInbox />;
   return hosted ? <StreamlinedInbox {...props} /> : <InboxThreads />;
 }
 

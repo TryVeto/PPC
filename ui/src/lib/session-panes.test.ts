@@ -3,20 +3,19 @@ import {
   closePane,
   focusedSessionPane,
   initialSessionPanes,
-  MAX_SESSION_PANES,
   openFreshPane,
   settlePane,
   showInFocusedPane,
 } from "./session-panes";
 
-describe("session panes", () => {
+describe("legacy session panes", () => {
   it("opens fresh panes beside the focused one, up to the limit", () => {
     let state = initialSessionPanes("PAP-1");
     state = openFreshPane(state);
     expect(state.panes.map((pane) => pane.ref)).toEqual(["PAP-1", null]);
     expect(focusedSessionPane(state).fresh).toBe(true);
     for (let i = 0; i < 5; i += 1) state = openFreshPane(state);
-    expect(state.panes).toHaveLength(MAX_SESSION_PANES);
+    expect(state.panes).toHaveLength(4);
   });
 
   it("turns an empty pane into the blank pane instead of adding one", () => {

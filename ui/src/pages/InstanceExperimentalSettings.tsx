@@ -19,8 +19,9 @@ import { queryKeys } from "../lib/queryKeys";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SettingsGroup, SettingsPage, SettingsPageHeader } from "@/components/settings/SettingsGroup";
+import { SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow } from "@/components/settings/SettingsGroup";
 import { ClassicWorkspaceSetting } from "@/components/ClassicWorkspaceSetting";
+import { setChannelsFirstLayout, useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { describeError } from "@/api/errors";
 
 type WorktreeRunExecutionDisplayState =
@@ -153,18 +154,43 @@ function ExperimentalToggleCard({
 function FeatureFlagsHeader() {
   return (
     <SettingsPageHeader
-      title="Feature flags"
+      title="Experimental"
       description="Paperclip's own flags: features that are still being tried out before they become the default. Changes save as you flip them."
     />
   );
 }
 
-/** Your own workspace choice; the only flag here that is per person, not per instance. */
+function ChannelsFirstLayoutSetting() {
+  const channelsFirst = useChannelsFirstLayout();
+  return (
+    <SettingsRow label="Channels-first layout" htmlFor="channels-first-layout"
+      description="Open Paperclip in Channels with a compact navigation rail and multi-pane Sessions. This browser only · Default off">
+      <ToggleSwitch id="channels-first-layout" checked={channelsFirst} onCheckedChange={setChannelsFirstLayout} />
+    </SettingsRow>
+  );
+}
+
 function PersonalWorkspaceGroup() {
   return (
     <SettingsGroup title="Just for you" testId="feature-flags-personal">
       <ClassicWorkspaceSetting key="personal-workspace" />
+      <ChannelsFirstLayoutSetting />
     </SettingsGroup>
+  );
+}
+
+export function PersonalExperimentalSettings() {
+  const { setBreadcrumbs } = useBreadcrumbs();
+  useEffect(() => {
+    setBreadcrumbs([{ label: "Settings", href: "/company/settings" }, { label: "Experimental" }]);
+  }, [setBreadcrumbs]);
+  return (
+    <SettingsPage>
+      <SettingsPageHeader title="Experimental" />
+      <SettingsGroup title="Just for you">
+        <ChannelsFirstLayoutSetting />
+      </SettingsGroup>
+    </SettingsPage>
   );
 }
 
@@ -177,7 +203,7 @@ export function InstanceExperimentalSettings() {
   useEffect(() => {
     setBreadcrumbs([
       { label: "Settings", href: "/company/settings" },
-      { label: "Feature flags" },
+      { label: "Experimental" },
     ]);
   }, [setBreadcrumbs]);
 

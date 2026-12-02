@@ -1,14 +1,15 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { SNIPPETS_SETTINGS_PATH } from "@/api/snippets";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Bell, BookOpen, Bot, ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Globe, KeyRound, Keyboard, Landmark, Monitor, Palette, Plug, Repeat, Search, Settings, ShieldCheck, Upload, UserRound, UsersRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, Bot, ChartNoAxesColumn, ChevronRight, Download, FlaskConical, Globe, History, KeyRound, MessageSquareText, Keyboard, Landmark, Monitor, Palette, Plug, Repeat, Search, Settings, ShieldCheck, Upload, UserRound, UserRoundCog, UsersRound, type LucideIcon } from "lucide-react";
 import type { PluginRecord } from "@paperclipai/shared";
 import { sidebarBadgesApi } from "@/api/sidebarBadges";
 import { pluginsApi } from "@/api/plugins";
 import { ApiError } from "@/api/client";
 import { Kbd } from "@/components/Kbd";
 import { Link, NavLink, useNavigate } from "@/lib/router";
-import { INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
+import { experimentalSettingsPath, INSTANCE_SETTINGS_PATH_PREFIX } from "@/lib/instance-settings";
 import { SIDEBAR_SCROLL_RESET_STATE } from "@/lib/navigation-scroll";
 import { queryKeys } from "@/lib/queryKeys";
 import { cn } from "@/lib/utils";
@@ -55,10 +56,12 @@ export function buildSettingsNavGroups({
   isCloud,
   joinRequests = 0,
   pluginSlots = [],
+  channelsFirst = false,
 }: {
   showPage: (key: string) => boolean;
   isCloud: boolean;
   joinRequests?: number;
+  channelsFirst?: boolean;
   pluginSlots?: ReadonlyArray<{ id: string; pluginKey: string; displayName: string; routePath?: string | null }>;
 }): SettingsNavGroup[] {
   const items = (...list: Array<SettingsNavItem | false>): SettingsNavItem[] =>
@@ -68,6 +71,7 @@ export function buildSettingsNavGroups({
       label: "Personal",
       items: items(
         showPage("instance.profile") && { key: "profile", label: "Profile", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/profile`, end: true, keywords: "name photo avatar account" },
+        { key: "preferences", label: "Preferences", to: "/company/settings/preferences", end: true, keywords: "name time zone city country location notes about me send messages enter steer queue" },
         { key: "appearance", label: "Appearance", to: "/company/settings/appearance", end: true, keywords: "theme dark light mode" },
         { key: "snippets", label: "Snippets", to: SNIPPETS_SETTINGS_PATH, end: true, keywords: "saved prompts messages text" },
         { key: "shortcuts", label: "Shortcuts", to: "/company/settings/shortcuts", end: true, keywords: "keyboard keys hotkeys" },
@@ -102,8 +106,10 @@ export function buildSettingsNavGroups({
           })),
         showPage("instance.environments") && { key: "environments", label: "Environments", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/environments`, end: true, keywords: "sandbox ssh" },
         showPage("instance.access") && { key: "access", label: "Access", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/access`, end: true, keywords: "admins permissions" },
-        showPage("instance.experimental") && { key: "feature-flags", label: "Feature flags", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/experimental`, keywords: "experimental labs beta" },
-        showPage("instance.plugins") && { key: "plugins", label: "System plugins", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, keywords: "extensions" },
+        { key: "feature-flags", label: "Experimental",
+          to: experimentalSettingsPath(showPage("instance.experimental")),
+          keywords: "feature flags experimental labs beta" },
+        showPage("instance.plugins") && { key: "plugins", label: channelsFirst ? "Plugins" : "System plugins", to: `${INSTANCE_SETTINGS_PATH_PREFIX}/plugins`, keywords: "extensions" },
       ),
     },
     {
@@ -114,6 +120,15 @@ export function buildSettingsNavGroups({
         { key: "finance", label: "Finance", to: "/company/settings/finance", end: true, keywords: "bank banks accounts money simplefin mercury creditwise connected sources balances" },
         showPage("company.secrets") && { key: "secrets", label: "Secrets", to: "/company/settings/secrets", end: true, keywords: "keys tokens" },
       ),
+    },
+    {
+      label: "Activity",
+      items: channelsFirst ? [
+        { key: "activity", label: "Activity", to: "/activity", end: true, keywords: "audit log history" },
+        { key: "costs", label: "Costs", to: "/activity/costs", end: true, keywords: "spend usage" },
+        { key: "commentary", label: "Commentary", to: "/activity/commentary", end: true },
+        { key: "timeline", label: "Timeline", to: "/activity/timeline", end: true },
+      ] : [],
     },
     {
       label: "Billing",
@@ -144,11 +159,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 const settingsIcons: Record<string, LucideIcon> = {
-  profile: UserRound, appearance: Palette, shortcuts: Keyboard, notifications: Bell,
+  profile: UserRound, preferences: UserRoundCog, appearance: Palette, shortcuts: Keyboard, notifications: Bell,
   "agent-defaults": Bot, "ai-accounts": KeyRound, instructions: BookOpen, adapters: Monitor,
   general: Settings, triggers: Repeat, members: UsersRound, connections: Plug, finance: Landmark, secrets: KeyRound,
   environments: Globe, access: ShieldCheck, "feature-flags": FlaskConical, plugins: Plug,
   skills: BookOpen, connectors: Plug, usage: ChartNoAxesColumn, export: Download, import: Upload,
+  activity: History, costs: ChartNoAxesColumn, commentary: MessageSquareText, timeline: History,
 };
 
 const itemClassName = ({ isActive }: { isActive: boolean }) =>
@@ -164,6 +180,7 @@ const itemClassName = ({ isActive }: { isActive: boolean }) =>
  * "/" focuses, followed by the existing settings grouped by purpose.
  */
 export function SettingsNav() {
+  const channelsFirst = useChannelsFirstLayout();
   const navigate = useNavigate();
   const { selectedCompanyId } = useCompany();
   const { isMobile, setSidebarOpen } = useSidebar();
@@ -213,8 +230,9 @@ export function SettingsNav() {
       isCloud,
       joinRequests: badges?.joinRequests ?? 0,
       pluginSlots: companySettingsPluginSlots,
+      channelsFirst,
     }),
-    [badges?.joinRequests, companySettingsPluginSlots, hiddenSettings, isCloud],
+    [badges?.joinRequests, channelsFirst, companySettingsPluginSlots, hiddenSettings, isCloud],
   );
 
   const leave = () => {
