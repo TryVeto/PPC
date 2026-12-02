@@ -213,11 +213,11 @@ export async function completeTerminalCaseHandoffsForIssue(db: Db, input: {
     return 0;
   }
   const at = new Date();
-  await db.update(cases).set({ status: "done", completedAt: caseRow!.completedAt ?? at, phase: "done", updatedAt: at })
+  await db.update(cases).set({ status: "done", completedAt: caseRow!.completedAt ?? at, phase: row.phase, updatedAt: at })
     .where(and(eq(cases.id, row.caseId), eq(cases.companyId, row.companyId)));
   await db.update(caseHandoffs).set({ state: "completed", completedAt: at, updatedAt: at,
     leaseExpiresAt: null, lastErrorCode: null, lastError: null }).where(eq(caseHandoffs.id, row.id));
-  const details = { handoffId: row.id, issueId: issue.id, phase: "done", version: row.version,
+  const details = { handoffId: row.id, issueId: issue.id, phase: row.phase, version: row.version,
     destinationKind: "done", state: "completed", issueStatusVersion: issue.statusVersion, workflowTransition: row.workflowTransition };
   await db.insert(caseEvents).values({ companyId: row.companyId, caseId: row.caseId, kind: "handoff_completed", actorType: "system",
     runId: row.sourceRunId, payload: details });

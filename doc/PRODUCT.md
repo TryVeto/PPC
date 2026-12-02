@@ -5,8 +5,10 @@ name and Markdown prompt; a case may adopt, leave and revisit workflows without
 changing its primary task. The task's workflow document is the effective copy,
 so shared edits affect future adoptions and explicit refreshes. Existing handoffs
 record workflow/phase movement and document revisions, including names as they
-were at the time. Authoring starts with agents/APIs; the case UI reads current
-workflow information and history.
+were at the time. Board users can also draw agent steps, gates, decisions, and ends in the
+Workflows canvas. Saving compiles the graph to Markdown. A case started with
+a graph retains its original routing, and its detail page highlights the
+current phase.
 
 ## What It Is
 

@@ -13,6 +13,7 @@ import {
   Network,
   Boxes,
   Repeat,
+  Workflow,
   Layers,
   GitBranch,
   Package,
@@ -180,6 +181,7 @@ export function Sidebar() {
             <SidebarNavItem to="/cases" label="Cases" icon={Layers} textBadge="beta" />
           ) : null}
           <SidebarNavItem to="/routines" label="Loops" icon={Repeat} />
+          {showCases && <SidebarNavItem to="/workflows" label="Workflows" icon={Workflow} />}
           {showGoalsLink ? (
             <SidebarNavItem to="/goals" label="Goals" icon={Target} />
           ) : goalsLinkPending ? (

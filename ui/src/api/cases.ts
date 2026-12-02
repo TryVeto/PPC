@@ -1,4 +1,4 @@
-import type { CaseHandoff, DocumentRevision, HandoffCaseInput, HandoffCaseResult, IssueBlockerAttention, IssueDocument, IssueLabel } from "@paperclipai/shared";
+import type { CaseHandoff, DocumentRevision, HandoffCaseInput, HandoffCaseResult, IssueBlockerAttention, IssueDocument, IssueLabel, WorkflowGraph } from "@paperclipai/shared";
 import { api } from "./client";
 
 // -----------------------------------------------------------------------------
@@ -147,6 +147,7 @@ export interface CaseWorkIssue {
 
 /** The full detail payload (loadCaseDetail on the server). */
 export interface CaseDetail extends CaseSummary {
+  workflowGraph?: WorkflowGraph | null;
   parent: CaseParentRef | null;
   labels: IssueLabel[];
   issueLinks: CaseIssueLink[];

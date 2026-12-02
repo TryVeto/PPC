@@ -85,6 +85,32 @@ The case remains open during review or user waits. Stop/cancel/reassignment
 invalidate the intent. Keep terminal intents outside agent-transfer mutation
 fencing, outgoing yield detection and recipient dispatch.
 
+The Cases experiment also enables the Workflows canvas beside Loops. Board
+users can draw a workflow or open the **Build a feature** template, assign its
+steps to company agents, and save it. Canvas saves compile the graph to the
+same Markdown workflow prompt. Start with the workflow ID and the first
+step's phase and agent in the existing case kickoff. Each case retains the
+graph and prompt it adopted. The case detail diagram highlights the applied
+phase, including the selected end after completion. Prompt-only workflows keep
+their existing handoff behavior.
+
+For a canvas workflow, propose the next reachable step and its agent in
+`handoff_case`. A gate or decision is evaluated between steps. For a decision,
+include the observed evidence in `instructions`. The configured company decision
+model chooses a branch using its normal access and budget checks. An unavailable
+or invalid decision blocks the handoff. Model calls run outside the handoff
+transaction. Before recording the handoff, the service locks the same task
+and case again and rechecks versions and authority.
+
+For a human approval gate, create a `request_confirmation` on the primary task.
+Use the title `Approve workflow gate: <phase ID>`, the `human_only` resolver
+policy, and the `wake_assignee` continuation policy. The handoff requires an
+accepted confirmation attributed to a board user and created during the
+current visit to the preceding step. For `ci_green`, the board user verifies
+the latest CI for the PR head. For `tester_pass`, the board user verifies the
+Tester's verdict for the same build. Both use the same confirmation mechanism
+until there are reliable case- and build-bound records for those results.
+
 The board case list/detail pages are read-only. URL query parameters retain
 search/status/type/project filters through detail navigation; list paging and
 the `GET /api/companies/:companyId/cases/types` read use authorized server data.

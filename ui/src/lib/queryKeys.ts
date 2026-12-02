@@ -551,6 +551,10 @@ export const queryKeys = {
     detail: (id: string) => ["projects", "detail", id] as const,
     accessMembers: (id: string) => ["projects", "access-members", id] as const,
   },
+  workflows: {
+    list: (companyId: string) => ["workflows", companyId] as const,
+    detail: (id: string) => ["workflows", "detail", id] as const,
+  },
   cases: {
     handoffs: (id: string) => ["cases", "handoffs", id] as const,
     list: (companyId: string) => ["cases", companyId] as const,

@@ -5,7 +5,7 @@ import { listIssueStatusBlockerAttention } from "./issue-status-presentation.js"
 
 type CaseSummaryDb = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 type CaseWorkIdentity = { id: string; companyId: string; workIssueId: string | null; workflowId?: string | null };
-const { actorContext: _actorContext, workflowPrompt: _prompt, baseWorkflowDocumentRevisionId: _base, ...publicHandoffColumns } = getTableColumns(caseHandoffs);
+const { actorContext: _actorContext, workflowPrompt: _prompt, workflowGraph: _graph, baseWorkflowDocumentRevisionId: _base, ...publicHandoffColumns } = getTableColumns(caseHandoffs);
 
 /** Enrich an already-authorized page in batches; never load one task per case. */
 export async function enrichCaseWork<T extends CaseWorkIdentity>(
