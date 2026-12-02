@@ -85,9 +85,9 @@ function isTypingTarget(target: EventTarget | null) {
 }
 
 const HEALTH: Record<StandupHealth, { label: string; className: string; icon: typeof CircleCheck }> = {
-  on_track: { label: "On track", className: "text-emerald-500", icon: CircleCheck },
-  at_risk: { label: "At risk", className: "text-amber-500", icon: AlertTriangle },
-  blocked: { label: "Blocked", className: "text-amber-400", icon: OctagonAlert },
+  on_track: { label: "On track", className: "text-(--rf-done)", icon: CircleCheck },
+  at_risk: { label: "At risk", className: "text-(--rf-held)", icon: AlertTriangle },
+  blocked: { label: "Blocked", className: "text-(--rf-failed)", icon: OctagonAlert },
 };
 
 function HealthTag({ health }: { health: StandupHealth }) {
@@ -100,8 +100,8 @@ function HealthTag({ health }: { health: StandupHealth }) {
 
 
 function Section({ label, children, tone }: { label: string; children: string; tone?: "blocker" }) {
-  return <div className={cn("grid grid-cols-[4.5rem_1fr] gap-3", tone === "blocker" && "rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2")}>
-    <span className={cn("pt-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground", tone === "blocker" && "text-amber-500")}>{label}</span>
+  return <div className={cn("grid grid-cols-[4.5rem_1fr] gap-3", tone === "blocker" && "rounded-md border border-(--rf-failed)/30 bg-(--rf-failed-bg) px-2.5 py-2")}>
+    <span className={cn("pt-0.5 text-micro font-medium text-muted-foreground", tone === "blocker" && "text-(--rf-failed)")}>{label}</span>
     <MarkdownBody className="min-w-0 text-sm leading-relaxed [&_ul]:my-0 [&_p]:my-0" softBreaks linkIssueReferences>{children}</MarkdownBody>
   </div>;
 }
@@ -240,11 +240,11 @@ export function Standup() {
           {scheduled.size === 0 ? "Turn on daily updates" : `Add ${unscheduled.length} ${unscheduled.length === 1 ? "agent" : "agents"} to daily updates`}
         </Button>}
       </div>
-      {ensureSchedule.data && ensureSchedule.data.skipped.some((item) => !SKIPPED_STATUSES.has(item.reason)) && <p role="alert" className="text-xs text-amber-500">
+      {ensureSchedule.data && ensureSchedule.data.skipped.some((item) => !SKIPPED_STATUSES.has(item.reason)) && <p role="alert" className="text-xs text-(--rf-held)">
         Some agents couldn’t be added: {ensureSchedule.data.skipped.filter((item) => !SKIPPED_STATUSES.has(item.reason))
           .map((item) => `${agentsById.get(item.agentId)?.name ?? item.agentId} (${item.reason})`).join(", ")}
       </p>}
-      {ensureSchedule.error && <p role="alert" className="text-xs text-amber-500">{(ensureSchedule.error as Error).message}</p>}
+      {ensureSchedule.error && <p role="alert" className="text-xs text-(--rf-failed)">{(ensureSchedule.error as Error).message}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <select aria-label="Filter by team" className={selectClass} value={teamFilter ?? ""} onChange={(event) => setParam("team", event.target.value || null)}>
           <option value="">All teams</option>
@@ -255,10 +255,10 @@ export function Standup() {
           {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
         <Button size="sm" variant={blockersOnly ? "secondary" : "ghost"} aria-pressed={blockersOnly} onClick={() => setParam("blockers", blockersOnly ? null : "1")}
-          className={cn(blockersOnly && "text-amber-500")}>
+          className={cn(blockersOnly && "text-(--rf-failed)")}>
           <OctagonAlert className="size-3.5" />Blockers only<Kbd reveal keys="B" />
         </Button>
-        {blockedToday > 0 && !blockersOnly && <span className="text-xs text-amber-500">{blockedToday} blocked today</span>}
+        {blockedToday > 0 && !blockersOnly && <span className="text-xs text-(--rf-failed)">{blockedToday} blocked today</span>}
       </div>
     </header>
 
@@ -273,7 +273,7 @@ export function Standup() {
       </div>
     </section>}
 
-    {loading ? <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading standups…</div>
+    {loading ? <div role="status" className="py-10 text-sm text-muted-foreground">Loading standups…</div>
       : updatesQuery.error ? <div role="alert" className="flex flex-col items-start gap-2 py-10">
         <p className="text-sm">Couldn’t load standups.</p>
         <Button size="sm" variant="outline" onClick={() => void updatesQuery.refetch()}>Try again</Button>
@@ -291,7 +291,7 @@ export function Standup() {
             <span className="font-semibold">{label.lead}</span>
             {label.rest && <span className="text-muted-foreground">{label.rest}</span>}
             <span className="ml-auto font-mono text-xs tabular-nums text-muted-foreground">
-              {updates.length} {updates.length === 1 ? "update" : "updates"}{blocked > 0 && <span className="text-amber-500"> · {blocked} blocked</span>}
+              {updates.length} {updates.length === 1 ? "update" : "updates"}{blocked > 0 && <span className="text-(--rf-failed)"> · {blocked} blocked</span>}
             </span>
           </h2>
           {updates.map((update) => <UpdateCard key={update.id} update={update} agent={agentsById.get(update.agentId)} />)}

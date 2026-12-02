@@ -30,7 +30,10 @@ function describeReason(devServer: DevServerHealthStatus): string {
   return "backend files changed since this server booted";
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function DevRestartBanner({ devServer }: { devServer?: DevServerHealthStatus }) {
+  const confirmAction = useConfirmAction();
   const [restartPending, setRestartPending] = useState(false);
   useEffect(() => {
     if (!restartPending) return;
@@ -54,7 +57,7 @@ export function DevRestartBanner({ devServer }: { devServer?: DevServerHealthSta
       currentDevServer.activeRunCount > 0
         ? `Restart Paperclip now? This may interrupt ${activeRunLabel}.`
         : "Restart Paperclip now?";
-    if (!window.confirm(warning)) return;
+    if (!await confirmAction({ title: "Restart Paperclip?", description: warning, action: "Restart", destructive: true })) return;
 
     setRestartPending(true);
     try {

@@ -12,7 +12,7 @@ import { InstanceExperimentalSettings } from "@/pages/InstanceExperimentalSettin
 import { NotificationSettings } from "@/pages/NotificationSettings";
 import { ProfileSettings } from "@/pages/ProfileSettings";
 import { SettingsAppearance } from "@/pages/SettingsAppearance";
-import { SettingsShortcuts } from "@/pages/SettingsShortcuts";
+import { ShortcutsSettings } from "@/pages/ShortcutsSettings";
 import { SettingsUsage } from "@/pages/SettingsUsage";
 import { prepareFixtureApi } from "../../support/capability-gaps/api";
 import { storybookAgents, storybookAuthSession, storybookSidebarBadges } from "../../fixtures/paperclipData";
@@ -125,7 +125,7 @@ function SettingsShellHarness({ path }: { path: string }) {
           <Route path="company/settings" element={<CompanySettings />} />
           <Route path="company/settings/usage" element={<SettingsUsage />} />
           <Route path="company/settings/appearance" element={<SettingsAppearance />} />
-          <Route path="company/settings/shortcuts" element={<SettingsShortcuts />} />
+          <Route path="company/settings/shortcuts" element={<ShortcutsSettings />} />
           <Route path="company/settings/notifications" element={<NotificationSettings />} />
           <Route path="company/settings/instance/profile" element={<ProfileSettings />} />
           <Route path="company/settings/instance/experimental" element={<InstanceExperimentalSettings />} />

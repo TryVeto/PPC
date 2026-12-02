@@ -1282,6 +1282,8 @@ function withCurrentSkill(
 // Left — Skill files + editor
 // ---------------------------------------------------------------------------
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 function SkillPane({
   companyId,
   skill,
@@ -1294,6 +1296,7 @@ function SkillPane({
   onEditACopy: () => void;
 }) {
   const skillId = skill.id;
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const onError = useMutationErrorToast();
   const paths = useMemo(
@@ -1352,17 +1355,16 @@ function SkillPane({
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  const selectFile = useCallback((path: string) => {
+  const selectFile = useCallback(async (path: string) => {
     if (path === selectedFile) return;
     if (
       dirty
-      && typeof window !== "undefined"
-      && !window.confirm("Discard unsaved edits and switch files?")
+      && !await confirmAction({ title: "Discard unsaved edits and switch files?", action: "Discard edits", destructive: true })
     ) {
       return;
     }
     setSelectedFile(path);
-  }, [dirty, selectedFile]);
+  }, [confirmAction, dirty, selectedFile]);
 
   const saveMutation = useMutation({
     mutationFn: ({ path, content, versionId }: { path: string; content: string; versionId: string | null | undefined }) =>
@@ -1391,7 +1393,11 @@ function SkillPane({
   });
 
   async function loadLatestSavedFile() {
-    if (dirty && !window.confirm("Discard unsaved edits and load the latest saved file?")) return;
+    if (dirty && !await confirmAction({
+      title: "Discard unsaved edits and load the latest saved file?",
+      action: "Load saved file",
+      destructive: true,
+    })) return;
     const result = await fileQuery.refetch();
     if (result.error) { onError("Couldn't load latest file")(result.error); return; }
     if (!result.data) return;
@@ -1719,6 +1725,7 @@ function SkillFileActions({
   onDeleteFile: () => void;
   onDeleteFolder: () => void;
 }) {
+  const confirmAction = useConfirmAction();
   const disabled = readOnly || pending;
   const deleteDisabled = disabled || !canDeleteFile;
   return (
@@ -1750,8 +1757,8 @@ function SkillFileActions({
               variant="ghost"
               size="icon-sm"
               disabled={deleteDisabled}
-              onClick={() => {
-                if (typeof window === "undefined" || window.confirm(`Delete ${selectedFile}?`)) {
+              onClick={async () => {
+                if (await confirmAction({ title: `Delete ${selectedFile}?`, action: "Delete file", destructive: true })) {
                   onDeleteFile();
                 }
               }}
@@ -1974,6 +1981,7 @@ function InputPane({
   onSelectInput: (id: string) => void;
   onSelectAdHoc: () => void;
 }) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const onError = useMutationErrorToast();
   // The row's menu closes on click, so its copy confirmation goes to a toast.
@@ -2024,22 +2032,20 @@ function InputPane({
   const dirty = !adHocMode && savedInputDraftDirty(savedInputDraft, selectedInput);
   const canSaveSelectedInput = Boolean(selectedInput && dirty && draft.trim());
 
-  const confirmDiscardDirtyInput = useCallback(() => {
-    if (!dirty) return true;
-    return (
-      typeof window === "undefined"
-      || window.confirm("Discard unsaved changes to this input?")
-    );
-  }, [dirty]);
+  const confirmDiscardDirtyInput = useCallback(() => !dirty || confirmAction({
+    title: "Discard unsaved changes to this input?",
+    action: "Discard changes",
+    destructive: true,
+  }), [confirmAction, dirty]);
 
-  const selectSavedInput = useCallback((id: string) => {
+  const selectSavedInput = useCallback(async (id: string) => {
     if (!adHocMode && id === selectedInputId) return;
-    if (!confirmDiscardDirtyInput()) return;
+    if (!await confirmDiscardDirtyInput()) return;
     onSelectInput(id);
   }, [adHocMode, confirmDiscardDirtyInput, onSelectInput, selectedInputId]);
 
-  const selectAdHocInput = useCallback(() => {
-    if (!adHocMode && !confirmDiscardDirtyInput()) return;
+  const selectAdHocInput = useCallback(async () => {
+    if (!adHocMode && !await confirmDiscardDirtyInput()) return;
     onSelectAdHoc();
   }, [adHocMode, confirmDiscardDirtyInput, onSelectAdHoc]);
 
@@ -2196,7 +2202,7 @@ function InputPane({
             <textarea
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="Paste text - treated as a new issue description."
+              placeholder="Paste text to use as a new task description."
               aria-label="Skill test input"
               className="min-h-0 flex-1 resize-none border-0 bg-transparent px-3 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-0"
             />
@@ -2387,6 +2393,7 @@ function RunsPane({
   onClearFilter: () => void;
 }) {
   const skillId = skill.id;
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const onError = useMutationErrorToast();
   const toast = useOptionalToastActions();
@@ -2613,13 +2620,8 @@ function RunsPane({
           onCreateTemplate={() => setTemplateDialog({ mode: "create" })}
           onEditTemplate={(template) => setTemplateDialog({ mode: "edit", source: template })}
           onDuplicateTemplate={(template) => setTemplateDialog({ mode: "create", source: template })}
-          onDeleteTemplate={(template) => {
-            if (
-              typeof window !== "undefined"
-              && !window.confirm(`Delete run template "${template.name}"?`)
-            ) {
-              return;
-            }
+          onDeleteTemplate={async (template) => {
+            if (!await confirmAction({ title: `Delete run template "${template.name}"?`, action: "Delete template", destructive: true })) return;
             deleteTemplateMutation.mutate(template.id);
           }}
           deletingTemplateId={deleteTemplateMutation.variables ?? null}

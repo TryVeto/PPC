@@ -26,8 +26,10 @@ export function useBrowserTimeZoneSync(companyId: string | null | undefined, use
     enabled: !!userId,
   });
   const savedZone = preference.isSuccess && preference.data.userId === userId ? preference.data.timeZone ?? null : undefined;
+  // A zone the person picked on the Preferences page wins over the browser's.
+  const chosenByUser = preference.isSuccess && preference.data.userId === userId && preference.data.timeZoneSetByUser === true;
   useEffect(() => {
-    if (!companyId || !userId || savedZone === undefined) return;
+    if (!companyId || !userId || savedZone === undefined || chosenByUser) return;
     const zone = browserTimeZone();
     if (!zone || zone === savedZone) return;
     const key = `${userId}\n${zone}`;
@@ -43,7 +45,7 @@ export function useBrowserTimeZoneSync(companyId: string | null | undefined, use
       .catch(() => {
         // Best-effort: the agent falls back to asking or naming its assumption.
       });
-  }, [client, companyId, userId, savedZone]);
+  }, [client, companyId, userId, savedZone, chosenByUser]);
 }
 
 export function resetBrowserTimeZoneSyncForTests() {

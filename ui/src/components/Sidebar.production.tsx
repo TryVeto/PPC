@@ -2,8 +2,6 @@ import { isWaitingToStart } from "../lib/agent-queue-wait";
 import {
   Inbox,
   BookOpen,
-  ShieldCheck,
-  ListChecks,
   CircleDot,
   LayoutDashboard,
   DollarSign,
@@ -36,9 +34,7 @@ import { useCompany } from "../context/CompanyContext";
 import { heartbeatsApi } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
-import { useAttentionBadge } from "../hooks/useAttentionViews";
-import { useApprovalQueue } from "../hooks/useApprovalQueue";
-import { useInboxBadge } from "../hooks/useInboxBadge";
+import { useCoordinatorAttentionCount } from "../hooks/useCoordinatorAttentionCount";
 import { GoalsNavItem } from "./GoalsNavItem";
 import { useResponsibilitiesEnabled } from "../hooks/useResponsibilitiesEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
@@ -57,8 +53,6 @@ export function Sidebar() {
   const [workOpen, setWorkOpen] = useState(true);
   const [companyOpen, setCompanyOpen] = useState(true);
   const { selectedCompanyId, selectedCompany } = useCompany();
-  const inboxBadge = useInboxBadge(selectedCompanyId);
-  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
   const { data: experimentalSettings } = useQuery({
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
@@ -86,16 +80,7 @@ export function Sidebar() {
   const showWorkspacesLink = experimentalSettings?.enableIsolatedWorkspaces === true;
   const showApps = experimentalSettings?.enableApps === true;
   const showStatusCards = experimentalSettings?.enableStatusCards === true;
-  // Decisions (attention home) is an experimental surface (PAP-13481): the nav
-  // item is hidden entirely until the flag is enabled (same no-flash pattern as
-  // showWorkspacesLink — it defaults hidden, so no placeholder is needed).
-  const showDecisions = experimentalSettings?.enableDecisions === true;
-  // The shared "For you" badge (PAP-749 Rule 5): same query as the Decisions
-  // page and the coordinator navigation, with no midnight reset.
-  const { count: attentionCount } = useAttentionBadge(selectedCompanyId, {
-    enabled: showDecisions,
-    refetchInterval: 60_000,
-  });
+  const attentionCount = useCoordinatorAttentionCount(selectedCompanyId);
   const showCases = experimentalSettings?.enableCases === true;
   // Streamlined left navigation (top-level Projects link + starred children) is
   // now the standard product sidebar (PAP-12472). The former experimental
@@ -153,31 +138,12 @@ export function Sidebar() {
           {showResponsibilities ? (
             <SidebarNavItem to="/responsibilities" label="Responsibilities" icon={Compass} />
           ) : null}
-          <SidebarNavItem
-            to="/inbox"
-            label="Inbox"
-            shortcut={navShortcutKeys("inbox")}
-            icon={Inbox}
-            badge={inboxBadge.inbox}
-            badgeLabel="unread"
-            badgeTone={inboxBadge.failedRuns > 0 ? "danger" : "default"}
-            alert={inboxBadge.failedRuns > 0}
-          />
-          <SidebarNavItem to="/approvals" label="Approvals" icon={ShieldCheck} shortcut={navShortcutKeys("approvals")} badge={pendingApprovals} badgeLabel="pending approvals" />
-          {showDecisions ? (
-            <SidebarNavItem
-              to="/decisions"
-              label="Decisions"
-              icon={ListChecks}
-              badge={attentionCount}
-              badgeLabel="decisions"
-            />
-          ) : null}
+          <SidebarNavItem to="/home#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
           {showStatusCards ? (
             <SidebarNavItem to="/status" label="Status" icon={LayoutGrid} textBadge="beta" />
           ) : null}
           {conferenceRoomChatEnabled ? (
-            <SidebarNavItem to="/board-chat" label="Conference Room" icon={MessagesSquare} />
+            <SidebarNavItem to="/board-chat" label="Board chat" icon={MessagesSquare} />
           ) : null}
           <SidebarNavItem to="/rooms" label="Rooms" icon={UsersRound} />
           <SidebarNavItem to="/channels" label="Channels" icon={Hash} />
@@ -188,10 +154,10 @@ export function Sidebar() {
           {showCases ? (
             <SidebarNavItem to="/cases" label="Cases" icon={Layers} textBadge="beta" />
           ) : null}
-          <SidebarNavItem to="/routines" label="Loops" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          <SidebarNavItem to="/routines" label="Routines" icon={Repeat} shortcut={navShortcutKeys("loops")} />
           <GoalsNavItem />
           <SidebarNavItem to="/wiki" label="Wiki" icon={BookOpen} />
-          <SidebarNavItem to="/artifacts" label="Files" icon={Package} shortcut={navShortcutKeys("files")} />
+          <SidebarNavItem to="/artifacts" label="Artifacts" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />
           <SidebarNavItem to="/skills" label="Skills" icon={Boxes} />
           {showWorkspacesLink ? (
@@ -225,7 +191,7 @@ export function Sidebar() {
 
         <SidebarSection label="Company" collapsible={{ open: companyOpen, onOpenChange: setCompanyOpen }}>
           <SidebarNavItem to="/org" label="Org" icon={Network} />
-          {showApps ? <SidebarNavItem to="/apps" label="Plugins" icon={Unplug} /> : null}
+          {showApps ? <SidebarNavItem to="/apps" label="Apps" icon={Unplug} /> : null}
           <SidebarNavItem to="/timeline" label="Timeline" icon={GanttChartSquare} />
           <SidebarNavItem to="/costs" label="Costs" icon={DollarSign} />
           {/* One entry — /audit merged into the rich Activity feed (PAP-16302). */}

@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -169,7 +170,8 @@ function BuiltinCompanyMenu({ open: controlledOpen, onOpenChange, showChevron = 
   const { isMobile, setSidebarOpen } = useSidebar();
   const location = useLocation();
   const navigate = useNavigate();
-  const { path: homePath } = useCompanyHomePath();
+  const { path: legacyHomePath } = useCompanyHomePath();
+  const homePath = useChannelsFirstLayout() ? "/channels" : legacyHomePath;
   const open = controlledOpen ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
   const sensors = useSensors(

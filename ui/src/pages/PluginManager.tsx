@@ -427,7 +427,7 @@ export function PluginManager() {
                       {plugin.manifestJson.description || "No description provided."}
                     </p>
                     {plugin.status === "error" && (
-                      <div className="mt-3 rounded-md border border-(--rf-failed)/25 bg-red-500/[0.06] px-3 py-2">
+                      <div className="mt-3 rounded-md border border-(--rf-failed)/25 bg-(--rf-failed-bg) px-3 py-2">
                         <div className="flex flex-wrap items-start gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 text-sm font-medium text-(--rf-failed)">
@@ -559,7 +559,7 @@ export function PluginManager() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="rounded-md border border-(--rf-failed)/25 bg-red-500/[0.06] px-4 py-3">
+            <div className="rounded-md border border-(--rf-failed)/25 bg-(--rf-failed-bg) px-4 py-3">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-failed)" />
                 <div className="space-y-1 text-sm">

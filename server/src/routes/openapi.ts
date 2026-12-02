@@ -1,3 +1,4 @@
+import { companyGuardrailsSchema } from "@paperclipai/shared";
 import { createAgentSetupProgressSchema, setAgentSetupChecklistSchema, updateAgentSetupItemSchema, finishAgentSetupSchema } from "@paperclipai/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@paperclipai/shared";
 import { MUSE_ASSET_VERSION, museStopBoundarySchema, museDetectorCleanupAttestationSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@paperclipai/shared";
@@ -30,6 +31,7 @@ import {
   toggleAllGitHubRepositoriesSchema,
   createAiConnectionSchema,
   updateDecisionModelSchema,
+  updateJobTypeModelsSchema,
   updateCompanyDefaultModelSchema,
   updatePromptInjectionPreventionSchema,
   updateAgentObservabilitySchema,
@@ -1546,6 +1548,8 @@ const BOARD_ONLY_OPERATIONS = new Set([
   "GET /api/companies/{companyId}/fast-response/availability",
   "POST /api/companies/{companyId}/fast-response/test",
   "GET /api/companies/{companyId}/decision-model",
+  "GET /api/companies/{companyId}/job-type-models",
+  "PUT /api/companies/{companyId}/job-type-models",
   "GET /api/companies/{companyId}/default-models",
   "PUT /api/companies/{companyId}/default-models",
   "PUT /api/companies/{companyId}/decision-model",
@@ -2375,6 +2379,24 @@ registry.registerPath({
     401: r.unauthorized,
     404: r.notFound,
   },
+});
+
+const companyGuardrailsPath = "/api/companies/{companyId}/guardrails";
+registry.registerPath({
+  method: "get",
+  path: companyGuardrailsPath,
+  tags: ["companies"],
+  summary: "Get company guardrails",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+});
+registry.registerPath({
+  method: "put",
+  path: companyGuardrailsPath,
+  tags: ["companies"],
+  summary: "Save company guardrails as a board user",
+  request: { params: z.object({ companyId: z.string() }), body: jsonBody(companyGuardrailsSchema) },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
 });
 
 registry.registerPath({
@@ -13291,6 +13313,16 @@ registerCurrentRoute({
   responses: { 200: r.ok(observabilityReceiptSchema), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict },
 });
 
+registerCurrentRoute({
+  method: "get", path: "/api/companies/{companyId}/job-type-models", tags: ["default-models"],
+  summary: "Get company Auto model selection settings and availability",
+  responses: { 200: r.ok(), 401: r.unauthorized, 403: r.forbidden },
+});
+registerCurrentRoute({
+  method: "put", path: "/api/companies/{companyId}/job-type-models", tags: ["default-models"],
+  summary: "Save Auto model selection, ordered job types, confidence bar, and fallbacks", body: updateJobTypeModelsSchema,
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 422: r.unprocessable },
+});
 registerCurrentRoute({
   method: "get", path: "/api/companies/{companyId}/default-models", tags: ["default-models"],
   description: "Settings → Agents → Default models.",

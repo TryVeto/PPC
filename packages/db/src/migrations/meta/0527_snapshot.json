@@ -1,6 +1,6 @@
 {
-  "id": "1c790d52-7cc2-41b5-828d-1a902dfe86f6",
-  "prevId": "b751dfcf-2fc5-4545-9554-516bedd91c3e",
+  "id": "df48fa9d-4caf-4da2-8844-6752c719332d",
+  "prevId": "aef18a76-f571-45f3-be38-7588d7de1f11",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18217,6 +18217,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "triggers_paused": {
+          "name": "triggers_paused",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "default_reasoning_effort": {
+          "name": "default_reasoning_effort",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "require_board_approval_for_new_agents": {
           "name": "require_board_approval_for_new_agents",
           "type": "boolean",
@@ -18382,6 +18395,67 @@
           "value": "\"company_default_models\".\"category\" in ('everyday', 'light')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.company_job_type_models": {
+      "name": "company_job_type_models",
+      "schema": "",
+      "columns": {
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "job_types": {
+          "name": "job_types",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "fallback_settings": {
+          "name": "fallback_settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "company_job_type_models_company_id_companies_id_fk": {
+          "name": "company_job_type_models_company_id_companies_id_fk",
+          "tableFrom": "company_job_type_models",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.company_logos": {
@@ -46863,6 +46937,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "conversation_thread_id": {
+          "name": "conversation_thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "conversation_state": {
           "name": "conversation_state",
           "type": "text",
@@ -47276,8 +47356,8 @@
         }
       },
       "indexes": {
-        "issues_conversation_identity_idx": {
-          "name": "issues_conversation_identity_idx",
+        "issues_persistent_conversation_idx": {
+          "name": "issues_persistent_conversation_idx",
           "columns": [
             {
               "expression": "company_id",
@@ -47299,6 +47379,41 @@
             }
           ],
           "isUnique": true,
+          "where": "\"issues\".\"conversation_thread_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "issues_conversation_thread_idx": {
+          "name": "issues_conversation_thread_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "conversation_agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "conversation_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "conversation_thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"issues\".\"conversation_thread_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -71599,6 +71714,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "chat_rail_pins": {
+          "name": "chat_rail_pins",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -71636,6 +71758,212 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.wiki_pages": {
+      "name": "wiki_pages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_page_id": {
+          "name": "parent_page_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "section": {
+          "name": "section",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'company'"
+        },
+        "keeper_agent_id": {
+          "name": "keeper_agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "wiki_pages_tree_idx": {
+          "name": "wiki_pages_tree_idx",
+          "columns": [
+            {
+              "expression": "company_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "section",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "parent_page_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"wiki_pages\".\"archived_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "wiki_pages_company_id_companies_id_fk": {
+          "name": "wiki_pages_company_id_companies_id_fk",
+          "tableFrom": "wiki_pages",
+          "tableTo": "companies",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "wiki_pages_document_id_documents_id_fk": {
+          "name": "wiki_pages_document_id_documents_id_fk",
+          "tableFrom": "wiki_pages",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "wiki_pages_keeper_agent_id_agents_id_fk": {
+          "name": "wiki_pages_keeper_agent_id_agents_id_fk",
+          "tableFrom": "wiki_pages",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "keeper_agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "wiki_pages_parent_fk": {
+          "name": "wiki_pages_parent_fk",
+          "tableFrom": "wiki_pages",
+          "tableTo": "wiki_pages",
+          "columnsFrom": [
+            "company_id",
+            "section",
+            "parent_page_id"
+          ],
+          "columnsTo": [
+            "company_id",
+            "section",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "wiki_pages_document_id_unique": {
+          "name": "wiki_pages_document_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "document_id"
+          ]
+        },
+        "wiki_pages_company_slug_uq": {
+          "name": "wiki_pages_company_slug_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "company_id",
+            "slug"
+          ]
+        },
+        "wiki_pages_company_section_id_uq": {
+          "name": "wiki_pages_company_section_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "company_id",
+            "section",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "wiki_pages_section_check": {
+          "name": "wiki_pages_section_check",
+          "value": "\"wiki_pages\".\"section\" in ('company', 'agent_notes')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.work_assessments": {

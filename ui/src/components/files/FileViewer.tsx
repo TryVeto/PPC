@@ -1,4 +1,6 @@
+import { ChannelLoadError, ChannelSkeleton } from "@/components/channel-workspace/ChannelStates";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type UIEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -103,7 +105,7 @@ function revealQuote(container: HTMLElement | null, quote: string): boolean {
       const range = document.createRange();
       range.setStart(node, at);
       range.setEnd(node, at + quote.length);
-      node.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });
+      node.parentElement?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
@@ -115,7 +117,7 @@ function revealQuote(container: HTMLElement | null, quote: string): boolean {
   const blocks = Array.from(container.querySelectorAll<HTMLElement>("p, li, h1, h2, h3, h4, td, th, pre, blockquote"))
     .filter((element) => (element.textContent ?? "").includes(quote))
     .sort((a, b) => (a.textContent ?? "").length - (b.textContent ?? "").length);
-  blocks[0]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  blocks[0]?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
   return blocks.length > 0;
 }
 
@@ -212,7 +214,7 @@ function NoteCard({ note, highlighted, viewerId, onShow }: { note: FileNote; hig
   );
 }
 
-function CommentsRail({ file, kind, notes, loading, error, anchor, onClearAnchor, highlighted, viewerId, onShow, composerRef }: {
+function CommentsRail({ file, kind, notes, loading, error, anchor, onClearAnchor, highlighted, viewerId, onShow, composerRef, embedded, hidden }: {
   file: CompanyArtifact;
   kind: FilePreviewKind;
   notes: FileNote[];
@@ -224,6 +226,8 @@ function CommentsRail({ file, kind, notes, loading, error, anchor, onClearAnchor
   viewerId: string | null;
   onShow: (note: FileNote) => void;
   composerRef: RefObject<HTMLTextAreaElement | null>;
+  embedded?: boolean;
+  hidden?: boolean;
 }) {
   const queryClient = useQueryClient();
   const { pushToast } = useToastActions();
@@ -250,7 +254,8 @@ function CommentsRail({ file, kind, notes, loading, error, anchor, onClearAnchor
   };
 
   return (
-    <aside aria-label="Comments" className="hidden w-96 shrink-0 flex-col border-l border-border lg:flex">
+    <aside aria-label="Comments" hidden={hidden} className={cn("shrink-0 flex-col border-border",
+      embedded ? "channel-file-comments" : "hidden w-96 border-l lg:flex")}>
       <div className="flex h-14 shrink-0 items-center border-b border-border px-5">
         <h2 className="text-base font-semibold">Comments</h2>
         {notes.length > 0 ? <span className="ml-2 text-sm tabular-nums text-(--rf-ink-3)">{notes.length}</span> : null}
@@ -335,7 +340,7 @@ function CsvTable({ rows, notes, anchor, highlighted, onAnchor }: {
     notes.find((note) => note.anchor?.kind === "cell" && note.anchor.row === row && note.anchor.column === column);
   return (
     <div className="flex flex-col gap-3">
-      <span className="font-mono text-xs uppercase tracking-wider text-(--rf-ink-3)">
+      <span className="text-xs text-muted-foreground">
         {body.length} {body.length === 1 ? "row" : "rows"} · {header.length} columns
       </span>
       <div className="overflow-x-auto rounded-xl border border-border">
@@ -455,7 +460,11 @@ function useTextContent(file: CompanyArtifact, enabled: boolean) {
  * A file opened in place: the file in a reading column, its outline on the right edge, and the notes rail.
  * Documents use the task's own document comments; every other file posts notes as comments on its task.
  */
-export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: () => void }) {
+export function FileViewer({ file, onClose, embedded = false, active = true, documentHash }: {
+  file: CompanyArtifact; onClose: () => void; embedded?: boolean; active?: boolean; documentHash?: string;
+}) {
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const [showNotes, setShowNotes] = useState(false);
   const kind = filePreviewKind(file);
   const isDocument = kind === "document";
   const documentKey = isDocument ? documentKeyFromHref(file.href) : null;
@@ -470,7 +479,7 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
   const [pinMode, setPinMode] = useState(false);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [activeHeading, setActiveHeading] = useState(0);
-  const [annotationsOpen, setAnnotationsOpen] = useState(true);
+  const [annotationsOpen, setAnnotationsOpen] = useState(!embedded);
 
   const documentQuery = useQuery({
     queryKey: ["files", "document", file.issue.id, documentKey],
@@ -489,19 +498,24 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
   const headings = useOutline(isDocument || kind === "markdown" ? content : null, documentQuery.data?.body ?? textQuery.data);
 
   useEffect(() => {
+    if (embedded) return;
     backRef.current?.focus();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previous;
     };
-  }, []);
+  }, [embedded]);
 
-  const focusComposer = () => window.setTimeout(() => composerRef.current?.focus(), 0);
+  const focusComposer = () => {
+    if (embedded) setShowNotes(true);
+    window.setTimeout(() => composerRef.current?.focus(), 0);
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (embedded && !(event.target instanceof Node && viewerRef.current?.contains(event.target))) return;
       if (pinMode) {
         event.preventDefault();
         setPinMode(false);
@@ -520,7 +534,7 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [anchor, onClose, pinMode]);
+  }, [anchor, onClose, pinMode, embedded]);
 
   const pickSelection = useCallback(() => {
     if (!SELECTABLE.has(kind)) return;
@@ -537,7 +551,7 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
     if (!note.anchor) return;
     setHighlighted(note.id);
     if (note.anchor.kind === "text") revealQuote(content, note.anchor.quote);
-    else document.querySelector(`[data-file-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    else document.querySelector(`[data-file-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
     window.setTimeout(() => setHighlighted((current) => (current === note.id ? null : current)), 1800);
   }, [content]);
 
@@ -568,9 +582,11 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
 
   let body: ReactNode;
   if (loading) {
-    body = <p className="text-sm text-muted-foreground" role="status">Loading the file…</p>;
+    body = embedded ? <ChannelSkeleton label="Loading file" /> : <p className="text-sm text-muted-foreground" role="status">Loading the file…</p>;
   } else if (failed) {
-    body = (
+    body = embedded && (documentQuery.isError || textQuery.isError)
+      ? <ChannelLoadError label="this file" error={documentQuery.error ?? textQuery.error}
+          retry={() => void (isDocument ? documentQuery.refetch() : textQuery.refetch())} /> : (
       <div className="flex flex-col items-start gap-3">
         <p className="text-sm text-muted-foreground">Couldn’t load this file.</p>
         {file.downloadPath ? (
@@ -588,10 +604,10 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
         draftDirty={false}
         draftConflicted={false}
         historicalPreview={false}
-        locationHash={location.hash}
-        panelOpen={annotationsOpen}
+        locationHash={documentHash ?? location.hash}
+        panelOpen={active && annotationsOpen}
         onPanelOpenChange={setAnnotationsOpen}
-        panelPlacement="floating"
+        panelPlacement={embedded ? "inline" : "floating"}
       >
         <DocumentMarkdownBody documentKey={doc.key} currentIssueId={file.issue.id} className="text-base">
           {doc.body}
@@ -651,14 +667,20 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
   const wide = isDocument || kind === "csv" || kind === "pdf" || kind === "html";
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={file.title} data-file-viewer="" className="fixed inset-0 z-40 flex flex-col bg-background text-foreground">
+    <div ref={viewerRef} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label={file.title} data-file-viewer=""
+      className={cn("flex min-h-0 flex-col bg-background text-foreground", embedded ? "relative flex-1" : "fixed inset-0 z-40")}>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
-        <button ref={backRef} type="button" aria-label="Back to Files" title="Back to Files" onClick={onClose} className={TOP_BAR_BUTTON}>
+        {!embedded && <button ref={backRef} type="button" aria-label="Back to Files" title="Back to Files" onClick={onClose} className={TOP_BAR_BUTTON}>
           <ArrowLeft className="size-4" />
-        </button>
+        </button>}
         <FileKindIcon file={file} className="size-4 shrink-0 text-(--rf-ink-3)" />
-        <span className="truncate font-mono text-sm text-muted-foreground">{file.title}</span>
+        <span className={cn("truncate text-sm text-muted-foreground", !embedded && "font-mono")}>{file.title}</span>
         <span className="ml-auto flex items-center gap-1">
+          {embedded && <Button type="button" variant="ghost" size="icon-sm" aria-label="File comments"
+            aria-expanded={isDocument ? active && annotationsOpen : showNotes}
+            onClick={() => isDocument ? setAnnotationsOpen((value) => !value) : setShowNotes((value) => !value)}>
+            <MessageSquare />
+          </Button>}
           <TopBarButton label="Copy link" onClick={() => void copyLink()}>
             <Link2 className="size-4" />
           </TopBarButton>
@@ -672,19 +694,19 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
               <Download className="size-4" />
             </TopBarButton>
           ) : null}
-          <TopBarButton label="Close" onClick={onClose}>
+          {!embedded && <TopBarButton label="Close" onClick={onClose}>
             <X className="size-4" />
-          </TopBarButton>
+          </TopBarButton>}
         </span>
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      <div className={cn("flex min-h-0 flex-1", embedded && "channel-file-reading")}>
         <div onScroll={onScroll} onMouseUp={pickSelection} className="relative flex min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <article className={cn("mx-auto flex w-full min-w-0 flex-col gap-4 px-6 pb-24 pt-12 md:px-12", wide ? "max-w-6xl" : "max-w-3xl")}>
+          <article className={cn("mx-auto flex w-full min-w-0 flex-col gap-4 px-6 pb-24 pt-12 md:px-12", wide ? "max-w-6xl" : "max-w-3xl", embedded && "pt-5 md:px-6")}>
             <span className="text-sm text-(--rf-ink-3)">
               {file.createdByAgent?.name ?? "Added on the task"} · {timeAgo(file.updatedAt)}
             </span>
-            <h1 className="text-balance text-3xl font-semibold tracking-tight">{file.title}</h1>
+            <h1 className={cn("text-balance font-semibold tracking-tight", embedded ? "text-(length:--channels-first-type-page)" : "text-3xl")}>{file.title}</h1>
             <div ref={setContent} className="min-w-0">
               {body}
             </div>
@@ -692,14 +714,14 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
           <Outline
             headings={headings}
             active={activeHeading}
-            onJump={(heading) => heading.element.scrollIntoView({ block: "start", behavior: "smooth" })}
+            onJump={(heading) => heading.element.scrollIntoView({ block: "start", behavior: accessibleScrollBehavior() })}
           />
           {PINNABLE.has(kind) && !loading && !failed ? (
             <button
               type="button"
               aria-pressed={pinMode}
               onClick={() => setPinMode((value) => !value)}
-              className="fixed bottom-16 left-1/2 z-30 flex h-10 -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-(--rf-raised) px-4 text-sm text-foreground shadow-(--rf-overlay-shadow) hover:bg-(--rf-hover) aria-pressed:bg-(--rf-live) aria-pressed:text-background"
+              className={cn(embedded ? "absolute" : "fixed", "bottom-16 left-1/2 z-30 flex h-10 -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg bg-(--rf-raised) px-4 text-sm text-foreground shadow-(--rf-overlay-shadow) hover:bg-(--rf-hover) aria-pressed:bg-(--rf-live) aria-pressed:text-background")}
             >
               <MapPin className="size-4" aria-hidden="true" />
               {pinMode ? "Click the file · Esc cancels" : "Pin a spot"}
@@ -719,18 +741,20 @@ export function FileViewer({ file, onClose }: { file: CompanyArtifact; onClose: 
             viewerId={viewerId ?? null}
             onShow={showNote}
             composerRef={composerRef}
+            embedded={embedded}
+            hidden={embedded && !showNotes}
           />
         )}
       </div>
 
       <div className="flex h-10 shrink-0 items-center gap-3 border-t border-border px-5">
-        <span className="font-mono text-xs uppercase tracking-wider text-(--rf-ink-3)">Sent in</span>
+        <span className="text-xs text-muted-foreground">Sent in</span>
         <Link
           to={`/issues/${file.issue.identifier}`}
           className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="font-mono text-xs">{file.issue.identifier}</span>
+          <span className={cn("text-xs tabular-nums", !embedded && "font-mono")}>{file.issue.identifier}</span>
           <span className="truncate">{file.issue.title}</span>
         </Link>
       </div>

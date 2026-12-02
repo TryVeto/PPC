@@ -10,13 +10,11 @@ interface MetricCardProps {
   label: string;
   description?: ReactNode;
   to?: string;
-  onClick?: () => void;
   /** Use the shared bordered Card surface instead of an unframed metric. */
   appearance?: "plain" | "card";
 }
 
-export function MetricCard({ value, valueTitle, label, description, to, onClick, appearance = "plain" }: MetricCardProps) {
-  const isClickable = !!(to || onClick);
+export function MetricCard({ value, valueTitle, label, description, to, appearance = "plain" }: MetricCardProps) {
 
   const content = (
     // The number first, then what it counts, then what it means. The icon prop
@@ -31,24 +29,16 @@ export function MetricCard({ value, valueTitle, label, description, to, onClick,
       )}
     </div>
   );
-  const surfaceClassName = `h-full rounded-xl border border-border px-5 py-4 transition-colors${isClickable ? " hover:bg-accent cursor-pointer" : ""}`;
+  const surfaceClassName = `h-full rounded-xl border border-border px-5 py-4 transition-colors${to ? " hover:bg-accent" : ""}`;
   const inner = appearance === "card"
     ? <Card elevation="low" className={surfaceClassName}>{content}</Card>
     : <div className={surfaceClassName}>{content}</div>;
 
   if (to) {
     return (
-      <Link to={to} className="no-underline text-inherit h-full" onClick={onClick}>
+      <Link to={to} className="block h-full rounded-xl text-inherit no-underline focus-visible:outline-ring">
         {inner}
       </Link>
-    );
-  }
-
-  if (onClick) {
-    return (
-      <div className="h-full" onClick={onClick}>
-        {inner}
-      </div>
     );
   }
 

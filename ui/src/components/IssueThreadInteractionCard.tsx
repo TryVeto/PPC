@@ -557,7 +557,6 @@ function toolActionStatusClasses(state: ToolActionCardState): {
   badge: string;
   label: string;
   Icon: typeof CheckCircle2;
-  spin?: boolean;
   dimmed?: boolean;
 } {
   switch (state) {
@@ -569,8 +568,7 @@ function toolActionStatusClasses(state: ToolActionCardState): {
         shell: "border-2 border-(--rf-held)/70 bg-transparent",
         badge: "border-(--rf-held)/60 bg-(--rf-held-bg) text-(--rf-held) dark:bg-(--rf-held-bg)",
         label: "Running…",
-        Icon: Loader2,
-        spin: true,
+        Icon: Clock,
       };
     case "executed":
       return {
@@ -1952,7 +1950,7 @@ function ToolActionResolution({
     expired: "Expired",
     cancelled: "Cancelled",
   };
-  const Icon = state === "running" ? Loader2 : state === "executed" ? CheckCircle2 : state === "failed" ? AlertTriangle : state === "expired" ? Clock : MinusCircle;
+  const Icon = state === "running" || state === "expired" ? Clock : state === "executed" ? CheckCircle2 : state === "failed" ? AlertTriangle : MinusCircle;
   const detail = state === "failed" ? result?.errorMessage?.trim() || "The action could not complete."
     : state === "declined" ? interaction.result?.reason?.trim()
     : null;
@@ -1991,7 +1989,7 @@ function ToolActionResolution({
     </div>;
   }
   const status = <>
-    <Icon className={cn("h-3.5 w-3.5 shrink-0", state === "running" && "animate-spin", state === "failed" && "text-destructive")} />
+    <Icon aria-hidden className={cn("h-3.5 w-3.5 shrink-0", state === "failed" && "text-destructive")} />
     {labels[state]}
     {result?.rememberedAction ? " · Always allowed" : ""}
   </>;
@@ -2298,7 +2296,7 @@ function SecretProposalResolution({
   if (state === "running") {
     return (
       <div aria-live="polite" className="flex items-start gap-2 rounded-sm border border-(--rf-held)/50 bg-(--rf-held-bg) px-4 py-3 text-sm text-(--rf-held)">
-        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+        <Clock aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
           <div className="font-medium">Approved by {who} — creating the binding</div>
           <p className="mt-1 text-(--rf-held)">
@@ -4050,7 +4048,7 @@ function RequestItemVerdictsCard({
                       {item.description ? <span className="text-xs leading-4.5 text-muted-foreground">{item.description}</span> : null}
                     </span>
                     {resolved ? <VerdictConsequenceChip verdict={resolved.verdict} />
-                      : applying ? <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden />Applying…</span>
+                      : applying ? <span className="text-xs text-muted-foreground">Applying…</span>
                       : <ItemVerdictSegmentedControl compact itemId={item.id} verdicts={enabledVerdicts} value={draft?.verdict ?? null} disabled={working} onSelect={(verdict) => toggleDraft(item.id, verdict)} />}
                   </div>
                   {!resolved && !applying && draft && requireReasonOn.has(draft.verdict) ? (
@@ -4174,8 +4172,7 @@ function RequestItemVerdictsCard({
                   {resolved ? (
                     <VerdictConsequenceChip verdict={resolved.verdict} />
                   ) : applying ? (
-  <span className="inline-flex items-center gap-1.5 rounded-sm border border-border/70 bg-muted/40 px-2 py-0.5 text-(length:--text-micro) font-semibold text-muted-foreground">
-                      <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden />
+                    <span className="inline-flex rounded-sm border border-border/70 bg-muted/40 px-2 py-0.5 text-(length:--text-micro) font-semibold text-muted-foreground">
                       Applying…
                     </span>
                   ) : isTerminal ? (
@@ -4427,7 +4424,6 @@ export function IssueThreadInteractionCard({
     : activeStyles
       ? activeStyles.Icon
       : statusIcon(interaction.status);
-  const iconSpin = secretProposalStyles?.spin ?? toolActionStyles?.spin ?? false;
   const styles = withdrawnStyles ?? activeStyles ?? statusClasses(interaction.status);
   const createdByLabel = resolveActorLabel({
     agentId: interaction.createdByAgentId,
@@ -4578,7 +4574,7 @@ export function IssueThreadInteractionCard({
                   styles.badge,
                 )}
               >
-                <StatusIcon className={cn("h-3.5 w-3.5", iconSpin && "animate-spin")} />
+                <StatusIcon className="h-3.5 w-3.5" aria-hidden />
                 {isSecretProposal ? (
                   <span className="flex flex-col sm:flex-row sm:items-center sm:gap-1">
                     <span>Secret binding</span>

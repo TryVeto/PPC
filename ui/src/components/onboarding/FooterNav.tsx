@@ -39,10 +39,8 @@ export function FooterNav({
   loadingLabel?: string;
   /**
    * Defaults to the loading state's own reading — spinner while loading, arrow
-   * otherwise — so callers that predate this prop are unchanged. The connect
-   * step sets it directly, because "Sign in to Claude" carries no icon while
-   * "Waiting for code" carries a spinner without the step being `loading`: it
-   * is waiting on another tab, not working.
+   * otherwise. The connect step sets it directly so its sign-in and
+   * waiting-for-code labels can be shown without an icon.
    */
   primaryIcon?: FooterPrimaryIcon;
   onPrimary: () => void;

@@ -94,6 +94,7 @@ describe("the connect step's cards", () => {
     expect(open).toHaveBeenCalledOnce();
     expect(container.querySelector("button")?.disabled).toBe(true);
     expect(container.textContent).toContain(waitingLabel);
+    expect(container.querySelector("button svg")).toBeNull();
     expect(container.querySelector("a")).toBeNull();
     expect(container.querySelector("input")?.disabled).toBe(false);
     flushSync(() => root!.render(card("expired")));

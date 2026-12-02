@@ -1,3 +1,4 @@
+import { getCompanyGuardrails } from "../services/company-guardrails.js";
 import { assertAgentInteraction } from "../services/agent-interaction-policy.js";
 import { isAppQuestionCardKey } from "../services/mcp-elicitation.js";
 import { listStalledDependencies } from "../services/recovery/blocker-stall-wakeups.js";
@@ -12335,10 +12336,11 @@ export function issueRoutes(
       "Issue not found",
     );
     if (!issue) return;
-    if (req.actor.type !== "board") {
+    if (req.actor.type !== "board" && !(req.actor.type === "agent" && await getCompanyGuardrails(db, issue.companyId))) {
       res.status(403).json({ error: "Board authentication required" });
       return;
     }
+    if (req.actor.type === "agent" && !(await assertAgentIssueMutationAllowed(req, res, issue))) return;
     const keyParsed = issueDocumentKeySchema.safeParse(
       String(req.params.key ?? "")
         .trim()
@@ -12356,6 +12358,7 @@ export function issueRoutes(
     const removed = await documentsSvc.deleteIssueDocument(
       issue.id,
       keyParsed.data,
+      req.actor.type === "agent" ? req.actor.agentId : null,
     );
     if (!removed) {
       res.status(404).json({ error: "Document not found" });

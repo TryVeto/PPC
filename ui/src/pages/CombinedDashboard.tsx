@@ -132,6 +132,7 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
           </div>
         </div>
       </header>
+      <NeedsYouPanel companyId={companyId} />
       <OverviewFilterChips filter={filter} onChange={setFilter} agents={agentOptions} projects={projectOptions} />
 
       <DashboardBanners companyId={companyId} agents={agents.data} agentsRefreshing={agents.isFetching} budgets={dashboard.data?.budgets} />
@@ -139,8 +140,6 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
       <QueryView query={dashboard} action="load company metrics">
         {(summary) => <CompanyMetricStrip summary={summary} />}
       </QueryView>
-
-      <NeedsYouPanel companyId={companyId} />
 
       <div className="@container">
         <div className="grid min-w-0 items-start gap-4 @4xl:grid-cols-3">

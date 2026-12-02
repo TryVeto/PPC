@@ -1,3 +1,4 @@
+import { assertAgentIssueDelete } from "./company-guardrails.js";
 import { recordMcpAttachmentCleanup, type McpAttachmentCleanup } from "./public-mcp/upload-cleanup.js";
 import { assertAgentInteraction } from "./agent-interaction-policy.js";
 import { instancePublicOrigin, mayContainInventedHostLink, relativizeInventedHostLinks } from "./agent-invented-host-links.js";
@@ -12866,9 +12867,12 @@ export function issueService(db: Db) {
     remove: (id: string, actorAgentId?: string | null) =>
       db.transaction(async (tx) => {
         const [task] = await tx.select({ companyId: issues.companyId, parentId: issues.parentId,
-          executionWorkspaceId: issues.executionWorkspaceId }).from(issues).where(eq(issues.id, id)).for("update");
+          executionWorkspaceId: issues.executionWorkspaceId, creatorId: issues.createdByAgentId }).from(issues).where(eq(issues.id, id)).for("update");
         if (task) await assertAgentInteraction(tx, { companyId: task.companyId, actorAgentId,
           operation: "edit", issueId: id, lock: true });
+        if (task && actorAgentId) {
+          await assertAgentIssueDelete(tx as unknown as Db, task.companyId, id, actorAgentId, task.creatorId);
+        }
         const attachmentAssetIds = await tx
           .select({ assetId: issueAttachments.assetId })
           .from(issueAttachments)

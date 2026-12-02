@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { completionContracts, heartbeatRunEvents, heartbeatRuns, issueRecoveryActions, issues, nativeRunFinalizations } from "@paperclipai/db";
 import { expect, vi } from "vitest";
-import { NativeSessionCloseUnrecoverableError, executeNativeSession, parseNativeExecutionInput, nativeSessionCleanupBlock, createNativeSessionBackend, createRunnerdCodexTransport, canonicalNativeRuntimeContextDigest } from "../../vendor/paperclip-runner/index.js";
+import { NativeSessionCloseUnrecoverableError, completeTerminatedLocalNativeSessionCleanup, executeNativeSession, parseNativeExecutionInput, nativeSessionCleanupBlock, createNativeSessionBackend, createRunnerdCodexTransport, canonicalNativeRuntimeContextDigest } from "../../vendor/paperclip-runner/index.js";
 import { describeEmbeddedPostgres, nativeRestartFixture, processAlive, realProcessIt, waitForCondition } from "../../__tests__/helpers/native-restart.js";
 import { buildNativeExecutionInput } from "./native-execution-input.js";
 import { buildNativeCompletionContract } from "./completion-contracts.js";
@@ -33,8 +33,8 @@ import { admitExplicitNativeContinuation } from "../explicit-native-continuation
 describeEmbeddedPostgres("Retry after a turn start cut off once Codex recorded the turn", () => {
   const environment = nativeRestartFixture();
 
-  realProcessIt("keeps the cut-off turn closed and completes a fresh Retry run", async () => {
-    const fixture = await environment.seedRun("CUT-TURN-START");
+  realProcessIt.each(["scoped", "quarantined"] as const)("keeps the cut-off turn closed and completes a fresh Retry run with %s state", async (stateLocation) => {
+    const fixture = await environment.seedRun(`CUT-TURN-START-${stateLocation}`);
     const { db, issueId } = fixture;
     const { companyId, agentId, runtimeRoot } = environment.current;
     const stateBase = join(runtimeRoot, `cut-turn-start-state-${fixture.runId}`);
@@ -170,6 +170,21 @@ describeEmbeddedPostgres("Retry after a turn start cut off once Codex recorded t
       const startsBeforeRetry = (await readFile(calls, "utf8")).match(/^turn\/start$/gm)?.length ?? 0;
       expect(startsBeforeRetry).toBe(1);
 
+      const quarantine = join(stateBase, "quarantine");
+      const quarantinedOwner = join(quarantine, `${basename(owner.root)}.identity_indeterminate.previous`);
+      const providerStatePath = "runner/codex-provider-state.json";
+      const preservedProviderState = await readFile(join(owner.root, providerStatePath), "utf8");
+      if (stateLocation === "quarantined") {
+        // A former controller moved the unresolved state aside, then restarted.
+        // The new controller has the durable state but no in-memory cleanup hold.
+        await mkdir(quarantine, { recursive: true });
+        await rename(owner.root, quarantinedOwner);
+        await waitForCondition("the fixture's in-memory cleanup to settle", () =>
+          completeTerminatedLocalNativeSessionCleanup({
+            companyId, runId: fixture.runId, runnerInstanceId: fixture.native.runnerInstanceId,
+          }) && nativeSessionCleanupBlock({ companyId, issueId }) === null);
+      }
+
       // 2. A follow-up that continues the same conversation is refused before
       //    it asks for a runner, and records structured proof of that.
       const followUpId = randomUUID();
@@ -177,8 +192,9 @@ describeEmbeddedPostgres("Retry after a turn start cut off once Codex recorded t
       const followUpExecution = executionFor(followUpId, fixture.native.normalizedSessionId);
       const refused = await run(followUpExecution, followUp.runnerInstanceId, followUp.environmentLeaseId).outcome
         .then(() => null, (error: unknown) => error);
-      expect(String(refused)).toContain("runner_state_identity_mismatch: prior_owner_");
-      expect(String(refused)).not.toContain("quarantine_owner_unverified");
+      expect(String(refused)).toContain(stateLocation === "quarantined"
+        ? "runner_state_identity_mismatch: quarantine_owner_unverified"
+        : "runner_state_identity_mismatch: prior_owner_");
       await db.update(heartbeatRuns).set({ status: "failed", errorCode: "adapter_failed", error: String(refused), finishedAt: new Date() })
         .where(eq(heartbeatRuns.id, followUpId));
       // What run failure handling records for it: a settled coordinator and
@@ -189,8 +205,14 @@ describeEmbeddedPostgres("Retry after a turn start cut off once Codex recorded t
         cause: "native_continuation_requires_reconciliation", fingerprint: followUpId, status: "resolved", outcome: "blocked",
         nextAction: "Automatic recovery stopped.", evidence: { runId: followUpId, automaticRecovery: { replay: "blocked" } } });
       const [refusedRun] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, followUpId));
-      expect(await db.select({ type: heartbeatRunEvents.eventType }).from(heartbeatRunEvents).where(and(
-        eq(heartbeatRunEvents.runId, followUpId), eq(heartbeatRunEvents.eventType, PRIOR_OWNER_FENCE_REFUSED)))).toHaveLength(1);
+      const receipts = await db.select({ payload: heartbeatRunEvents.payload }).from(heartbeatRunEvents).where(and(
+        eq(heartbeatRunEvents.runId, followUpId), eq(heartbeatRunEvents.eventType, PRIOR_OWNER_FENCE_REFUSED)));
+      expect(receipts).toHaveLength(1);
+      if (stateLocation === "quarantined") {
+        expect(receipts[0]?.payload).toMatchObject({
+          reason: "quarantine_owner_unverified", ownerRunId: fixture.runId,
+        });
+      }
       expect(await nativeRunNeverLaunched(db, refusedRun!)).toBe(true);
       // Owner launch and its resume only: the refused follow-up launched nothing.
       expect(bundles).toHaveLength(2);
@@ -200,9 +222,23 @@ describeEmbeddedPostgres("Retry after a turn start cut off once Codex recorded t
       // Admission must not wait for a stop record of a process it never had.
       const retryId = randomUUID();
       const blocked: string[] = [];
-      const admitted = await admitExplicitNativeContinuation({ db, companyId, issueId, agentId, actorType: "user",
+      const admitRetry = () => admitExplicitNativeContinuation({ db, companyId, issueId, agentId, actorType: "user",
         actorId: "local-board", reason: "retry_failed_run", failedRunId: followUpId, commentId: null,
         successorRunId: retryId, onBlocked: reason => blocked.push(reason) });
+      if (stateLocation === "quarantined") {
+        // Proof that the follow-up never launched cannot stand in for the prior
+        // owner's independent settlement and stop proof.
+        await db.update(nativeRunFinalizations).set({ leaseOwner: "unsettled-owner" })
+          .where(eq(nativeRunFinalizations.runId, fixture.runId));
+        expect(await admitRetry()).toBeNull();
+        expect(blocked).toEqual(["cleanup_quarantined"]);
+        expect(await readFile(join(quarantinedOwner, providerStatePath), "utf8")).toBe(preservedProviderState);
+        expect(bundles).toHaveLength(2);
+        blocked.length = 0;
+        await db.update(nativeRunFinalizations).set({ leaseOwner: null })
+          .where(eq(nativeRunFinalizations.runId, fixture.runId));
+      }
+      const admitted = await admitRetry();
       expect(blocked).toEqual([]);
       expect(admitted).toMatchObject({ previousRunId: followUpId });
       // Admission proved the owner's runner, Codex and tools stopped and
@@ -222,9 +258,11 @@ describeEmbeddedPostgres("Retry after a turn start cut off once Codex recorded t
       // never started again.
       expect(providerCalls.match(/^turn\/start$/gm)).toHaveLength(2);
       expect(providerCalls.match(/^thread\/start$/gm)).toHaveLength(2);
-      const quarantine = join(stateBase, "quarantine");
       const quarantined = existsSync(quarantine) ? await readdir(quarantine) : [];
       expect(quarantined.every(name => !name.startsWith(retried.root.split("/").at(-1)!))).toBe(true);
+      if (stateLocation === "quarantined") {
+        expect(await readFile(join(quarantinedOwner, providerStatePath), "utf8")).toBe(preservedProviderState);
+      }
     } finally {
       for (const bundle of bundles) {
         await bundle.transport.close().catch(() => undefined);

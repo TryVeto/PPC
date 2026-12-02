@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { TriggersPausedBanner } from "@/components/settings/TriggersPausedBanner";
 import { useRoutineListView } from "../hooks/useRoutineListView";
 import { routineFilterKeys } from "../lib/routine-list-view";
@@ -201,6 +202,9 @@ export function Routines() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const channelsFirst = useChannelsFirstLayout();
+  const requestedStatus = channelsFirst ? searchParams.get("status") : null;
+  const listStatus = requestedStatus === "active" || requestedStatus === "paused" ? requestedStatus : null;
   const { pushToast } = useToastActions();
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [folderDialogTarget, setFolderDialogTarget] = useState<FolderListItem | null>(null);
@@ -225,7 +229,7 @@ export function Routines() {
   const { userId: viewerId } = useResolvedViewerId({ enabled: !!selectedCompanyId });
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Loops" }]);
+    setBreadcrumbs([{ label: "Routines" }]);
   }, [setBreadcrumbs]);
 
   const routinesQuery = useQuery({
@@ -464,8 +468,8 @@ export function Routines() {
   const userById = useMemo(() => buildCompanyUserProfileMap(companyMembers?.users), [companyMembers]);
   const filterOptions = useMemo(() => buildRoutineFilterOptions({ projects: projects ?? [], agents: agents ?? [], userById, routines: routines ?? [] }), [projects, agents, userById, routines]);
   const { visibleRoutines, sortedRoutines, railFolderResult } = useMemo(
-    () => selectRoutineRows(routines ?? [], routineViewState, routineFolders, folderSelection),
-    [routines, routineViewState, routineFolders, folderSelection],
+    () => selectRoutineRows(routines ?? [], listStatus ? { ...routineViewState, statuses: [listStatus] } : routineViewState, routineFolders, folderSelection),
+    [routines, listStatus, routineViewState, routineFolders, folderSelection],
   );
   const liveIssueIds = useMemo(
     () => collectLiveIssueIds(liveRuns, routineExecutionIssues),
@@ -494,9 +498,9 @@ export function Routines() {
   const loopRows = useMemo(
     () => sortedRoutines.filter((routine) =>
       (scope === "all" || isMyLoop(routine, viewerId))
-      && (showDisabled || routine.status === "active")
+      && (listStatus !== null || showDisabled || routine.status === "active")
       && (triggerFilter.length === 0 || triggerFilter.includes(loopTriggerKind(routine)))),
-    [scope, showDisabled, sortedRoutines, triggerFilter, viewerId],
+    [scope, listStatus, showDisabled, sortedRoutines, triggerFilter, viewerId],
   );
   const routineSections = useMemo(
     () => buildRoutineSections(loopRows, effectiveGroupBy, projectById, agentById, folderById),
@@ -611,7 +615,7 @@ export function Routines() {
       <div className="min-w-0 max-w-full space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Loops</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Routines</h1>
             <p className="text-sm text-muted-foreground">
               Recurring work definitions that materialize into auditable execution tasks.
             </p>
@@ -627,7 +631,7 @@ export function Routines() {
             value={activeTab}
             onValueChange={handleLegacyTabChange}
             items={[
-              { value: "routines", label: "Loops" },
+              { value: "routines", label: "Routines" },
               { value: "runs", label: "Recent runs" },
             ]}
           />
@@ -691,7 +695,7 @@ export function Routines() {
             value={activeTab}
             onValueChange={handleLegacyTabChange}
             items={[
-              { value: "routines", label: "Loops" },
+              { value: "routines", label: "Routines" },
               { value: "runs", label: "Recent runs" },
             ]}
           />
@@ -764,14 +768,14 @@ export function Routines() {
             />
           ) : null}
           {visibleRoutines.length === 0 && !routineViewState.statuses.length ? (
-            <LoopsEmpty message="No active loops." actionLabel="New loop" onAction={openCreateRoutine} />
+            <LoopsEmpty message={listStatus === "paused" ? "No paused routines." : "No active routines."} actionLabel="New routine" onAction={openCreateRoutine} />
           ) : loopRows.length === 0 ? (
             <LoopsEmpty
               message={query.trim()
                 ? `No loops match “${query.trim()}”.`
                 : loopFiltersActive || folderSelection === "all" ? "No loops match these filters." : "This folder is empty."}
               onClear={loopFiltersActive ? () => { clearLoopFilters(); setScope("all"); } : undefined}
-              actionLabel={folderSelection !== "all" ? "New loop in this folder" : undefined}
+              actionLabel={folderSelection !== "all" ? "New routine in this folder" : undefined}
               onAction={openCreateRoutine}
             />
           ) : (
@@ -782,7 +786,7 @@ export function Routines() {
                 const isBuiltIn = group.key === builtInRoutineGroupKey;
                 const folderGroup = effectiveGroupBy === "folder" && !isBuiltIn;
                 return (
-                  <section key={group.key} aria-label={group.label ?? "Loops"} className="flex min-w-0 max-w-full flex-col">
+                  <section key={group.key} aria-label={group.label ?? "Routines"} className="flex min-w-0 max-w-full flex-col">
                     {group.label ? (
                       <LoopsGroupHeader
                         label={group.label}
@@ -796,7 +800,7 @@ export function Routines() {
                               : [...routineViewState.collapsedGroups, group.key],
                           });
                         }}
-                        createLabel={folderGroup ? (group.key === "__unfiled" ? "New loop" : `New loop in ${group.label}`) : undefined}
+                        createLabel={folderGroup ? (group.key === "__unfiled" ? "New routine" : `New routine in ${group.label}`) : undefined}
                         onCreate={folderGroup ? () => {
                           setCreateFolderId(group.key === "__unfiled" ? null : group.key);
                           setComposerOpen(true);
@@ -804,7 +808,7 @@ export function Routines() {
                       />
                     ) : null}
                     {isOpen ? (
-                      <div role="list" aria-label={group.label ?? "Loops"} className="flex min-w-0 max-w-full flex-col">
+                      <div role="list" aria-label={group.label ?? "Routines"} className="flex min-w-0 max-w-full flex-col">
                       {group.items.map((routine) => {
                         const profile = routine.responsibleUserId ? userById.get(routine.responsibleUserId) : null;
                         const recentRuns = recentRunsById.get(routine.id);
@@ -893,7 +897,7 @@ export function Routines() {
         result={railFolderResult}
         selection={folderSelection}
         allLabel="All loops"
-        itemLabelPlural="Loops"
+        itemLabelPlural="Routines"
         onSelect={setFolderSelection}
         onCreate={() => openCreateFolder()}
       />

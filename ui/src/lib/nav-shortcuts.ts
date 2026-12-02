@@ -5,6 +5,7 @@
  * palette, the shortcuts cheatsheet and the global keyboard handler, so a
  * hint can never disagree with the key that actually fires.
  */
+import { bindingKeycaps, isApplePlatform, readShortcutOverrides } from "./shortcut-overrides";
 export type NavShortcutId =
   | "home"
   | "inbox"
@@ -31,43 +32,43 @@ export interface NavShortcut {
 
 export const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: "home", key: "h", label: "Home", path: "/home" },
-  { id: "inbox", key: "i", label: "Inbox", path: "/inbox" },
-  { id: "approvals", key: "p", label: "Approvals", path: "/approvals" },
+  { id: "inbox", key: "i", label: "Needs you", path: "/home#needs-you" },
+  { id: "approvals", key: "p", label: "Needs you", path: "/home#needs-you" },
   { id: "tasks", key: "t", label: "Tasks", path: "/issues" },
   { id: "projects", key: "b", label: "Projects", path: "/projects" },
-  { id: "loops", key: "l", label: "Loops", path: "/routines" },
+  { id: "loops", key: "l", label: "Routines", path: "/routines" },
   { id: "overview", key: "a", label: "Overview", path: "/overview" },
-  { id: "files", key: "f", label: "Files", path: "/artifacts" },
-  { id: "chats", key: "m", label: "Agents", path: "/chats" },
+  { id: "files", key: "f", label: "Artifacts", path: "/artifacts" },
+  { id: "chats", key: "m", label: "Chat", path: "/chats" },
   { id: "sessions", key: "o", label: "Sessions", path: "/sessions" },
   { id: "agents", key: "e", label: "All agents", path: "/agents" },
   { id: "settings", key: "s", label: "Settings", path: "/company/settings" },
 ];
 
 const BY_ID = new Map(NAV_SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
-const BY_KEY = new Map(NAV_SHORTCUTS.map((shortcut) => [shortcut.key, shortcut]));
 
 export function getNavShortcut(id: NavShortcutId): NavShortcut {
   return BY_ID.get(id)!;
 }
 
+/** The letter after G for this destination, honouring Settings › Shortcuts. */
+export function navShortcutKey(id: NavShortcutId): string {
+  return readShortcutOverrides()[`goto.${id}`] ?? getNavShortcut(id).key;
+}
+
 export function findNavShortcutByKey(key: string): NavShortcut | undefined {
-  return BY_KEY.get(key.toLowerCase());
+  const wanted = key.toLowerCase();
+  return NAV_SHORTCUTS.find((shortcut) => navShortcutKey(shortcut.id) === wanted);
 }
 
 /** Keycaps for a go-to shortcut, e.g. ["G", "I"]. */
 export function navShortcutKeys(id: NavShortcutId): string[] {
-  return ["G", getNavShortcut(id).key.toUpperCase()];
+  return ["G", navShortcutKey(id).toUpperCase()];
 }
 
 /** Where a go-to shortcut lands. G H is always Home, the task composer. */
 export function resolveNavShortcutPath(id: NavShortcutId): string {
   return getNavShortcut(id).path;
-}
-
-function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 }
 
 /** The label for the platform's command modifier: ⌘ on Apple, Ctrl elsewhere. */
@@ -101,6 +102,12 @@ export const QUICK_RAMBLE_ANYWHERE_KEYS = ["⌥", "⇧", "R"] as const;
 /** Folds the sidebar to its icon rail and back. Bare [ still works too. */
 export function sidebarToggleKeys(): string[] {
   return [modKeyLabel(), "\\"];
+}
+
+/** Keycaps for New task, honouring Settings › Shortcuts. */
+export function newTaskKeys(): string[] {
+  const override = readShortcutOverrides().newTask;
+  return override ? bindingKeycaps(override) : [...NEW_TASK_KEYS];
 }
 
 export function commandMenuKeys(): string[] {
