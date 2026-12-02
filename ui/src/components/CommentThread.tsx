@@ -206,13 +206,7 @@ function formatTimelineActorName(
   return formatAssigneeUserLabel(actorId, currentUserId) ?? "Board";
 }
 
-function initialsForName(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as initialsForName } from "@/lib/initials";
 
 function formatRunStatusLabel(status: string) {
   switch (status) {
