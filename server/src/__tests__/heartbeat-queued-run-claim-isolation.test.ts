@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  activityLog,
   agents,
   agentWakeupRequests,
   authUsers,
@@ -21,6 +22,11 @@ import {
 } from "./helpers/embedded-postgres.js";
 import { heartbeatService } from "../services/heartbeat.ts";
 import { runningProcesses } from "../adapters/index.ts";
+import {
+  createStuckQueuedRunRecovery,
+  QUEUED_RUN_STUCK_ACTION,
+  QUEUED_RUN_WAIT_ACTION,
+} from "../modules/run-recovery/index.js";
 
 const mockAdapterExecute = vi.hoisted(() =>
   vi.fn(async () => ({
@@ -235,6 +241,39 @@ describeEmbeddedPostgres("heartbeat queued-run claim isolation", () => {
     expect(await runStatus(deferredRunId)).toMatchObject({ status: "queued", errorCode: null });
     expect(mockAdapterExecute).toHaveBeenCalledOnce();
     expect(await runStatus(healthyRunId)).toMatchObject({ status: "succeeded" });
+  });
+
+  it("lets dispatch claim a run before alerting on an unknown queue blocker", async () => {
+    const { companyId, agentId } = await insertAgent();
+    const { runId } = await insertClaimableRun(companyId, agentId, new Date(Date.now() - 120_000));
+    const input = [{ companyId, runId, issueId: null }];
+    const result = await createStuckQueuedRunRecovery(db)(input);
+    expect(result.outcomes).toEqual([{ runId, step: "wait" }]);
+    expect(result.nextDueAt).not.toBeNull();
+
+    await heartbeat.resumeQueuedRuns();
+    await heartbeat.drainActiveRunExecutions();
+    expect(await runStatus(runId)).toMatchObject({ status: "succeeded" });
+    expect((await createStuckQueuedRunRecovery(db)(input)).outcomes).toEqual([{ runId, step: "gone" }]);
+
+    const events = await db.select({ action: activityLog.action }).from(activityLog).where(eq(activityLog.entityId, runId));
+    expect(events).toContainEqual({ action: QUEUED_RUN_WAIT_ACTION });
+    expect(events).not.toContainEqual({ action: QUEUED_RUN_STUCK_ACTION });
+  });
+
+  it("escalates a still-queued run after the persisted recheck deadline", async () => {
+    const { companyId, agentId } = await insertAgent();
+    const { runId } = await insertUnresolvableOwnerRun(companyId, agentId);
+    const input = [{ companyId, runId, issueId: null }];
+    expect((await createStuckQueuedRunRecovery(db)(input)).outcomes).toEqual([{ runId, step: "wait" }]);
+    await db.update(activityLog).set({ createdAt: new Date(Date.now() - 121_000) })
+      .where(eq(activityLog.entityId, runId));
+
+    expect((await createStuckQueuedRunRecovery(db)(input)).outcomes).toEqual([{ runId, step: "escalate" }]);
+    expect((await createStuckQueuedRunRecovery(db)(input)).outcomes).toEqual([{ runId, step: "already_escalated" }]);
+    expect(await runStatus(runId)).toMatchObject({ status: "queued" });
+    const events = await db.select({ action: activityLog.action }).from(activityLog).where(eq(activityLog.entityId, runId));
+    expect(events.filter(({ action }) => action === QUEUED_RUN_STUCK_ACTION)).toHaveLength(1);
   });
 
   it("keeps a routine run queued while another task holds the routine slot, then runs it once the slot is free", async () => {

@@ -8,6 +8,8 @@ const run = { companyId: "c1", runId: "queued-1", issueId: null };
 
 function harness(initial: QueuedRunFacts | null) {
   let facts = initial;
+  let now = NOW;
+  let unknownSince: Date | null = null;
   const records: Array<{ step: string; blocker: string }> = [];
   const escalated = new Set<string>();
   const calls = { fence: 0, poke: 0 };
@@ -24,17 +26,22 @@ function harness(initial: QueuedRunFacts | null) {
     async record({ step, diagnosis, run: target }) {
       records.push({ step, blocker: diagnosis.blocker.kind });
       if (step === "escalate") escalated.add(target.runId);
+      if (step === "wait" && diagnosis.blocker.kind === "unknown") unknownSince ??= now;
     },
     async wasEscalated(_c, runId) {
       return escalated.has(runId);
     },
+    async firstUnknownWaitAt() {
+      return unknownSince;
+    },
   };
-  const recover = createRecoverStuckQueuedRuns({
+  const newRecoverer = () => createRecoverStuckQueuedRuns({
     reader: { read: async (): Promise<QueuedRunContext | null> => (facts ? { agentId: "agent-1", issueId: "issue-1", facts } : null) },
     actions,
-    clock: { now: () => NOW },
+    clock: { now: () => now },
   });
-  return { recover, records, calls, setFacts: (f: QueuedRunFacts | null) => (facts = f) };
+  return { recover: newRecoverer(), newRecoverer, records, calls, setFacts: (f: QueuedRunFacts | null) => (facts = f),
+    advance: (ms: number) => { now = new Date(now.getTime() + ms); } };
 }
 
 const base: QueuedRunFacts = { runId: "queued-1", queuedSince: new Date(NOW.getTime() - 3_600_000), agentStatus: "idle", holds: [], assignments: [], runningExternalRuns: [] };
@@ -60,6 +67,33 @@ describe("recoverStuckQueuedRuns", () => {
     expect(second.outcomes.map((o) => o.step)).toEqual(["already_escalated"]);
     expect(h.records).toEqual([{ step: "escalate", blocker: "unresolved_hold" }]);
     expect(first.nextDueAt).toBeNull();
+  });
+
+  it("lets a newly redriven run start before escalating an unknown blocker", async () => {
+    const h = harness(base);
+    const first = await h.recover([run]);
+    expect(first.outcomes).toEqual([{ runId: run.runId, step: "wait" }]);
+    expect(first.nextDueAt).toEqual(new Date(NOW.getTime() + 120_000));
+
+    h.advance(71_000);
+    h.setFacts(null);
+    expect((await h.recover([run])).outcomes).toEqual([{ runId: run.runId, step: "gone" }]);
+    expect(h.records).toEqual([{ step: "wait", blocker: "unknown" }]);
+  });
+
+  it("escalates an unknown blocker once after its saved recheck deadline, even after a restart", async () => {
+    const h = harness(base);
+    await h.recover([run]);
+    h.advance(119_999);
+    const afterRestart = h.newRecoverer();
+    expect(await afterRestart([run])).toMatchObject({
+      outcomes: [{ runId: run.runId, step: "wait" }],
+      nextDueAt: new Date(NOW.getTime() + 120_000),
+    });
+    h.advance(1);
+    expect((await afterRestart([run])).outcomes).toEqual([{ runId: run.runId, step: "escalate" }]);
+    expect((await h.newRecoverer()([run])).outcomes).toEqual([{ runId: run.runId, step: "already_escalated" }]);
+    expect(h.records).toEqual([{ step: "wait", blocker: "unknown" }, { step: "escalate", blocker: "unknown" }]);
   });
 
   it("gives a real wait a re-check at its wake-up time and records it once", async () => {
@@ -97,7 +131,8 @@ describe("recoverStuckQueuedRuns", () => {
   it("keeps going when one run fails to read", async () => {
     const recover = createRecoverStuckQueuedRuns({
       reader: { read: async (_c, runId) => { if (runId === "bad") throw new Error("db down"); return null; } },
-      actions: { fenceEndedAssignments: async () => 0, pokeDispatch: async () => {}, record: async () => {}, wasEscalated: async () => false },
+      actions: { fenceEndedAssignments: async () => 0, pokeDispatch: async () => {}, record: async () => {},
+        wasEscalated: async () => false, firstUnknownWaitAt: async () => null },
       clock: { now: () => NOW },
     });
     const result = await recover([{ ...run, runId: "bad" }, run]);
