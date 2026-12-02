@@ -1,5 +1,7 @@
 import type { Environment } from "@paperclipai/shared";
 
+export const PAPERCLIP_SERVER_ENVIRONMENT_LABEL = "Paperclip server";
+
 /**
  * True iff the environment row was provisioned by the platform (the
  * managed-config environment provisioner stamps `metadata.managedByPaperclip`).
@@ -23,6 +25,9 @@ export function isPlatformManagedEnvironment(
 export function environmentDisplayLabel(
   environment: Pick<Environment, "name" | "driver" | "metadata">,
 ): string {
+  if (environment.driver === "local" && environment.metadata?.defaultForInstance === true) {
+    return PAPERCLIP_SERVER_ENVIRONMENT_LABEL;
+  }
   if (isPlatformManagedEnvironment(environment)) return environment.name;
   return `${environment.name} · ${environment.driver}`;
 }
