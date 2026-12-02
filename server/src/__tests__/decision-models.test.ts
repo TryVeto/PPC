@@ -613,7 +613,7 @@ describe("company decision service", () => {
     actor = f.context.actor;
     await f.service.configure(f.companyId, "alice", { ...f.config, enabled: false });
     expect((await request(app).post(`${url}/test`).send({ state: "untrusted", actor: { type: "system" }, model: "untrusted" })).body).toEqual({ status: "unavailable", reason: "disabled" });
-    expect((await request(app).post(`${url}/decide`).send(DECISION_TEST_REQUEST)).status).toBe(404);
+    expect((await request(app).post(`${url}/decide`).send(DECISION_TEST_REQUEST)).status).toBe(403);
     expect((await request(app).get(`${url}/history?limit=501`)).status).toBe(400);
     expect((await request(app).get(`${url}/history?from=2026-10-01T00:00:00.000Z&to=2026-10-31T23:59:59.000Z`)).status).toBe(200);
   });
