@@ -1,4 +1,4 @@
-import { SkillsNavigationTabs } from "@/components/skill-studio/SkillsNavigationTabs";
+import { SkillsNavigationTabs, usePluginMarketplaceSetting } from "@/components/skill-studio/SkillsNavigationTabs";
 import { SkillsToolbar, type DiscoverySort } from "@/components/skill-studio/SkillsToolbar";
 import { Check as InstalledCheckIcon } from "lucide-react";
 import { SkillBinaryFile } from "../components/SkillBinaryFile";
@@ -4036,6 +4036,7 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
   const { setBreadcrumbs } = useBreadcrumbs();
   const { pushToast } = useToastActions();
   const adapterCaps = useAdapterCapabilities();
+  const marketplaceEnabled = usePluginMarketplaceSetting().data?.enablePluginMarketplace;
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const policyDenial = useSkillPolicyDenial();
   // Route a failed skill mutation to the persistent policy banner when it is an
@@ -5491,7 +5492,7 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
       ) : isDiscovery ? (
         <>
         {!streamlinedUiEnabled ? (
-          <div className="px-4 pt-4">
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
             <Tabs value={legacyDiscoveryTab} onValueChange={(value) => setLegacyDiscoveryTab(value as "all" | "installed" | "catalog" | "bundled")}>
               <TabsList variant="line" aria-label="Skills view">
                 <TabsTrigger value="all">All</TabsTrigger>
@@ -5500,6 +5501,7 @@ export function CompanySkills({ collectionView }: { collectionView?: "authored" 
                 <TabsTrigger value="bundled">Bundled</TabsTrigger>
               </TabsList>
             </Tabs>
+            {marketplaceEnabled && <Button asChild variant="ghost" size="sm"><Link to="/skills/marketplace">Marketplace</Link></Button>}
           </div>
         ) : null}
         {collectionView !== "authored" ? <ConnectedAppSkills companyId={selectedCompanyId} /> : null}

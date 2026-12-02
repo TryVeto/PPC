@@ -1,3 +1,4 @@
+import { ImportPreviewSection as PreviewSection } from "@/components/ImportPreviewSection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "@/lib/router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -2078,17 +2079,6 @@ function SummaryCount({ label, value }: { label: string; value: number }) {
     <div className="rounded-md border border-border px-3 py-2">
       <span className="text-lg font-semibold tabular-nums">{value}</span>
       <p className="text-xs text-muted-foreground">{label}</p>
-    </div>
-  );
-}
-
-function PreviewSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-md border border-border">
-  <div className="border-b border-border px-3 py-2 text-xs font-semibold text-muted-foreground">
-        {title}
-      </div>
-      <ul className="divide-y divide-border/60">{children}</ul>
     </div>
   );
 }

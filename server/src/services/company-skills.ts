@@ -1682,6 +1682,7 @@ async function readUrlSkillImports(
   companyId: string,
   sourceUrl: string,
   requestedSkillSlug: string | null = null,
+  marketplacePaths?: ReadonlySet<string>,
 ): Promise<{ skills: ImportedSkill[]; warnings: string[] }> {
   const url = sourceUrl.trim();
   const warnings: string[] = [];
@@ -1697,10 +1698,11 @@ async function readUrlSkillImports(
       throw unprocessable(`Failed to read GitHub tree for ${url}`);
     });
     const allPaths = (tree.tree ?? [])
-      .filter((entry) => entry.type === "blob")
+      .filter((entry) => entry.type === "blob" && (!marketplacePaths || !("mode" in entry) || entry.mode !== "120000"))
       .map((entry) => entry.path)
       .filter((entry): entry is string => typeof entry === "string");
-    const basePrefix = parsed.basePath ? `${parsed.basePath.replace(/^\/+|\/+$/g, "")}/` : "";
+    const basePath = marketplacePaths ? decodeURIComponent(parsed.basePath) : parsed.basePath;
+    const basePrefix = basePath ? `${basePath.replace(/^\/+|\/+$/g, "")}/` : "";
     const scopedPaths = basePrefix
       ? allPaths.filter((entry) => entry.startsWith(basePrefix))
       : allPaths;
@@ -1709,7 +1711,9 @@ async function readUrlSkillImports(
       ? relativePaths.filter((entry) => entry === path.posix.relative(parsed.basePath || ".", parsed.filePath!))
       : relativePaths;
     const skillPaths = filteredPaths.filter(
-      (entry) => path.posix.basename(entry).toLowerCase() === "skill.md",
+      (entry) => marketplacePaths
+        ? marketplacePaths.has(basePrefix + entry)
+        : path.posix.basename(entry).toLowerCase() === "skill.md",
     );
     if (skillPaths.length === 0) {
       throw unprocessable(
@@ -1745,6 +1749,12 @@ async function readUrlSkillImports(
       };
       const inventory = filteredPaths
         .filter((entry) => entry === relativeSkillPath || entry.startsWith(`${skillDir}/`))
+        .filter(entry => {
+          if (!marketplacePaths) return true;
+          const relative = entry.slice(skillDir.length + 1);
+          return classifyInventoryKind(relative) !== "script"
+            && !relative.split("/").some(segment => /^(?:hooks|commands|scripts)(?:\.json)?$/i.test(segment));
+        })
         .map((entry) => ({
           path: entry === relativeSkillPath ? "SKILL.md" : entry.slice(skillDir.length + 1),
           kind: classifyInventoryKind(entry === relativeSkillPath ? "SKILL.md" : entry.slice(skillDir.length + 1)),
@@ -3024,7 +3034,7 @@ async function listLastEditorsBySkillId(
   return editors;
 }
 
-export function companySkillService(db: Db, options: { actor?: AuthorizationActor; packageDb?: Db } = {}) {
+export function companySkillService(db: Db, options: { actor?: AuthorizationActor; packageDb?: Db; lockDb?: Db } = {}) {
   const packageDb = options.packageDb ?? db;
   const managedContent = managedSkillContent(db, packageDb);
   const executionContent = skillExecutionContent(db, options);
@@ -6622,6 +6632,41 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     return snapshots;
   }
 
+  async function prepareMarketplaceSkillImport(
+    companyId: string, repositoryUrl: string, commitSha: string, directory: string, skillPaths: string[],
+  ) {
+    if (!isPinnedCommitRef(commitSha)) throw unprocessable("Marketplace commit must be pinned.");
+    if (skillPaths.length === 0) return async (_tx: DbOrTransaction) => [];
+    const subdir = directory ? `/${directory.split("/").map(encodeURIComponent).join("/")}` : "";
+    const { skills } = await readUrlSkillImports(companyId,
+      `${repositoryUrl}/tree/${commitSha}${subdir}`, null, new Set(skillPaths));
+    if (skills.length !== skillPaths.length || new Set(skills.map(skill => skill.key)).size !== skills.length) {
+      throw unprocessable("The pinned plugin skill paths must resolve to distinct company skill keys.");
+    }
+    const snapshots = await snapshotRemoteImports(skills);
+    return async (tx: DbOrTransaction) => {
+      const result: Array<{ id: string; key: string; owned: boolean }> = [];
+      for (const skill of skills) {
+        const existing = await getByKey(companyId, skill.key, tx, { includeFolderPath: false });
+        if (existing) {
+          const current = getSkillMeta(existing);
+          const incoming = skill.metadata;
+          if (existing.sourceType !== "github" || existing.sourceRef !== commitSha
+            || current.owner?.toLowerCase() !== String(incoming?.owner).toLowerCase()
+            || current.repo?.toLowerCase() !== String(incoming?.repo).toLowerCase()
+            || current.repoSkillDir !== incoming?.repoSkillDir) {
+            throw conflict(`The library already has a different installation of "${skill.name}".`);
+          }
+          result.push({ id: existing.id, key: existing.key, owned: false });
+          continue;
+        }
+        const [created] = await upsertImportedSkills(companyId, [skill], tx, { snapshots, includeFolderPath: false });
+        result.push({ id: created!.id, key: created!.key, owned: true });
+      }
+      return result;
+    };
+  }
+
   async function captureLegacyInstallation(companyId: string, skillId: string) {
     const skill = await getById(companyId, skillId);
     if (!skill) throw notFound("Skill not found");
@@ -7566,7 +7611,7 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
       }
     }
     let deleted: CompanySkill[];
-    try { deleted = await withSkillVersionCacheLock(db, companyId, () => withCacheLocks(0)); }
+    try { deleted = await withSkillVersionCacheLock(options.lockDb ?? db, companyId, () => withCacheLocks(0)); }
     catch (error) { await restoreSources(); throw error; }
     for (const item of moved) {
       await fs.rm(item.quarantine, { recursive: true, force: true }).catch(error => {
@@ -7642,6 +7687,7 @@ export function companySkillService(db: Db, options: { actor?: AuthorizationActo
     deleteTestRun,
     pruneExpiredTestHarnessIssues,
     importFromSource,
+    prepareMarketplaceSkillImport,
     captureLegacyInstallation,
     installFromCatalog,
     browseProjectWorkspace,

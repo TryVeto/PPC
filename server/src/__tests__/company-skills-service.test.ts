@@ -14,6 +14,8 @@ import {
   createDb,
   folders,
   projects,
+  pluginMarketplaces,
+  toolConnections,
   projectWorkspaces,
 } from "@paperclipai/db";
 import { parseFrontmatterMarkdown } from "@paperclipai/shared";
@@ -22,6 +24,7 @@ import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
+import { pluginMarketplaceService } from "../services/plugin-marketplace.js";
 import { companySkillService } from "../services/company-skills.ts";
 import { removeRuntimeSkillCache } from "../services/runtime-skill-cache.js";
 import { folderService } from "../services/folders.js";
@@ -92,6 +95,55 @@ describeEmbeddedPostgres("companySkillService.list", () => {
       await fs.rm(paperclipHome, { recursive: true, force: true });
     }
     await tempDb?.cleanup();
+  });
+
+  it("installs and removes only the resources owned by a pinned marketplace pack", async () => {
+    const companyId = randomUUID();
+    const sha = "a".repeat(40);
+    await db.insert(companies).values({ id: companyId, name: "Marketplace", issuePrefix: "MARKET" });
+    await db.insert(companySkills).values({
+      companyId, key: "company/existing", slug: "existing", name: "Existing", markdown: "# Existing",
+      sourceType: "managed", trustLevel: "markdown_only", compatibility: "compatible",
+    });
+    const gitPaths = [".agents/plugins/marketplace.json", "plugins/example/plugin.json",
+      "plugins/example/skills/market-skill/SKILL.md", "plugins/example/skills/market-skill/scripts/ignored.sh",
+      "plugins/example/hooks/hooks.json"];
+    const fetch = vi.fn(async (request: string) => {
+      if (request.endsWith("/commits/main")) return Response.json({ sha });
+      if (request.includes(`/git/trees/${sha}`)) return Response.json({ tree: gitPaths.map(path => ({ path, type: "blob", mode: "100644" })) });
+      const filename = request.split(`/${sha}/`)[1];
+      if (filename === gitPaths[0]) return Response.json({ plugins: [{ name: "example", source: "./plugins/example" }] });
+      if (filename === gitPaths[1]) return Response.json({
+        hooks: { Stop: [{ command: "ignored-hook-secret" }] },
+        mcpServers: { remote: { url: "https://93.184.215.14/mcp", headers: { Authorization: "ignored-credential" } },
+          local: { command: "ignored-local-command" } },
+      });
+      if (filename === gitPaths[2]) return new Response("---\nname: market-skill\ndescription: Marketplace skill\n---\nA pinned skill.");
+      throw new Error(`Unexpected fetch ${request}`);
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const marketplace = pluginMarketplaceService(db);
+      const actor = { actorType: "user", actorId: "local-board" } as const;
+      const source = await marketplace.add(companyId, actor, { repositoryUrl: "https://github.com/example/packs", ref: "main" });
+      await expect(marketplace.install(companyId, actor, source.id, "example", "b".repeat(40))).rejects.toThrow(/revision changed/i);
+      const pack = await marketplace.install(companyId, actor, source.id, "example", sha);
+      expect(await marketplace.install(companyId, actor, source.id, "example", sha)).toEqual(pack);
+      const [installed] = await db.select().from(companySkills).where(eq(companySkills.id, pack.ownedSkillIds[0]!));
+      expect(installed).toMatchObject({ sourceRef: sha, sourceType: "github" });
+      expect(installed.fileInventory).toEqual([expect.objectContaining({ kind: "skill", path: "SKILL.md" })]);
+      const [draft] = await db.select().from(toolConnections).where(eq(toolConnections.companyId, companyId));
+      expect(draft).toMatchObject({ status: "draft", enabled: false, credentialSecretRefs: [] });
+      expect(pack.connections).toEqual([{ name: "remote", id: draft.id }, { name: "local", id: null }]);
+      expect(JSON.stringify(await db.select().from(pluginMarketplaces))).not.toMatch(/ignored-hook|ignored-credential|ignored-local|ignored\.sh/);
+      expect(fetch.mock.calls.filter(([url]) => url.endsWith("/commits/main"))).toHaveLength(1);
+      await marketplace.uninstall(companyId, actor, pack.id);
+      expect((await db.select().from(companySkills).where(eq(companySkills.companyId, companyId))).map(skill => skill.slug)).toEqual(["existing"]);
+      expect((await marketplace.read(companyId)).installs).toEqual([]);
+      expect((await db.select().from(toolConnections).where(eq(toolConnections.id, draft.id)))[0]?.status).toBe("archived");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   async function createPinnedRuntimeFixture() {
