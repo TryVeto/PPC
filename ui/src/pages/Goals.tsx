@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { goalsApi } from "../api/goals";
 import { useCompany } from "../context/CompanyContext";
 import { useDialogActions } from "../context/DialogContext";
@@ -11,15 +12,59 @@ import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
 import { Button } from "@/components/ui/button";
 import { Target, Plus } from "lucide-react";
+import { TabBar } from "../components/TabBar";
+import { Tabs, TabsContent } from "../components/ui/tabs";
+import { RunnerGoalsList } from "../components/RunnerGoalsList";
+import { useRunnerGoals } from "../hooks/useRunnerGoals";
 
 export function Goals() {
-  const { selectedCompanyId } = useCompany();
-  const { openNewGoal } = useDialogActions();
   const { setBreadcrumbs } = useBreadcrumbs();
+  const [params, setParams] = useSearchParams();
 
   useEffect(() => {
     setBreadcrumbs([{ label: "Goals" }]);
   }, [setBreadcrumbs]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-xl font-semibold">Goals</h1>
+      <Tabs
+        value={params.get("tab") === "company" ? "company" : "runner"}
+        onValueChange={(tab) => setParams((previous) => {
+          const next = new URLSearchParams(previous);
+          if (tab === "company") next.set("tab", tab);
+          else next.delete("tab");
+          return next;
+        })}
+      >
+        <TabBar label="Goal type" items={[{ value: "runner", label: "Runner goals" }, { value: "company", label: "Company goals" }]} />
+        <TabsContent value="runner"><RunnerGoals /></TabsContent>
+        <TabsContent value="company"><CompanyGoals /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function RunnerGoals() {
+  const { selectedCompanyId } = useCompany();
+  const query = useRunnerGoals(selectedCompanyId);
+  const view = useQueryView(query);
+
+  if (!selectedCompanyId) {
+    return <EmptyState placement="upper" icon={Target} message="Select an organization to view goals." />;
+  }
+  if (query.isLoading || view.kind === "reconnecting") {
+    return <PageSkeleton variant="list" />;
+  }
+  if (view.kind === "error") {
+    return <QueryErrorState size="page" error={view.error} action="load goals" onRetry={view.retry} retrying={view.isFetching} />;
+  }
+  return <RunnerGoalsList goals={query.data ?? []} />;
+}
+
+function CompanyGoals() {
+  const { selectedCompanyId } = useCompany();
+  const { openNewGoal } = useDialogActions();
 
   const goalsQuery = useQuery({
     queryKey: queryKeys.goals.list(selectedCompanyId!),
