@@ -6131,6 +6131,7 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   --muted: var(--channels-first-ground);
   --muted-foreground: var(--channels-first-secondary);
   --rf-held: var(--channels-first-needs-you);
+  --primary-sidebar-background: var(--channels-first-surface);
   --sidebar-accent: var(--channels-first-line);
   --sidebar-accent-foreground: var(--channels-first-text);
   --accent: var(--channels-first-line);
@@ -6140,6 +6141,24 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
   background: var(--channels-first-surface);
   color: var(--channels-first-text);
   border-inline-end: 1px solid var(--channels-first-line);
+}
+
+.channels-first-inbox {
+  --rf-raised: var(--channels-first-surface);
+  --rf-hover: var(--channels-first-line);
+  --rf-hairline: var(--channels-first-line);
+  --rf-hairline-strong: var(--channels-first-line);
+  --rf-ink-1: var(--channels-first-text);
+  --rf-ink-2: var(--channels-first-secondary);
+  --rf-ink-3: var(--channels-first-secondary);
+  --rf-held: var(--channels-first-needs-you);
+  --rf-live: var(--channels-first-running);
+  --rf-done: var(--channels-first-done);
+  --rf-failed: var(--channels-first-failed);
+  --rf-held-bg: color-mix(in srgb, var(--rf-held) 12%, var(--channels-first-surface));
+  --rf-live-bg: color-mix(in srgb, var(--rf-live) 12%, var(--channels-first-surface));
+  --rf-done-bg: color-mix(in srgb, var(--rf-done) 12%, var(--channels-first-surface));
+  --rf-failed-bg: color-mix(in srgb, var(--rf-failed) 12%, var(--channels-first-surface));
 }
 
 .channels-first-rail {

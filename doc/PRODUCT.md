@@ -541,6 +541,12 @@ the description, the agents available in that conversation, and linked loops.
 Rooms, direct agent chats, and the Conference Room keep their existing URLs and
 appear alongside Channels when the layout is enabled.
 
+In the channels-first Inbox, Mine summarizes personal attention and pending
+approvals in one line. The approval queue keeps the same requests and actions
+as Approvals. Repeated requests with the same subject and action share a row
+that opens to the individual requests. The approval total and the rail’s
+personal Needs you badge count items.
+
 ### Slack task progress
 
 Slack threads reuse one editable progress message for each active run. Native

@@ -97,6 +97,13 @@ export function SidebarNavItem({
       hasBadge ? (badgeLabel ? `${badge} ${badgeLabel}` : String(badge)) : null,
       hasLive ? `${liveCount} live` : null,
     ].filter(Boolean).join(", ");
+    const compactClassName = (isActive: boolean) => cn(
+      "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
+      isActive
+        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+      className,
+    );
     return (
       <HotkeyTooltip label={label} keys={shortcut}>
         <NavLink
@@ -106,15 +113,7 @@ export function SidebarNavItem({
           {...linkHandlers}
           aria-label={srStatus ? `${label}, ${srStatus}` : label}
           aria-current={active === undefined ? undefined : active ? "page" : false}
-          className={({ isActive }) =>
-            cn(
-              "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
-              (active ?? isActive)
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-              className,
-            )
-          }
+          className={active === undefined ? ({ isActive }) => compactClassName(isActive) : compactClassName(active)}
         >
           <span data-slot="sidebar-nav-icon" className="flex size-4 items-center justify-center" aria-hidden="true">
             {iconElement}

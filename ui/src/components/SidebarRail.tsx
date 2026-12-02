@@ -115,7 +115,7 @@ function ChannelsFirstRail({ section, companyId, deploymentMode, toggleSidebar, 
             active={section === link.section}
             shortcut={navShortcutKeys(link.shortcut)}
             badge={link.section === "inbox" ? count : undefined}
-            badgeLabel="need you"
+            badgeLabel={count === 1 ? "needs you" : "need you"}
             badgeStyle="count"
             className="rounded-(--channels-first-radius-control)"
           />
