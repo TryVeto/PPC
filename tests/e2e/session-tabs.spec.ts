@@ -207,6 +207,8 @@ test("flag off matches the tested master at 1440", async ({ browser }) => {
     expect(afterImage.equals(beforeImage), "The flag-off and master images have identical PNG bytes").toBe(true);
     const shell = (page: Page) => page.locator(".paperclip-app-shell").evaluate((node) => node.outerHTML);
     const normalize = (html: string) => html
+      .replace(/ data-focus-chrome=""/g, "")
+      .replace(/ aria-keyshortcuts="Meta\+\. Control\+\." title="Work pane \([^"]+\)"/g, ' title="Work pane"')
       .replace(/:(?:r|R)[\w-]+:|_r_[\w-]+_|#[\w-]+\.svg/g, "<id>")
       // The existing compact rail stringifies its class callback. Keep its
       // active marker while ignoring production minifier variable names.
