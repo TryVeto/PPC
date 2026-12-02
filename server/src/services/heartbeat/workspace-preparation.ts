@@ -1,3 +1,4 @@
+import { LAST_KNOWN_COMMIT_METADATA_KEY, readWorkspaceHeadCommit } from "../missing-workspace-recovery.js";
 import { NATIVE_REMOTE_RECOVERY_LEASE_MISMATCH, remoteRecoveryLeaseMismatch } from "../native-runtime/remote-recovery-lease-mismatch.js";
 import { readInheritedRunnerRetainedSandbox } from "../native-runtime/native-inherited-runner-retry.js";
 import { resolveProviderApiPlacement } from "../native-runtime/provider-api-placement.js";
@@ -1283,6 +1284,8 @@ async function prepareHeartbeatWorkspaceLocked(db: Db, input: HeartbeatWorkspace
     }
   }
   const coreConfigFingerprint = baseExecutionWorkspaceMetadata?.[WORKSPACE_CONFIG_FINGERPRINT_METADATA_KEY];
+  const lastKnownCommit = !pluginPrepared && !remoteAuthority && !controllerOnly && executionWorkspace.strategy !== "git_worktree"
+    && executionWorkspace.repoUrl ? await readWorkspaceHeadCommit(executionWorkspace.cwd) : null;
   const nextExecutionWorkspaceMetadata = {
     ...baseExecutionWorkspaceMetadata,
     ...(pluginPrepared?.metadata ?? {}),
@@ -1298,6 +1301,8 @@ async function prepareHeartbeatWorkspaceLocked(db: Db, input: HeartbeatWorkspace
             persistedWorktreeInstanceRoot,
         }
       : {}),
+    // Lets a later run rebuild this folder if it goes missing on the host.
+    ...(lastKnownCommit ? { [LAST_KNOWN_COMMIT_METADATA_KEY]: lastKnownCommit } : {}),
   };
   const pendingForwardBranchReconcile =
     executionWorkspace.pendingForwardBranchReconcile ?? null;

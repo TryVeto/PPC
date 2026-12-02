@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ExecutionWorkspace } from "@paperclipai/shared";
 import { parseObject } from "../adapters/utils.js";
 import { resolvePaperclipInstanceRoot } from "../home-paths.js";
+import { logger } from "../middleware/logger.js";
 
 export function hasExplicitWorkspaceStrategy(workspaceStrategies: unknown[]): boolean {
   return workspaceStrategies.some((value) => Object.keys(parseObject(value)).length > 0);
@@ -39,8 +40,10 @@ export async function materializeIsolatedTaskDirectory(input: {
   companyId: string;
   issueId: string;
   attemptId?: string;
-  /** Validate retained files in place; never recreate a missing directory. */
+  /** Validate retained files in place; never recreate a missing directory unless recreateMissing is set. */
   reuseCwd?: string;
+  /** With reuseCwd: recreate the task's folder empty when it is missing on this host. */
+  recreateMissing?: boolean;
 }): Promise<string> {
   // Files belong to the task, so reassignment preserves the same workspace.
   let identities = [input.companyId, input.issueId, ...(input.attemptId ? [input.attemptId] : [])];
@@ -69,6 +72,19 @@ export async function materializeIsolatedTaskDirectory(input: {
     if (!input.reuseCwd) await mkdir(cwd, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "EEXIST") throw error;
     });
+    else if (input.recreateMissing) {
+      // The record survived but the folder did not (for example the instance
+      // moved hosts without its task folders): recreate it empty, never a
+      // replacement for a path that exists in another shape.
+      const created = await mkdir(cwd, { mode: 0o700 }).then(() => true, (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+        return false;
+      });
+      if (created && cwd === input.reuseCwd) {
+        logger.warn({ cwd, issueId: input.issueId, event: "missing_task_directory_recreated" },
+          "Task folder was missing on this host, so it was recreated empty");
+      }
+    }
     const stat = await lstat(cwd);
     if (!stat.isDirectory() || stat.isSymbolicLink() || await realpath(cwd) !== cwd) {
       throw new Error("Isolated task workspace path is not a private directory");
@@ -87,7 +103,8 @@ export async function isBoundIsolatedTaskDirectory(input: {
       workspace.mode !== "isolated_workspace" || workspace.strategyType !== "project_primary" ||
       workspace.providerType !== "local_fs" || !workspace.cwd || workspace.repoUrl || workspace.branchName) return false;
   try {
-    await materializeIsolatedTaskDirectory({ companyId: input.companyId, issueId: input.issueId, reuseCwd: workspace.cwd });
+    await materializeIsolatedTaskDirectory({ companyId: input.companyId, issueId: input.issueId, reuseCwd: workspace.cwd,
+      recreateMissing: true });
     return true;
   } catch {
     return false;
