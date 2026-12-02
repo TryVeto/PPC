@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { IssueStatus } from "./constants.js";
 import { maxStringLength } from "./validators/text.js";
 
 export const RUNNER_GOAL_MAX_OBJECTIVE_CHARS = 4_000;
@@ -70,6 +71,14 @@ export interface RunnerGoalSnapshot {
   updatedAt: string | null;
   completedAt: string | null;
   workingNow: boolean;
+}
+
+export type RunnerGoalGroup = "needs_you" | "needs_attention" | "running" | "paused" | "done";
+
+export interface RunnerGoalListItem extends RunnerGoalSnapshot {
+  issue: { id: string; identifier: string | null; title: string; status: IssueStatus };
+  agent: { id: string; name: string } | null;
+  group: RunnerGoalGroup;
 }
 
 export interface RunnerGoalProjection {

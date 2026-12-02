@@ -1,19 +1,24 @@
 import { notifyExternalConversationSettlement } from "./external-conversation-settlement-notifications.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import {
   agents,
   agentSessionGoalActions,
   agentTaskSessions,
+  approvals,
   heartbeatRuns,
+  issueApprovals,
+  issueThreadInteractions,
   issues,
 } from "@paperclipai/db";
+import { runnerGoalStatusSchema } from "@paperclipai/shared";
 import type {
   RunnerGoalActionAccepted,
   RunnerGoalActionRequest,
   RunnerGoalCapability,
+  RunnerGoalListItem,
   RunnerGoalPendingAction,
   RunnerGoalProjection,
   RunnerGoalSnapshot,
@@ -21,12 +26,17 @@ import type {
 import { queueLiveRunnerPrpCommand } from "../realtime/runner-prp-ws.js";
 import { dispatchLiveRunnerGoalControl } from "./runner-goal-control-broker.js";
 import { publishLiveEvent } from "./live-events.js";
+import { activeIssueInteractionCondition } from "./issue-question-context.js";
 
 const ACTIVE_RUN_STATUSES = ["queued", "scheduled_retry", "running"] as const;
 const OPEN_ACTION_STATUSES = ["pending", "delivering", "delivered"] as const;
 
 type AgentBinding = Pick<typeof agents.$inferSelect, "id" | "companyId" | "adapterType" | "adapterConfig">;
 type TaskSession = typeof agentTaskSessions.$inferSelect;
+
+function runnerGoalTaskCondition(issueId: string | SQL) {
+  return eq(agentTaskSessions.taskKey, issueId);
+}
 
 export class RunnerGoalConflictError extends Error {
   constructor(
@@ -163,7 +173,7 @@ function storedCapability(session: TaskSession | null, fallback: RunnerGoalCapab
   };
 }
 
-function storedGoal(session: TaskSession | null): RunnerGoalSnapshot | null {
+function storedGoal(session: Pick<TaskSession, "goalJson"> | null): RunnerGoalSnapshot | null {
   const goal = asRecord(session?.goalJson);
   if (!goal || typeof goal.objective !== "string" || typeof goal.status !== "string") return null;
   return {
@@ -179,6 +189,77 @@ function storedGoal(session: TaskSession | null): RunnerGoalSnapshot | null {
     completedAt: typeof goal.completedAt === "string" && goal.completedAt ? goal.completedAt : null,
     workingNow: goal.workingNow === true,
   };
+}
+
+export async function listRunnerGoals(db: Db, companyId: string, readCondition: SQL<boolean>): Promise<RunnerGoalListItem[]> {
+  const hasApproval = exists(db.select({ id: issueApprovals.approvalId }).from(issueApprovals)
+    .innerJoin(approvals, and(eq(approvals.id, issueApprovals.approvalId), eq(approvals.companyId, companyId)))
+    .where(and(eq(issueApprovals.companyId, companyId), eq(issueApprovals.issueId, issues.id),
+      eq(approvals.status, "pending"))));
+  const hasConfirmation = exists(db.select({ id: issueThreadInteractions.id }).from(issueThreadInteractions)
+    .where(and(eq(issueThreadInteractions.companyId, companyId), eq(issueThreadInteractions.issueId, issues.id),
+      eq(issueThreadInteractions.status, "pending"), isNull(issueThreadInteractions.addresseeAgentId),
+      inArray(issueThreadInteractions.kind, ["request_confirmation", "request_checkbox_confirmation"]),
+      activeIssueInteractionCondition())));
+
+  const rows = await db.selectDistinctOn([issues.id], {
+    issue: { id: issues.id, identifier: issues.identifier, title: issues.title, status: issues.status },
+    agent: { id: agents.id, name: agents.name },
+    completedAt: issues.completedAt,
+    cancelledAt: issues.cancelledAt,
+    issueUpdatedAt: issues.updatedAt,
+    goalJson: agentTaskSessions.goalJson,
+    goalStatus: agentTaskSessions.goalStatus,
+    goalObservedAt: agentTaskSessions.goalObservedAt,
+    sessionUpdatedAt: agentTaskSessions.updatedAt,
+    waitsOnHuman: sql<boolean>`(${hasApproval} or ${hasConfirmation})`,
+  }).from(agentTaskSessions)
+    .innerJoin(issues, and(eq(issues.companyId, agentTaskSessions.companyId),
+      runnerGoalTaskCondition(sql`${issues.id}::text`)))
+    .leftJoin(agents, and(eq(agents.id, agentTaskSessions.agentId), eq(agents.companyId, agentTaskSessions.companyId)))
+    .where(and(eq(agentTaskSessions.companyId, companyId), readCondition,
+      or(isNotNull(agentTaskSessions.goalJson), isNotNull(agentTaskSessions.goalStatus))))
+    .orderBy(issues.id,
+      desc(sql`coalesce(${issues.assigneeAgentId} = ${agents.id} and ${agents.adapterType} = ${agentTaskSessions.adapterType}, false)`),
+      desc(sql`coalesce(${agentTaskSessions.goalObservedAt}, ${agentTaskSessions.updatedAt})`),
+      desc(agentTaskSessions.id));
+
+  const now = Date.now();
+  const staleBefore = now - 6 * 60 * 60 * 1000;
+  const doneSince = now - 14 * 24 * 60 * 60 * 1000;
+  const items: { item: RunnerGoalListItem; sortAt: number }[] = [];
+  for (const row of rows) {
+    const snapshot = storedGoal(row);
+    const status = runnerGoalStatusSchema.safeParse(snapshot?.status ?? row.goalStatus);
+    if (!status.success) continue;
+    const observedAt = row.goalObservedAt?.toISOString() ?? null;
+    const goal = snapshot ?? {
+      objective: typeof row.goalJson?.objective === "string" ? row.goalJson.objective : row.issue.title,
+      status: status.data,
+      tokenBudget: null, tokensUsed: 0, elapsedSeconds: 0, iterations: 0, lastReason: null,
+      createdAt: null, updatedAt: observedAt, completedAt: null, workingNow: false,
+    };
+    const updatedAt = goal.updatedAt ?? observedAt ?? goal.createdAt ?? row.sessionUpdatedAt.toISOString();
+    const terminalAt = row.issue.status === "done" ? row.completedAt ?? row.issueUpdatedAt
+      : row.issue.status === "cancelled" ? row.cancelledAt ?? row.issueUpdatedAt : null;
+    let sortAt = Date.parse(updatedAt);
+    let group: RunnerGoalListItem["group"];
+    if (terminalAt || goal.status === "complete") {
+      sortAt = terminalAt?.getTime() ?? Date.parse(goal.completedAt ?? updatedAt);
+      if (sortAt < doneSince) continue;
+      group = "done";
+    } else if (row.issue.status === "blocked" || row.issue.status === "in_review" || goal.status === "blocked" || row.waitsOnHuman) {
+      group = "needs_you";
+    } else if (goal.status === "paused") {
+      group = "paused";
+    } else if (goal.status !== "active" || (!goal.workingNow && sortAt <= staleBefore)) {
+      group = "needs_attention";
+    } else {
+      group = "running";
+    }
+    items.push({ item: { ...goal, issue: { ...row.issue, status: row.issue.status as RunnerGoalListItem["issue"]["status"] }, agent: row.agent, group }, sortAt });
+  }
+  return items.sort((a, b) => b.sortAt - a.sortAt).map(({ item }) => item);
 }
 
 function pendingAction(action: string | null): RunnerGoalPendingAction | null {
@@ -308,7 +389,7 @@ export function runnerGoalService(
         eq(agentTaskSessions.companyId, companyId),
         eq(agentTaskSessions.agentId, binding.agent.id),
         eq(agentTaskSessions.adapterType, binding.agent.adapterType),
-        eq(agentTaskSessions.taskKey, issueId),
+        runnerGoalTaskCondition(issueId),
       )).orderBy(desc(agentTaskSessions.updatedAt)).limit(1).then((rows) => rows[0] ?? null),
       db.select({ id: heartbeatRuns.id }).from(heartbeatRuns).where(and(
         eq(heartbeatRuns.companyId, companyId),
@@ -381,7 +462,7 @@ export function runnerGoalService(
         eq(agentTaskSessions.companyId, companyId),
         eq(agentTaskSessions.agentId, request.agentId),
         eq(agentTaskSessions.adapterType, binding.agent!.adapterType),
-        eq(agentTaskSessions.taskKey, issueId),
+        runnerGoalTaskCondition(issueId),
       )).limit(1).for("update");
       if (!session) throw new RunnerGoalActionError("session_unavailable", "Agent task session is unavailable.");
 

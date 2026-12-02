@@ -1599,7 +1599,7 @@ async function startServerWithDatabaseTeardown(
   server.on("close", stopFinanceSync);
   // Linked Linear projects poll every few minutes; nothing runs until a project is linked by hand.
   const isProjectSyncPaused = () => isIdleTaskDrainActive() || isWarmStandby() || heartbeatSchedulerStopped;
-  const linearBridge = linearBridgeService(db);
+  const linearBridge = linearBridgeService(db, { heartbeat: accountingHeartbeat });
   const stopLinearBridgeSync = startLinearBridgeSync(db, { isPaused: isProjectSyncPaused, service: linearBridge });
   server.on("close", stopLinearBridgeSync);
   server.on("close", startRunFailureTickets(db, {

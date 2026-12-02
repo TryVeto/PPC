@@ -253,6 +253,7 @@ import {
 import { parseScopeFilter } from "../services/issue-visibility.js";
 import {
   runnerGoalService,
+  listRunnerGoals,
   RunnerGoalActionError,
   RunnerGoalConflictError,
 } from "../services/runner-goals.js";
@@ -9398,6 +9399,22 @@ export function issueRoutes(
       details: { name: removed.name, color: removed.color },
     });
     res.json(removed);
+  });
+
+  router.get("/companies/:companyId/runner-goals", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (isTaskBridgeKeyActor(req)) {
+      res.status(403).json({ error: "Task bridge keys cannot use company-wide issue list APIs" });
+      return;
+    }
+    const rows = await listRunnerGoals(db, companyId, await issueReadSqlCondition(db, req.actor));
+    const decisions = await access.decideReads(req.actor, rows.map(({ issue }) => ({
+      type: "issue" as const,
+      companyId,
+      issueId: issue.id,
+    })));
+    res.json(rows.filter((_, index) => decisions[index]?.allowed));
   });
 
   router.get("/issues/:id/runner-goal", async (req, res) => {

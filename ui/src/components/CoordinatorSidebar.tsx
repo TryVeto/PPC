@@ -24,6 +24,7 @@ import { HotkeyTooltip } from "./HotkeyTooltip";
 import { commandMenuKeys, navShortcutKeys, NEW_SESSION_ARIA_SHORTCUT, newSessionKeys } from "@/lib/nav-shortcuts";
 import { openCommandMenu } from "./SidebarRail";
 import { SidebarNavItem } from "./SidebarNavItem";
+import { GoalsNavItem } from "./GoalsNavItem";
 import { useRetroPendingCount } from "./RetrosNavItem";
 import { RecentTaskNavItem, recentTaskPathRef } from "./RecentTaskNavItem";
 import { SidebarSection } from "./SidebarSection";
@@ -250,6 +251,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
                 className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover/coordinator-new:opacity-100 group-focus-within/coordinator-new:opacity-100 pointer-coarse:opacity-100 hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"><Plus className="size-4" /></button>
             </div>;
           })}
+          <GoalsNavItem className="design-sidebar-item" />
           {orderedPins.length > 0 && <PinnedNavigationList key={`${companyId}:${userId}`} items={orderedPins} userId={userId} onReorder={pinnedNavigation.reorder} onUnpin={pinnedNavigation.toggle} />}
         </div>
         <Flyout open={moreOpen} onOpenChange={setMoreOpen}>

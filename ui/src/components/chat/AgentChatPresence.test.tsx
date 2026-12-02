@@ -11,7 +11,7 @@ vi.mock("@/lib/router", () => ({
   Link: ({ issuePrefetch: _issuePrefetch, ...props }: LinkProps & { issuePrefetch?: unknown }) => <Link {...props} />,
 }));
 
-const agent = { id: "agent-1", name: "Chief of Staff", companyId: "company-1" };
+const agent = { id: "agent-1", name: "Chief of Staff", companyId: "company-1", urlKey: "chief-of-staff" };
 
 describe("agent chat presence", () => {
   it.each([
@@ -32,7 +32,10 @@ describe("agent chat presence", () => {
     expect(markup).not.toContain("animate-");
   });
 
-  function renderHeader(...runs: Array<Pick<LiveRunForIssue, "agentId" | "status" | "issueId" | "startedAt">>) {
+  function renderHeader(
+    chatIssueId: string | null,
+    ...runs: Array<Pick<LiveRunForIssue, "agentId" | "status" | "issueId" | "startedAt">>
+  ) {
     const client = new QueryClient();
     client.setQueryData(queryKeys.liveRuns(agent.companyId), runs);
     client.setQueryData(queryKeys.issues.detail("task-1"), {
@@ -40,7 +43,7 @@ describe("agent chat presence", () => {
     });
     return renderToStaticMarkup(
       <QueryClientProvider client={client}>
-        <MemoryRouter><AgentChatHeader agent={agent} chatIssueId="chat-1" /></MemoryRouter>
+        <MemoryRouter><AgentChatHeader agent={agent} chatIssueId={chatIssueId} /></MemoryRouter>
       </QueryClientProvider>,
     );
   }
@@ -48,23 +51,28 @@ describe("agent chat presence", () => {
   const liveRun = { agentId: agent.id, status: "running", startedAt: "2026-12-01T12:00:00Z" };
 
   it("keeps the agent's name and links to the live task, even during a chat turn", () => {
-    const markup = renderHeader({ ...liveRun, issueId: "chat-1" }, { ...liveRun, issueId: "task-1" });
+    const markup = renderHeader("chat-1", { ...liveRun, issueId: "chat-1" }, { ...liveRun, issueId: "task-1" });
     expect(markup).toContain("Chief of Staff");
     expect(markup).toContain('href="/issues/VET-305"');
     expect(markup).toContain("Working on VET-305 · Review the rollout");
   });
 
   it.each([null, "chat-1"])("says Working when the active run has no visible task (%s)", issueId => {
-    const markup = renderHeader({ ...liveRun, issueId });
+    const markup = renderHeader("chat-1", { ...liveRun, issueId });
     expect(markup).toContain(">Working</div>");
-    expect(markup).not.toContain("href=");
+    expect(markup).not.toContain('href="/issues/');
   });
 
   it("says Idle for an agent with only queued work, even when a teammate is running", () => {
     const markup = renderHeader(
+      "chat-1",
       { ...liveRun, agentId: "teammate", issueId: "task-1" },
       { ...liveRun, status: "queued", startedAt: null, issueId: "task-1" },
     );
     expect(markup).toContain(">Idle</div>");
+  });
+
+  it("links to the agent's configuration before the first chat message", () => {
+    expect(renderHeader(null)).toMatch(/href="\/agents\/chief-of-staff\/configuration"[^>]*>Edit agent<\/a>/);
   });
 });

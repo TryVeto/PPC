@@ -78,6 +78,7 @@ function memoryStore(initialTasks: BridgeTask[] = [], labelNames: string[] = [])
       const t = task(id, {
         title: input.title, description: input.description, status: input.status, priority: input.priority,
         originKind: LINEAR_BRIDGE_ORIGIN_KIND, createdAt: new Date(clock += 1000),
+        hasAssignee: Boolean(input.assigneeAgentId),
       });
       tasks.set(id, t);
       return { ...t };
@@ -177,6 +178,36 @@ describe("parsing and matching", () => {
 });
 
 describe("initial import", () => {
+  it("routes only fresh, actionable imports whose source integration is Sentry", async () => {
+    const sentry = { integrationSourceType: "sentry", createdAt: "2026-11-03T00:00:00.000Z" };
+    const linear = fakeLinear([
+      linearIssue(1, sentry),
+      linearIssue(2, { labels: ["sentry"], createdAt: sentry.createdAt }),
+      linearIssue(3, { ...sentry, createdAt: "2026-11-01T00:00:00.000Z" }),
+      linearIssue(4, { ...sentry, state: state("st-triage") }),
+      linearIssue(5, { ...sentry, state: state("st-duplicate") }),
+      linearIssue(6, sentry),
+    ]);
+    const mem = memoryStore([task("matched", { description: "Existing task for ACME-6" })]);
+    const createTask = vi.spyOn(mem.store, "createTask");
+    const input = {
+      link: LINK, store: mem.store, client: linear.client,
+      sentryRouting: { assigneeAgentId: "repair-agent", createdAfter: new Date("2026-11-02T00:00:00Z") },
+    };
+
+    await runLinearBridgeSync({ ...input, dryRun: true });
+    expect(createTask).not.toHaveBeenCalled();
+
+    const result = await runLinearBridgeSync(input);
+    expect(result).toMatchObject({ create: 4, match: 1, skipped: 1, errors: [] });
+    expect(createTask.mock.calls.map(([issue]) => [issue.linearIssueId, issue.assigneeAgentId ?? null]))
+      .toEqual([["lin-issue-3", null], ["lin-issue-1", "repair-agent"], ["lin-issue-2", null], ["lin-issue-4", null]]);
+    expect(mem.tasks.get("matched")?.hasAssignee).toBe(false);
+    expect(linear.mutations()).toEqual([]);
+    await runLinearBridgeSync(input);
+    expect(createTask).toHaveBeenCalledTimes(4);
+  });
+
   function fixture() {
     const linear = fakeLinear([
       linearIssue(1, { labels: ["Bug", "Customer"], comments: [{ id: "lc-1", body: "First note", createdAt: "2026-10-02T00:00:00.000Z", authorName: "Avery Chen" }] }),
@@ -432,7 +463,10 @@ describe("what the bridge can never do", () => {
   it("pages through a project's issues, archived ones included", async () => {
     const request = vi.fn(async (body: { query: string; variables?: Record<string, unknown> }) => {
       const after = body.variables?.after;
-      const node = (id: string) => ({ id, identifier: id, title: id, url: "u", updatedAt: "x", createdAt: "x", state: null });
+      const node = (id: string) => ({
+        id, identifier: id, title: id, url: "u", updatedAt: "x", createdAt: "x", state: null,
+        integrationSourceType: id === "a" ? "sentry" : null,
+      });
       return after
         ? { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node("b")] } }
         : { issues: { pageInfo: { hasNextPage: true, endCursor: "c1" }, nodes: [node("a")] } };
@@ -440,7 +474,9 @@ describe("what the bridge can never do", () => {
     const client = createLinearBridgeClient("k", request);
     const issues = await client.listProjectIssues("proj");
     expect(issues.map((i) => i.id)).toEqual(["a", "b"]);
+    expect(issues.map((i) => i.integrationSourceType)).toEqual(["sentry", null]);
     expect(request.mock.calls[0]![0].query).toContain("includeArchived: true");
+    expect(request.mock.calls[0]![0].query).toContain("integrationSourceType");
     expect(request.mock.calls[0]![0].variables).toEqual({ projectId: "proj", after: null });
   });
 

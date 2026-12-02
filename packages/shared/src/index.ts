@@ -34,6 +34,8 @@ export {
   type RunnerGoalPendingAction,
   type RunnerGoalCapability,
   type RunnerGoalSnapshot,
+  type RunnerGoalGroup,
+  type RunnerGoalListItem,
   type RunnerGoalProjection,
   type RunnerGoalActionRequest,
   type RunnerGoalActionAccepted,
