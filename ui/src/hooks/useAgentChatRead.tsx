@@ -20,7 +20,8 @@ export function AgentChatReadProvider({ issueId, companyId, userId, children }: 
   const connection = useConnectivityStore();
   const [error, setError] = useState(false);
   const scope = useMemo(() => ({ active: true, pending: null as Seen | null, seenIds: new Set<string>(), sentAt: -Infinity,
-    busy: false, failures: 0, exhausted: false, retryTimer: null as ReturnType<typeof setTimeout> | null }), [issueId, companyId, userId]);
+    busy: false, failures: 0, exhausted: false, retryAfterUntil: 0,
+    retryTimer: null as ReturnType<typeof setTimeout> | null }), [issueId, companyId, userId]);
   const flush = useCallback(async function flush(): Promise<void> {
     if (!issueId || !scope.active || scope.busy || scope.retryTimer !== null || scope.exhausted) return;
     scope.busy = true;
@@ -36,8 +37,10 @@ export function AgentChatReadProvider({ issueId, companyId, userId, children }: 
           if (scope.failures >= 3) setError(true);
           if (retryable) {
             const delay = Math.min(30_000, 500 * 3 ** (scope.failures - 1));
+            const retryAfterMs = cause instanceof ApiError ? cause.retryAfterMs ?? 0 : 0;
+            scope.retryAfterUntil = Date.now() + retryAfterMs;
             scope.retryTimer = setTimeout(() => { scope.retryTimer = null; void flush(); },
-              Math.max(delay, cause instanceof ApiError ? cause.retryAfterMs ?? 0 : 0));
+              Math.max(delay, retryAfterMs));
           } else {
             scope.exhausted = true;
           }
@@ -72,13 +75,23 @@ export function AgentChatReadProvider({ issueId, companyId, userId, children }: 
       scope.exhausted = false;
       void flush();
     };
-    const stopRecovery = connection.onRecover(retry);
-    window.addEventListener("online", retry);
+    const recover = () => {
+      if (document.visibilityState !== "visible" || !scope.active || !scope.pending) return;
+      if (scope.retryTimer !== null) {
+        if (Date.now() < scope.retryAfterUntil) return;
+        clearTimeout(scope.retryTimer);
+        scope.retryTimer = null;
+      }
+      scope.exhausted = false;
+      void flush();
+    };
+    const stopRecovery = connection.onRecover(recover);
+    window.addEventListener("online", recover);
     window.addEventListener("focus", retry);
     document.addEventListener("visibilitychange", retry);
     return () => {
       stopRecovery();
-      window.removeEventListener("online", retry);
+      window.removeEventListener("online", recover);
       window.removeEventListener("focus", retry);
       document.removeEventListener("visibilitychange", retry);
     };
