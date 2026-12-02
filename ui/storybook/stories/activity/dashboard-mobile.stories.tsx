@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { AttentionFeed, AttentionItem } from "@paperclipai/shared";
 import { expect, waitFor, within } from "storybook/test";
-import { installFixtureApi } from "../../support/capability-gaps/api";
-import { storybookEmptyCostSummary } from "../../fixtures/paperclipData";
+import { prepareFixtureApi } from "../../support/capability-gaps/api";
+import { storybookAuthSession, storybookEmptyCostSummary } from "../../fixtures/paperclipData";
 import { Layout } from "@/components/Layout";
 import { Route, Routes } from "@/lib/router";
 import CombinedDashboard from "@/pages/CombinedDashboard";
@@ -28,6 +28,7 @@ function attentionItem(
         ? { ...issue, kind: "decision", id: `decision-${id}`, href: `/PAP/decisions?decisionId=decision-${id}` }
         : issue,
     relatedIssue: issue, dismissal: null, obligationKey: null, obligationLeadId: null, detail: null,
+    audience: { kind: "user", userId: storybookAuthSession.user!.id, reason: "addressee" },
     decisionVerbs: [], inlineResolvable: false, activityAt: minutesAgo(minutes), createdAt: minutesAgo(minutes), updatedAt: minutesAgo(minutes),
   } as unknown as AttentionItem;
 }
@@ -70,8 +71,9 @@ const meta = {
   id: "activity-dashboard-mobile",
   title: "Oversight and operation/Dashboards and audit trails/Dashboard (Mobile)",
   component: RoutedDashboardPage,
-  beforeEach: () => installFixtureApi([
-    { path: `/api/companies/${companyId}/attention`, read: attentionFeed },
+  beforeEach: () => prepareFixtureApi([
+    { path: `/api/companies/${companyId}/attention`, read: ({ url }) =>
+      url.searchParams.get("view") === "mine" ? attentionFeed() : { ...attentionFeed(), items: [] } },
     { path: `/api/companies/${companyId}/costs/summary`, read: () => storybookEmptyCostSummary },
     { path: `/api/companies/${companyId}/costs/by-agent`, read: () => [] },
     { path: `/api/companies/${companyId}/costs/by-project`, read: () => [] },

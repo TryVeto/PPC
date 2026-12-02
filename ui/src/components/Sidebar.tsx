@@ -126,7 +126,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   const [conversationsOpen, setConversationsOpen] = useState(true);
   const [trackOpen, setTrackOpen] = useState(true);
 
-  const chatItem = <SidebarNavItem to="/chats" label="Agents" icon={MessageCircle} statusIndicator={<WorkStatusIndicator status={agentTotal} />} shortcut={navShortcutKeys("chats")} />;
+  const chatItem = <SidebarNavItem to="/chats" label="Chat" icon={MessageCircle} statusIndicator={<WorkStatusIndicator status={agentTotal} />} shortcut={navShortcutKeys("chats")} />;
   // Sessions: work threads with agents (tasks with an agent), Craft-style.
   const sessionsItem = <SidebarNavItem to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />;
   const tasksItem = <SidebarNavItem to="/issues" label="Tasks" icon={CircleCheck} shortcut={navShortcutKeys("tasks")} />;

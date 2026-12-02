@@ -10,7 +10,7 @@
  *       running (teal) execution is underway
  *       done   (green)  finished, and nothing else
  *       failed (red)    blocked, errored or failed
- *     Everything else is grey. "To do" is not a warning, so it is grey.
+ *     Inactive states and ordinary content are grey.
  *   - Three ink steps. The third (ink-3) is for non-essential text only.
  *   - A section is one flat panel: a 1px border, radius 12, no shadow, a
  *     plain header row, rows split by hairlines. No cards in cards.

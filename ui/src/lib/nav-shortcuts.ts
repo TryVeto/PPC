@@ -38,7 +38,7 @@ export const NAV_SHORTCUTS: readonly NavShortcut[] = [
   { id: "loops", key: "l", label: "Routines", path: "/routines" },
   { id: "overview", key: "a", label: "Overview", path: "/overview" },
   { id: "files", key: "f", label: "Artifacts", path: "/artifacts" },
-  { id: "chats", key: "m", label: "Agents", path: "/chats" },
+  { id: "chats", key: "m", label: "Chat", path: "/chats" },
   { id: "sessions", key: "o", label: "Sessions", path: "/sessions" },
   { id: "agents", key: "e", label: "All agents", path: "/agents" },
   { id: "settings", key: "s", label: "Settings", path: "/company/settings" },

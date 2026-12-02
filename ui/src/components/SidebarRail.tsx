@@ -127,7 +127,7 @@ export function SidebarRail() {
           <SidebarNavItem
             compact
             to="/chats"
-            label="Agents"
+            label="Chat"
             icon={MessageCircle}
             statusIndicator={<WorkStatusIndicator status={agentTotal} dot />}
             shortcut={navShortcutKeys("chats")}

@@ -211,7 +211,7 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
     { to: "/home", label: "Home", shortcut: "home", icon: House, group: "main" },
     { to: "/overview#needs-you", label: "Needs you", shortcut: "inbox", icon: Inbox, group: "main", badge: attentionCount, badgeLabel: "need attention" },
     { to: "/issues", label: "Tasks", shortcut: "tasks", icon: CircleCheck, group: "main" },
-    { to: "/chats", label: "Agents", shortcut: "chats", icon: MessageCircle, group: "main", badge: work.agentTotal.needsAttention, badgeLabel: "need attention" },
+    { to: "/chats", label: "Chat", shortcut: "chats", icon: MessageCircle, group: "main", badge: work.agentTotal.needsAttention, badgeLabel: "need attention" },
     { to: "/sessions", label: "Sessions", shortcut: "sessions", icon: MessagesSquare, group: "main", badge: work.sessionTotal.needsAttention, badgeLabel: "need attention" },
     ...(showResponsibilities ? [{ to: "/responsibilities", label: "Responsibilities", icon: Compass, group: "main" as const }] : []),
     { to: "/wiki", label: "Wiki", icon: BookOpen, group: "main" },
@@ -241,7 +241,6 @@ export function CoordinatorSidebar({ children }: { children?: ReactNode }) {
             const status = navStatus(to);
             const row = <SidebarNavItem key={to} to={to} label={label} icon={icon}
               className={to === "/issues" ? "design-sidebar-item pr-9" : "design-sidebar-item"}
-              active={to === "/overview#needs-you" ? location.hash === "#needs-you" : undefined}
               shortcut={shortcut ? navShortcutKeys(shortcut) : undefined} badge={status ? undefined : badge} badgeLabel={badgeLabel} badgeStyle={badgeStyle}
               statusIndicator={status && <WorkStatusIndicator status={status} dot={badgeStyle === "dot"} />} />;
             if (to !== "/issues") return row;

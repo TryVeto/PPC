@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { NavLink } from "@/lib/router";
+import { NavLink, useLocation } from "@/lib/router";
 import type { IssueNavigationPrefetchHandlers } from "@/hooks/useIssueNavigationPrefetch";
 import { SIDEBAR_SCROLL_RESET_STATE } from "../lib/navigation-scroll";
 import { cn } from "../lib/utils";
@@ -79,6 +79,9 @@ export function SidebarNavItem({
   compact = false,
 }: SidebarNavItemProps) {
   const { isMobile, setSidebarOpen } = useSidebar();
+  const { hash } = useLocation();
+  const matchesSection = to === "/overview#needs-you" ? hash === "#needs-you"
+    : to === "/overview" ? hash !== "#needs-you" : true;
   const hasBadge = badge != null && badge > 0;
   const hasLive = liveCount != null && liveCount > 0;
   const showIconSlot = Boolean(iconNode || Icon || alert);
@@ -105,11 +108,12 @@ export function SidebarNavItem({
           state={SIDEBAR_SCROLL_RESET_STATE}
           end={end}
           {...linkHandlers}
+          aria-current={matchesSection ? "page" : false}
           aria-label={srStatus ? `${label}, ${srStatus}` : label}
           className={({ isActive }) =>
             cn(
               "relative flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors",
-              (active ?? isActive)
+              (active ?? (isActive && matchesSection))
                 ? "bg-sidebar-accent text-sidebar-accent-foreground"
                 : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               className,
@@ -137,6 +141,7 @@ export function SidebarNavItem({
       state={SIDEBAR_SCROLL_RESET_STATE}
       end={end}
       {...linkHandlers}
+      aria-current={matchesSection ? "page" : false}
       onClick={() => { if (isMobile) setSidebarOpen(false); }}
       className={({ isActive }) =>
         cn(
@@ -145,7 +150,7 @@ export function SidebarNavItem({
           // with the organization avatar above. Rows with hover menus
           // (agents/projects) reserve extra right padding via className.
           "flex min-h-8 items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 text-left text-(length:--text-compact) font-medium transition-colors pointer-coarse:min-h-10",
-          (active ?? isActive)
+          (active ?? (isActive && matchesSection))
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
           className,

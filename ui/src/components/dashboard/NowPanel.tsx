@@ -180,7 +180,7 @@ export function NeedsYouPanel({ companyId }: { companyId: string }) {
   const attentionFeed = useAttentionViewFeed(companyId, "mine", { refetchInterval: 60_000 });
   const needsYou = useMemo(() => needsYouItems(attentionFeed.data?.items), [attentionFeed.data?.items]);
   return (
-    <Panel title="Needs you" className="border-(--rf-held)/30" right={
+    <Panel title="Needs you" className="border-(--rf-held)/30 bg-card" right={
       <Link to="/inbox/closed" className="inline-flex min-h-10 shrink-0 items-center text-xs text-muted-foreground hover:underline">History</Link>
     }>
       <div className="border-t border-border">
@@ -199,12 +199,12 @@ export function NeedsYouPanel({ companyId }: { companyId: string }) {
                   <li key={item.id}>
                     <Link to={href}
                       disableIssueQuicklook
-                      className="grid min-h-10 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2 text-sm text-inherit no-underline transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+                      className="flex min-h-10 min-w-0 items-center justify-between gap-3 px-4 py-2 text-sm text-inherit no-underline transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
                     >
                       <span className="truncate font-medium" title={title}>{title}</span>
                       {dateLabel
-                        ? <time className="whitespace-nowrap text-xs tabular-nums text-muted-foreground" dateTime={item.activityAt} title={date.toLocaleString()}>{dateLabel}</time>
-                        : <span aria-label="Date unavailable" className="text-xs text-muted-foreground">—</span>}
+                        ? <time className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground" dateTime={item.activityAt} title={date.toLocaleString()}>{dateLabel}</time>
+                        : <span aria-label="Date unavailable" className="shrink-0 text-xs text-muted-foreground">—</span>}
                     </Link>
                   </li>
                 );
