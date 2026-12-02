@@ -6,7 +6,6 @@ import {
   Circle,
   CircleDashed,
   CircleDot,
-  CirclePlay,
   Clock,
   CloudOff,
   GitMerge,
@@ -60,7 +59,7 @@ const EXTERNAL_OBJECT_ICON_KEYS: Record<string, LucideIcon> = {
   "git-merge": GitMerge,
   "git-pull-request": GitPullRequest,
   key: KeyRound,
-  loader: CirclePlay,
+  loader: Circle,
   "x-circle": XCircle,
 };
 

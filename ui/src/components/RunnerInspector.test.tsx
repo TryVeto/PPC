@@ -476,6 +476,7 @@ describe("RunnerInspector", () => {
         .find((button) => button.textContent?.includes("Delete trace"))
         ?.click(),
     );
+    await flush();
     expect(deleteMock).toHaveBeenCalledWith("run-1");
     expect(container.textContent).not.toContain("Reveal exact frame");
     expect(container.textContent).not.toContain("Download exact trace");
