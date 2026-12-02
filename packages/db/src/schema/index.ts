@@ -324,3 +324,4 @@ export { linearProjectLinks, linearIssueSyncs, linearCommentSyncs } from "./line
 
 export { retroPrompts, retros, retroSuggestions, retroChangeBatches } from "./retros.js";
 export { wikiPages } from "./wiki_pages.js";
+export { companyJobTypeModels } from "./company_job_type_models.js";
