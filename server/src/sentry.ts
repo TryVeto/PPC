@@ -198,12 +198,16 @@ function captureSlowWarning(message: string, context: SentryCaptureContext): voi
   }
 }
 
-export function captureSlowApiRequest(method: string, routePattern: string, totalMs: number): void {
+export type SlowApiRequestOutcome = "finished" | "closed" | "pending";
+
+export function captureSlowApiRequest(
+  method: string, routePattern: string, totalMs: number, outcome: SlowApiRequestOutcome = "finished",
+): void {
   if (!sentryHandle || totalMs <= slowApiRequestThreshold()) return;
   captureSlowWarning(`Slow API request: ${method} ${routePattern}`, {
     fingerprint: ["slow-api-request", method, routePattern],
     tags: { event_kind: "slow_api_request", http_method: method, route_pattern: routePattern },
-    contexts: { slow_api_request: { total_ms: Math.round(totalMs) } },
+    contexts: { slow_api_request: { total_ms: Math.round(totalMs), outcome } },
   });
 }
 

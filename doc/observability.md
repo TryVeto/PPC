@@ -191,8 +191,14 @@ current startup stage and includes the name and elapsed time of the active
 host preparation step when available. If first activity reaches the server before a delayed
 warning timer, Paperclip groups the measured start by the longest recorded
 preparation phase. Both use the tag `event_kind:slow_agent_start`.
-Completed API requests over 5 seconds also generate warnings, grouped by
-method and matched route template, with live streams and log tails excluded.
+API requests over 5 seconds generate warnings when they finish or close
+prematurely. A request that is still open at 30 seconds (or just beyond a
+configured threshold of 30 seconds or more) can also warn while pending,
+without a second warning when it ends. The `slow_api_request` context records
+the elapsed time and `finished`, `closed`, or `pending` outcome. Warnings use
+the method and matched route template; a pending or closed request without a
+safe match uses `/api/[unmatched]`. Known live streams, log tails, and responses
+identified as attachments are excluded.
 Override these defaults with `PAPERCLIP_SENTRY_SLOW_START_MS` and
 `PAPERCLIP_SENTRY_SLOW_REQUEST_MS`, respectively.
 
