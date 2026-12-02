@@ -100,6 +100,13 @@ vi.mock("./Sidebar", () => ({
   Sidebar: () => <nav data-testid="global-workspace-sidebar">Global Workspace Sidebar</nav>,
 }));
 
+vi.mock("./SidebarRail", () => ({
+  SidebarRail: function TestSidebarRail() {
+    const { toggleCollapsed } = useSidebarRail();
+    return <button id="expand-rail" onClick={toggleCollapsed}>Expand sidebar</button>;
+  },
+}));
+
 vi.mock("./AgentContextualSidebar", () => ({
   AgentContextualSidebar: ({ agentRef }: { agentRef: string }) => (
     <div data-testid="agent-contextual-sidebar">Agent Sidebar: {agentRef}</div>
@@ -169,12 +176,10 @@ vi.mock("./BoardDialogs", () => ({ BoardDialogs: () => null }));
 vi.mock("./CloudTrialGate", () => ({ CloudTrialGate: () => null }));
 
 function RailTestPage() {
-  const { toggleCollapsed } = useSidebarRail();
   return <>
     <Link id="go-to-agents" to="/PAP/chats">Agents</Link>
     <Link id="go-to-chat" to="/PAP/chats/chief-of-staff">Chief of Staff</Link>
     <Link id="leave-agents" to="/PAP/home">Home</Link>
-    <button id="toggle-rail" onClick={toggleCollapsed}>Toggle workspace navigation</button>
   </>;
 }
 
@@ -235,7 +240,7 @@ describe("Layout mobile drawer & contextual navigation", () => {
     expect(collapsed()).toBe(initiallyCollapsed);
     await click("#go-to-agents");
     expect(collapsed()).toBe(true);
-    await click("#toggle-rail");
+    await click("#expand-rail");
     expect(collapsed()).toBe(false);
     await click("#go-to-chat");
     expect(collapsed()).toBe(false);
