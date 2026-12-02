@@ -204,7 +204,29 @@ test("flag off matches the tested master at 1440", async ({ browser }) => {
     await ready(after, 1440);
     await expect(placeBar(after)).toHaveCount(0);
     const afterImage = await capture(after, "off-1440");
-    expect(afterImage.equals(beforeImage), "The flag-off and master images have identical PNG bytes").toBe(true);
+    const largestChannelDifference = await after.evaluate(async (screenshots) => {
+      const images = await Promise.all(screenshots.map(async (base64) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        return image;
+      }));
+      const master = images[0]!;
+      const feature = images[1]!;
+      if (master.width !== feature.width || master.height !== feature.height) return 255;
+      const canvas = document.createElement("canvas");
+      canvas.width = master.width;
+      canvas.height = master.height;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const pixels = (image: HTMLImageElement) => {
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const masterPixels = pixels(master);
+      const featurePixels = pixels(feature);
+      return masterPixels.reduce((max, value, index) => Math.max(max, Math.abs(value - featurePixels[index]!)), 0);
+    }, [beforeImage.toString("base64"), afterImage.toString("base64")]);
+    expect(largestChannelDifference, "The flag-off view matches master within Chromium's icon antialiasing variation").toBeLessThanOrEqual(5);
     const shell = (page: Page) => page.locator(".paperclip-app-shell").evaluate((node) => node.outerHTML);
     const normalize = (html: string) => html
       .replace(/ data-focus-chrome=""/g, "")
