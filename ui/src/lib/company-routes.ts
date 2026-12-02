@@ -1,4 +1,5 @@
 const BOARD_ROUTE_ROOTS = new Set([
+  "home",
   "dashboard",
   "dashboard-preview",
   "overview",
@@ -11,6 +12,8 @@ const BOARD_ROUTE_ROOTS = new Set([
   "agents",
   "chats",
   "channels",
+  "rooms",
+  "standup",
   "sessions",
   "apps",
   "projects",
@@ -21,6 +24,8 @@ const BOARD_ROUTE_ROOTS = new Set([
   "wiki",
   "routines",
   "goals",
+  "ideas",
+  "retros",
   "artifacts",
   "tools",
   "approvals",

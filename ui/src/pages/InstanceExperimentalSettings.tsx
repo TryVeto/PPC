@@ -154,22 +154,43 @@ function ExperimentalToggleCard({
 function FeatureFlagsHeader() {
   return (
     <SettingsPageHeader
-      title="Feature flags"
+      title="Experimental"
       description="Paperclip's own flags: features that are still being tried out before they become the default. Changes save as you flip them."
     />
   );
 }
 
-function PersonalWorkspaceGroup() {
+function ChannelsFirstLayoutSetting() {
   const channelsFirst = useChannelsFirstLayout();
+  return (
+    <SettingsRow label="Channels-first layout" htmlFor="channels-first-layout"
+      description="Open Paperclip in Channels with a compact navigation rail and multi-pane Sessions. This browser only · Default off">
+      <ToggleSwitch id="channels-first-layout" checked={channelsFirst} onCheckedChange={setChannelsFirstLayout} />
+    </SettingsRow>
+  );
+}
+
+function PersonalWorkspaceGroup() {
   return (
     <SettingsGroup title="Just for you" testId="feature-flags-personal">
       <ClassicWorkspaceSetting key="personal-workspace" />
-      <SettingsRow label="Channels-first layout" htmlFor="channels-first-layout"
-        description="Try the Channels-first pane layout in Sessions. This browser only · Default off">
-        <ToggleSwitch id="channels-first-layout" checked={channelsFirst} onCheckedChange={setChannelsFirstLayout} />
-      </SettingsRow>
+      <ChannelsFirstLayoutSetting />
     </SettingsGroup>
+  );
+}
+
+export function PersonalExperimentalSettings() {
+  const { setBreadcrumbs } = useBreadcrumbs();
+  useEffect(() => {
+    setBreadcrumbs([{ label: "Settings", href: "/company/settings" }, { label: "Experimental" }]);
+  }, [setBreadcrumbs]);
+  return (
+    <SettingsPage>
+      <SettingsPageHeader title="Experimental" />
+      <SettingsGroup title="Just for you">
+        <ChannelsFirstLayoutSetting />
+      </SettingsGroup>
+    </SettingsPage>
   );
 }
 
@@ -182,7 +203,7 @@ export function InstanceExperimentalSettings() {
   useEffect(() => {
     setBreadcrumbs([
       { label: "Settings", href: "/company/settings" },
-      { label: "Feature flags" },
+      { label: "Experimental" },
     ]);
   }, [setBreadcrumbs]);
 

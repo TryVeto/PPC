@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HISTORY_SHORTCUTS, NAV_SHORTCUTS, modKeyLabel, newSessionKeys } from "@/lib/nav-shortcuts";
 
@@ -14,7 +15,7 @@ export interface ShortcutSection {
   shortcuts: ShortcutEntry[];
 }
 
-export function buildSections(): ShortcutSection[] {
+export function buildSections(channelsFirst = false): ShortcutSection[] {
   return [
     {
       title: "Global",
@@ -42,7 +43,11 @@ export function buildSections(): ShortcutSection[] {
       title: "Go to",
       shortcuts: NAV_SHORTCUTS.map((shortcut) => ({
         keys: ["g", shortcut.key],
-        label: shortcut.label,
+        label: channelsFirst && shortcut.id === "home" ? "Channels"
+          : channelsFirst && shortcut.id === "overview" ? "Inbox"
+          : channelsFirst && shortcut.id === "chats" ? "Agent chats"
+          : channelsFirst && shortcut.id === "agents" ? "Agents"
+          : shortcut.label,
       })),
     },
     {
@@ -99,7 +104,8 @@ export function KeyCap({ children }: { children: string }) {
 }
 
 export function KeyboardShortcutsCheatsheetContent() {
-  const sections = buildSections();
+  const channelsFirst = useChannelsFirstLayout();
+  const sections = buildSections(channelsFirst);
   return (
     <>
       <div className="divide-y divide-border border-t border-border">

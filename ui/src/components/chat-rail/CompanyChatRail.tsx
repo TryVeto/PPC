@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { History, MessageCircle, X } from "lucide-react";
@@ -28,7 +29,8 @@ export function CompanyChatRailLayout({ children }: { children: ReactNode }) {
   const { isMobile } = useSidebar();
   const { enabled } = useAgentChatEnabled();
   const companyId = selectedCompany?.issuePrefix.toUpperCase() === companyPrefix?.toUpperCase() ? selectedCompany?.id : null;
-  const showRail = !!companyId && current && enabled && !isMobile;
+  const channelsFirst = useChannelsFirstLayout();
+  const showRail = !channelsFirst && !!companyId && current && enabled && !isMobile;
   return (
     <div className={showRail ? "flex h-dvh flex-col [&_[data-floating-chat-history]]:hidden" : "contents"}>
       <div className={showRail ? "min-h-0 flex-1 [&>.paperclip-app-shell]:h-full" : "contents"}>{children}</div>

@@ -1,3 +1,6 @@
+import { useResolvedViewerId } from "@/hooks/useResolvedViewerId";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { useSidebarRail } from "@/hooks/useSidebarRail";
 import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { modKeyLabel } from "@/lib/nav-shortcuts";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -1078,6 +1081,9 @@ function NewChannelDialog({ open, onOpenChange, companyId }: { open: boolean; on
 }
 
 export function Channels() {
+  const channelsFirst = useChannelsFirstLayout();
+  const { userId } = useResolvedViewerId({ enabled: channelsFirst });
+  const { collapsed, toggleCollapsed } = useSidebarRail();
   const params = useParams<{ section?: string; id?: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -1197,14 +1203,19 @@ export function Channels() {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col md:flex-row">
-      {section !== "threads" && section !== "chats" && (
+    <div className={cn("flex h-full min-h-0 w-full", channelsFirst ? "flex-row" : "flex-col md:flex-row")}>
+      {!channelsFirst && section !== "threads" && section !== "chats" && (
         <nav aria-label="Channel views" className="flex shrink-0 gap-1 border-b border-border px-3 py-2 md:hidden">
           <Link to="/channels/chats" className={rowButton}>Chats</Link>
           <Link to="/channels/threads" className={rowButton}>Threads</Link>
         </nav>
       )}
-      <ChannelsSidebar
+      {(!channelsFirst || !collapsed) && <ChannelsSidebar
+        channelsFirst={channelsFirst}
+        viewerId={userId}
+        onNavigate={channelsFirst ? () => {
+          if (window.matchMedia("(width < 900px)").matches) toggleCollapsed();
+        } : undefined}
         companyId={selectedCompanyId}
         channels={channels}
         agents={agentsQuery.data ?? []}
@@ -1214,8 +1225,8 @@ export function Channels() {
         unreadCount={unreadQuery.data?.length ?? 0}
         onNewThread={newThread}
         onNewChannel={() => setCreatingChannel(true)}
-      />
-      {section === "chats" ? <div className="hidden min-w-0 flex-1 md:flex">{content}</div> : content}
+      />}
+      {section === "chats" && !channelsFirst ? <div className="hidden min-w-0 flex-1 md:flex">{content}</div> : content}
       <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} companyId={selectedCompanyId} />
     </div>
   );

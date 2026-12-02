@@ -520,6 +520,14 @@ The Channels sidebar opens existing agent chats. Its presence dots use the agent
 
 Use **Also send to #channel** when a reply belongs in the channel timeline. The timeline shows the reply with a link to its place in the thread.
 
+**Channels-first layout** in Settings → Experimental is off by default and applies
+to the current browser. It opens the workspace in Channels, moves Overview’s
+entry point to Inbox, and gives each section a collapsible sidebar beside the
+workspace rail. Use Command+Backslash (Control+Backslash elsewhere) to show or
+hide that sidebar. The command palette keeps Sessions and the secondary pages
+available. Channel stars in this layout are saved in the current browser for the
+signed-in person and company.
+
 ### Slack task progress
 
 Slack threads reuse one editable progress message for each active run. Native

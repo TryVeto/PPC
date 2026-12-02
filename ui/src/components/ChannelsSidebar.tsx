@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { StarToggle } from "./StarToggle";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Bookmark, Compass, Hash, Inbox, Plus, SquarePlus } from "lucide-react";
 import type { Agent, Channel, ChannelThreadsInboxCursor } from "@paperclipai/shared";
@@ -27,7 +29,7 @@ export function relativeTime(iso: string | null) {
 export const rowButton =
   "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=true]:bg-accent aria-[current=true]:text-foreground";
 
-function ThreadsInbox({ companyId, selectedId }: { companyId: string; selectedId: string | null }) {
+function ThreadsInbox({ companyId, selectedId, onNavigate }: { companyId: string; selectedId: string | null; onNavigate?: () => void }) {
   const inbox = useInfiniteQuery({
     queryKey: ["channels", "threads", companyId, "inbox"],
     queryFn: ({ pageParam, signal }) => channelsApi.threadsInbox(companyId, pageParam, { signal }),
@@ -41,6 +43,7 @@ function ThreadsInbox({ companyId, selectedId }: { companyId: string; selectedId
         <Link
           key={thread.id}
           to={`/channels/threads/${thread.id}`}
+          onClick={onNavigate}
           aria-current={thread.id === selectedId ? "page" : undefined}
           className="flex flex-col gap-1 rounded-lg px-2.5 py-2 text-sm hover:bg-accent aria-[current=page]:bg-accent"
         >
@@ -65,6 +68,62 @@ function ThreadsInbox({ companyId, selectedId }: { companyId: string; selectedId
   );
 }
 
+function ChannelRows({ channels, currentChannelId, onNavigate, starsKey }: {
+  channels: Channel[];
+  currentChannelId: string | null;
+  onNavigate?: () => void;
+  starsKey: string | null;
+}) {
+  const [starredIds, setStarredIds] = useState(() => {
+    try {
+      const saved: unknown = starsKey ? JSON.parse(localStorage.getItem(starsKey) ?? "[]") : [];
+      if (Array.isArray(saved)) return new Set(saved.filter((id): id is string => typeof id === "string"));
+    } catch { /* No stored stars are available. */ }
+    return new Set<string>();
+  });
+  const starred: Channel[] = [];
+  const rest: Channel[] = [];
+  for (const channel of channels) {
+    (starredIds.has(channel.id) ? starred : rest).push(channel);
+  }
+  const navigate = useNavigate();
+
+  function setStarred(id: string, value: boolean) {
+    const next = new Set(starredIds);
+    if (value) next.add(id);
+    else next.delete(id);
+    try {
+      if (starsKey) localStorage.setItem(starsKey, JSON.stringify([...next]));
+    } catch { /* Keep the current browser view usable without storage. */ }
+    setStarredIds(next);
+  }
+
+  const renderChannel = (channel: Channel) => {
+    const unread = channel.unreadThreadCount > 0;
+    return (
+      <div key={channel.id} className="group flex min-w-0 items-center">
+        <button type="button" aria-current={channel.id === currentChannelId}
+          onClick={() => { navigate(`/channels/c/${channel.id}`); onNavigate?.(); }}
+          className={cn(rowButton, "min-w-0")}>
+          <Hash className="size-4 shrink-0" />
+          <span className={cn("truncate", unread && "font-semibold text-foreground")}>{channel.name}</span>
+        </button>
+        {starsKey && <StarToggle resourceName={channel.name} starred={starredIds.has(channel.id)}
+          onToggle={(value) => setStarred(channel.id, value)} />}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col">
+      {starred.length > 0 && <h2 className="px-2.5 py-2 text-(length:--channels-first-type-micro) font-medium text-muted-foreground">Starred</h2>}
+      {starred.map(renderChannel)}
+      {rest.length > 0 && <h2 className="px-2.5 py-2 text-(length:--channels-first-type-micro) font-medium text-muted-foreground">Channels</h2>}
+      {rest.map(renderChannel)}
+    </div>
+  );
+}
+
 export function ChannelsSidebar({
   companyId,
   channels,
@@ -75,6 +134,9 @@ export function ChannelsSidebar({
   unreadCount,
   onNewThread,
   onNewChannel,
+  channelsFirst = false,
+  onNavigate,
+  viewerId,
 }: {
   companyId: string;
   channels: Channel[];
@@ -85,44 +147,53 @@ export function ChannelsSidebar({
   unreadCount: number;
   onNewThread: () => void;
   onNewChannel: () => void;
+  channelsFirst?: boolean;
+  viewerId?: string | null;
+  onNavigate?: () => void;
 }) {
   const navigate = useNavigate();
   const joined = channels.filter((c) => c.joined);
+  const starsKey = channelsFirst && viewerId ? `paperclip:channel-stars:${companyId}:${viewerId}` : null;
   return (
-    <aside className={cn(
+    <aside aria-label={channelsFirst ? "Channel list" : undefined} className={cn(
+      channelsFirst ? "channels-first-inner-sidebar flex min-h-0 flex-col px-3 py-2" : cn(
       "shrink-0 flex-col border-r border-border bg-muted/30 px-3 pb-3 pt-3 md:flex md:w-72",
       (section === "threads" && !selectedId) || section === "chats" ? "flex w-full" : "hidden",
+      ),
     )}>
       <nav aria-label="Channel views" className="mb-2 flex shrink-0 gap-1">
-        <Link to="/channels/chats" aria-current={section !== "threads"} className={rowButton}>Chats</Link>
-        <Link to="/channels/threads" aria-current={section === "threads"} className={rowButton}>Threads</Link>
+        <Link to="/channels/chats" onClick={onNavigate} aria-current={section !== "threads"} className={rowButton}>Chats</Link>
+        <Link to="/channels/threads" onClick={onNavigate} aria-current={section === "threads"} className={rowButton}>Threads</Link>
       </nav>
-      {section === "threads" ? <ThreadsInbox companyId={companyId} selectedId={selectedId} /> : (
+      {section === "threads" ? <ThreadsInbox companyId={companyId} selectedId={selectedId} onNavigate={onNavigate} /> : (
         <div className="flex min-h-0 flex-col overflow-y-auto">
           <button
             type="button"
-            onClick={onNewThread}
+            onClick={() => { onNewThread(); onNavigate?.(); }}
             className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent active:scale-[0.97]"
           >
             <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"><Plus className="size-[13px]" /></span>
             New thread
             <Kbd reveal keys="N" />
           </button>
-          <button type="button" aria-current={section === "unread" || section === "chats"} onClick={() => navigate("/channels/unread")} className={cn(rowButton, "mt-2")}>
+          <button type="button" aria-current={section === "unread" || section === "chats"} onClick={() => { navigate("/channels/unread"); onNavigate?.(); }} className={cn(rowButton, "mt-2")}>
             <Inbox className="size-[17px]" />Unread
             {unreadCount > 0 ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{unreadCount}</span> : null}
           </button>
-          <button type="button" aria-current={section === "saved"} onClick={() => navigate("/channels/saved")} className={rowButton}>
+          <button type="button" aria-current={section === "saved"} onClick={() => { navigate("/channels/saved"); onNavigate?.(); }} className={rowButton}>
             <Bookmark className="size-[17px]" />Saved
           </button>
-          <span className="mt-6 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Channels</span>
+          {!channelsFirst && <span className="mt-6 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Channels</span>}
           <button type="button" onClick={onNewChannel} className={rowButton}>
             <SquarePlus className="size-[17px]" />New channel
           </button>
-          <button type="button" aria-current={section === "browse"} onClick={() => navigate("/channels/browse")} className={rowButton}>
+          <button type="button" aria-current={section === "browse"} onClick={() => { navigate("/channels/browse"); onNavigate?.(); }} className={rowButton}>
             <Compass className="size-[17px]" />Browse channels
           </button>
-          <div className="flex flex-col">
+          {channelsFirst ? (
+            <ChannelRows key={starsKey ?? companyId} starsKey={starsKey} channels={joined}
+              currentChannelId={currentChannelId} onNavigate={onNavigate} />
+          ) : <div className="flex flex-col">
             {joined.map((channel) => {
               const unread = channel.unreadThreadCount > 0;
               return (
@@ -130,7 +201,7 @@ export function ChannelsSidebar({
                   key={channel.id}
                   type="button"
                   aria-current={channel.id === currentChannelId}
-                  onClick={() => navigate(`/channels/c/${channel.id}`)}
+                  onClick={() => { navigate(`/channels/c/${channel.id}`); onNavigate?.(); }}
                   className={rowButton}
                 >
                   <Hash className="size-[17px] shrink-0" />
@@ -139,14 +210,14 @@ export function ChannelsSidebar({
                 </button>
               );
             })}
-          </div>
+          </div>}
           {agents.length > 0 && (
             <>
               <h2 className="mt-4 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Agents</h2>
               {agents.map(agent => {
                 const reason = agentChatUnavailableReason(agent);
                 return (
-                  <Link key={agent.id} to={`/chats/${agentRouteRef(agent)}`} className={cn(rowButton, "shrink-0")}>
+                  <Link key={agent.id} to={`/chats/${agentRouteRef(agent)}`} onClick={onNavigate} className={cn(rowButton, "shrink-0")}>
                     <AgentAvatar agent={agent} size={20} />
                     <span className="truncate">{agent.name}</span>
                     <span

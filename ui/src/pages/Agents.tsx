@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useWorkStatus } from "@/context/WorkStatusContext";
 import { WorkStatusIndicator } from "@/components/WorkStatusIndicator";
 import { PrimaryAgentIndicator } from "@/components/primary-agent/PrimaryAgentPresentation";
@@ -211,16 +212,17 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
   const location = useLocation();
   const { isMobile } = useSidebar();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
+  const useRosterViews = useChannelsFirstLayout() || streamlinedUiEnabled;
   const pathSegment = location.pathname.split("/").pop() ?? "all";
   const requestedTab: FilterTab = isFilterTab(pathSegment) ? pathSegment : "all";
   const previewTasks = import.meta.env.DEV && new URLSearchParams(location.search).get("orgTasks") === "demo";
-  const [view, setView] = useState<AgentsView>(() => previewTasks ? "org" : streamlinedUiEnabled ? initialView : "org");
-  const forceListView = !streamlinedUiEnabled && isMobile;
+  const [view, setView] = useState<AgentsView>(() => previewTasks ? "org" : useRosterViews ? initialView : "org");
+  const forceListView = !useRosterViews && isMobile;
   const effectiveView: AgentsView = forceListView ? "list" : view;
 
   useEffect(() => {
-    setView(previewTasks ? "org" : streamlinedUiEnabled ? initialView : "org");
-  }, [initialView, streamlinedUiEnabled, previewTasks]);
+    setView(previewTasks ? "org" : useRosterViews ? initialView : "org");
+  }, [initialView, useRosterViews, previewTasks]);
 
   const { data: instanceSettings } = useQuery({
     queryKey: queryKeys.instance.settings,
