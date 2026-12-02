@@ -15,7 +15,7 @@ import { usePublishSharedQueryData, useSharedPollingQuery } from "@/hooks/useSha
 import { attentionTaskRef } from "@/lib/attention";
 import { coordinatorCardTitle } from "@/lib/coordinator-attention";
 import { queryKeys } from "@/lib/queryKeys";
-import { Link } from "@/lib/router";
+import { Link, useLocation } from "@/lib/router";
 import { timeAgo } from "@/lib/timeAgo";
 import { cn, formatCents } from "@/lib/utils";
 import { needsYouItems, runLatestLine, workingRuns } from "@/pages/Dashboard";
@@ -179,8 +179,16 @@ function ScheduledRetry({ run, issue, previous }: { run: HeartbeatRun; issue: Co
 export function NeedsYouPanel({ companyId }: { companyId: string }) {
   const attentionFeed = useAttentionViewFeed(companyId, "mine", { refetchInterval: 60_000 });
   const needsYou = useMemo(() => needsYouItems(attentionFeed.data?.items), [attentionFeed.data?.items]);
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (hash !== "#needs-you") return;
+    const section = document.getElementById("needs-you");
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView?.({ block: "start" });
+  }, [hash, key]);
   return (
-    <Panel title="Needs you" className="border-(--rf-held)/30 bg-card" right={
+    <div id="needs-you" tabIndex={-1} className="scroll-mt-4 focus-visible:outline-ring">
+      <Panel title="Needs you" className="border-(--rf-held)/30 bg-card" right={
       <Link to="/inbox/closed" className="inline-flex min-h-10 shrink-0 items-center text-xs text-muted-foreground hover:underline">History</Link>
     }>
       <div className="border-t border-border">
@@ -213,6 +221,7 @@ export function NeedsYouPanel({ companyId }: { companyId: string }) {
           )}
         </QueryView>
       </div>
-    </Panel>
+      </Panel>
+    </div>
   );
 }

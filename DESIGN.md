@@ -6,7 +6,7 @@ Paperclip should feel like a quiet work ledger: people see what needs them, what
 
 | Rule | Why |
 | --- | --- |
-| Put **Needs you** first on Overview. Use the shared attention feed for Inbox, Approvals, and Decisions. Show one title and one right-aligned date per item; put evidence and actions in the detail view. | A person can scan one list without sorting the same work into three mental buckets. |
+| Put **Needs you** first on Home. Use the shared attention feed for Inbox, Approvals, and Decisions. Show one title and one right-aligned date per item; put evidence and actions in the detail view. | A person can scan one list without sorting the same work into three mental buckets. |
 | Use one term per concept: **task**, **Routines**, **Artifacts**, **Board chat**, and **Apps**. Sidebar, shortcuts, breadcrumbs, and page headings agree. Keep API names and established URLs stable. | People should recognize where a link takes them, and old links should keep working. |
 | Use sentence case for headings, labels, and table columns. Keep acronyms, identifiers, and literal code in their real case. | Words carry the distinction; uppercase should not have to do it. |
 | Set costs, token counts, durations, dates, and relative times in tabular figures. Use shared formatters; use the monospace token for IDs and machine output. | Changing values stay aligned and comparable. |

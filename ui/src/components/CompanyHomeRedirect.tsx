@@ -17,5 +17,5 @@ export function CompanyHomeRedirect() {
   if (channelsFirst) return <Navigate to={{ pathname: "/channels", search, hash }} replace />;
   if (error) return <QueryErrorState error={error} size="page" action="load your settings" onRetry={retry} />;
   if (!loaded) return null;
-  return <Navigate to={path} replace />;
+  return <Navigate to={{ pathname: path, search, hash }} replace />;
 }

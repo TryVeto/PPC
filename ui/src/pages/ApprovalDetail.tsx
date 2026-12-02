@@ -180,7 +180,7 @@ export function ApprovalDetail() {
             <div className="flex items-start gap-2">
               <div className="relative mt-0.5">
                 <CheckCircle2 className="h-4 w-4 text-(--rf-done)" />
-                <Sparkles className="h-3 w-3 text-(--rf-done) absolute -right-2 -top-1 animate-pulse" />
+                <Sparkles className="absolute -right-2 -top-1 h-3 w-3 text-(--rf-done)" aria-hidden />
               </div>
               <div>
                 <p className="text-sm text-(--rf-done) font-medium">Approval confirmed</p>

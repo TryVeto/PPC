@@ -60,9 +60,13 @@ function AttentionApprovalRow({ item, companyId, agentMap, userId }: {
 
 export function BoardApprovalRow({ approval, agent }: { approval: Approval; agent?: Agent }) {
   const client = useQueryClient();
+  const [pendingAction, setPendingAction] = useState<"approve" | "reject" | null>(null);
   const resolution = useMutation({
     mutationFn: (action: "approve" | "reject") => approvalsApi[action](approval.id),
-    onSuccess: () => {
+    onMutate: setPendingAction,
+    onError: () => setPendingAction(null),
+    onSuccess: (resolved) => {
+      client.setQueryData(queryKeys.approvals.detail(approval.id), resolved);
       void client.invalidateQueries({ queryKey: queryKeys.approvals.list(approval.companyId) });
       void client.invalidateQueries({ queryKey: queryKeys.approvals.detail(approval.id) });
       void client.invalidateQueries({ queryKey: queryKeys.attention(approval.companyId) });
@@ -76,8 +80,7 @@ export function BoardApprovalRow({ approval, agent }: { approval: Approval; agen
         detailLink={`/approvals/${approval.id}`}
         onApprove={() => resolution.mutate("approve")}
         onReject={() => resolution.mutate("reject")}
-        isPending={resolution.isPending}
-        pendingAction={resolution.isPending ? resolution.variables : null}
+        pendingAction={pendingAction}
       />
       {resolution.error && <p role="alert" className="text-sm text-destructive">{describeError(resolution.error).body}</p>}
     </div>

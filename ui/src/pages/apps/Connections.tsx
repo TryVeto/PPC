@@ -13,7 +13,7 @@ import {
   humanizeConnectionDisplayName,
   isToolConnectionAttentionHealth as isAttentionHealthStatus,
 } from "@paperclipai/shared";
-import { useNavigate } from "@/lib/router";
+import { Link, useNavigate } from "@/lib/router";
 import { useCompany } from "@/context/CompanyContext";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useToast } from "@/context/ToastContext";
@@ -447,9 +447,8 @@ export function Connections() {
                   return (
                     <tr
                       key={connection?.id ?? application.id}
-                      onClick={() => navigate(appHref)}
                       className={cn(
-                        "cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/30",
+                        "border-b border-border transition-colors last:border-0 hover:bg-muted/30 focus-within:bg-muted/30",
                         attention && "bg-(--rf-held-bg)",
                       )}
                     >
@@ -504,12 +503,9 @@ export function Connections() {
                           <Button
                             variant={attention ? "default" : "outline"}
                             size="sm"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              navigate(appHref);
-                            }}
+                            asChild
                           >
-                            {actionLabel}
+                            <Link to={appHref} aria-label={`${actionLabel}: ${row.displayName}`}>{actionLabel}</Link>
                           </Button>
                           {connection && (
                             <Button

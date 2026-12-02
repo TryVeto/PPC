@@ -4,14 +4,11 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { toast as sonnerToast } from "sonner";
-import { ToastContent } from "../components/ToastContent";
 
 export type ToastTone = "info" | "success" | "warn" | "error";
 
@@ -72,14 +69,13 @@ const DEFAULT_TTL_BY_TONE: Record<ToastTone, number> = {
 };
 const MIN_TTL_MS = 1500;
 const MAX_TTL_MS = 15000;
-export const MAX_TOASTS = 5;
+const MAX_TOASTS = 5;
 const MAX_TITLE_LENGTH = 120;
 const DEDUPE_WINDOW_MS = 3500;
 const DEDUPE_MAX_AGE_MS = 20000;
 
 const ToastStateContext = createContext<ToastItem[] | null>(null);
 const ToastActionsContext = createContext<ToastActionsContextValue | null>(null);
-const ToastViewportIdContext = createContext<string | null>(null);
 const titleSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 function capToastTitle(title: string) {
@@ -104,18 +100,16 @@ function generateToastId() {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const viewportId = useId();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   // Keep the wall-clock TTL even when there's no layout mounted, or the toast is hovered.
-  const activeRef = useRef(new Map<string, { sonnerId: string | number; timeout: number }>());
+  const activeRef = useRef(new Map<string, number>());
   const dedupeRef = useRef(new Map<string, number>());
 
   const removeToast = useCallback((id: string) => {
     const active = activeRef.current.get(id);
-    if (!active) return;
-    window.clearTimeout(active.timeout);
+    if (active === undefined) return;
+    window.clearTimeout(active);
     activeRef.current.delete(id);
-    sonnerToast.dismiss(active.sonnerId);
   }, []);
 
   const dismissToast = useCallback(
@@ -177,21 +171,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         actor: input.actor,
         createdAt: now,
       };
-      // A replacement goes to the front of the stack, like a newly created toast.
-      const sonnerId = sonnerToast.custom(
-        (entryId) => <ToastContent toast={nextToast} onDismiss={() => {
-          if (activeRef.current.get(id)?.sonnerId === entryId) dismissToast(id);
-        }} />,
-        { toasterId: viewportId, duration: Infinity },
-      );
       const timeout = window.setTimeout(() => {
         dismissToast(id);
       }, ttlMs);
-      activeRef.current.set(id, { sonnerId, timeout });
+      activeRef.current.set(id, timeout);
       setToasts((prev) => [nextToast, ...prev.filter((toast) => toast.id !== id)].slice(0, MAX_TOASTS));
       return id;
     },
-    [dismissToast, removeToast, viewportId],
+    [dismissToast, removeToast],
   );
 
   useEffect(() => {
@@ -217,18 +204,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ToastViewportIdContext.Provider value={viewportId}>
-      <ToastActionsContext.Provider value={actions}>
-        <ToastStateContext.Provider value={toasts}>{children}</ToastStateContext.Provider>
-      </ToastActionsContext.Provider>
-    </ToastViewportIdContext.Provider>
+    <ToastActionsContext.Provider value={actions}>
+      <ToastStateContext.Provider value={toasts}>{children}</ToastStateContext.Provider>
+    </ToastActionsContext.Provider>
   );
-}
-
-export function useToastViewportId() {
-  const id = useContext(ToastViewportIdContext);
-  if (id === null) throw new Error("ToastViewport must be used within a ToastProvider");
-  return id;
 }
 
 export function useToastState() {

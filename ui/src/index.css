@@ -4,34 +4,6 @@
 @import "./rational.css";
 @plugin "@tailwindcss/typography";
 
-[data-sonner-toaster].paperclip-toaster[data-x-position="left"] {
-  --toast-bottom: var(--mobile-nav-overlay-bottom);
-  left: var(--offset-left);
-  z-index: var(--z-120);
-  width: min(var(--width), calc(100% - var(--offset-left) * 2));
-  font-family: inherit;
-  transition-duration: var(--motion-duration-base);
-}
-
-.paperclip-toaster[data-sonner-toaster] [data-sonner-toast] {
-  width: 100%;
-  transition-duration: var(--motion-duration-base);
-}
-
-@media (width >= 48rem) {
-  [data-sonner-toaster].paperclip-toaster[data-x-position="left"] {
-    --toast-bottom: calc(var(--spacing) * 3);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-sonner-toaster].paperclip-toaster,
-  .paperclip-toaster [data-sonner-toast] {
-    animation: none;
-    transition: none;
-  }
-}
-
 @theme inline {
   --animate-spin: spin var(--ui-motion-duration-max) linear infinite;
   --animate-ping: ping var(--ui-motion-duration-max) cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -5657,7 +5629,7 @@ html:not(.dark) .coordinator-sidebar {
   --coordinator-task-light-duration: var(--ui-motion-duration-max);
   --coordinator-task-morph-duration: var(--ui-motion-duration-max);
   --coordinator-task-content-duration: var(--ui-motion-duration-max);
-  --coordinator-task-ease: cubic-bezier(.22, .65, .3, 1);
+  --coordinator-task-ease: var(--motion-ease-out-expo);
   --coordinator-task-arrive-distance: calc(var(--spacing) * 5);
   --coordinator-task-radius: 14px;
   --coordinator-task-light-cool: oklch(.65 .18 250);

@@ -49,15 +49,28 @@ describe("toast session replay", () => {
 });
 
 describe("toast viewport", () => {
-  it("uses the board's bottom offset for both Sonner placements", () => {
+  it("runs Undo once and dismisses the notification", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const undo = vi.fn();
+    try {
+      renderToast(root, { title: "Archived", action: { label: "Undo", onClick: undo } });
+      const action = container.querySelector<HTMLButtonElement>("aside button");
+      expect(action?.textContent).toBe("Undo");
+      act(() => action?.click());
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toBe("");
+    } finally { act(() => root.unmount()); }
+  });
+
+  it("keeps notifications above mobile navigation", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
       renderToast(root, { title: "Saved", body: "Ready" });
-      const viewport = container.querySelector<HTMLOListElement>("[data-sonner-toaster]");
-      expect(viewport?.classList.contains("paperclip-toaster")).toBe(true);
-      expect(viewport?.style.getPropertyValue("--offset-bottom")).toBe("var(--toast-bottom)");
-      expect(viewport?.style.getPropertyValue("--mobile-offset-bottom")).toBe("var(--toast-bottom)");
+      const viewport = container.querySelector("aside");
+      expect(viewport?.classList.contains("bottom-(--mobile-nav-overlay-bottom)")).toBe(true);
+      expect(viewport?.getAttribute("aria-live")).toBe("polite");
     } finally { act(() => root.unmount()); }
   });
 
@@ -68,7 +81,9 @@ describe("toast viewport", () => {
     const body = "body ".repeat(120);
     try {
       renderToast(root, { title: `${prefix}extra`, body });
-      expect(container.querySelector("[data-sonner-toast] p")?.textContent).toBe(`${prefix}…`);
+      const title = container.querySelector("aside li p");
+      expect(title?.textContent).toBe(`${prefix}…`);
+      expect(title?.classList.contains("line-clamp-2")).toBe(true);
       expect(container.textContent).toContain(body);
     } finally { act(() => root.unmount()); }
   });

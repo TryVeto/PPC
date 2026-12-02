@@ -47,9 +47,9 @@ export function ToastContent({
           <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", toneDotClasses[toast.tone])} />
         )}
         <div className={cn("min-w-0 flex-1", ANALYTICS_MASK_CLASS)}>
-          <p className="wrap-anywhere text-sm font-semibold leading-5">{toast.title}</p>
+          <p className="line-clamp-2 wrap-anywhere text-sm font-semibold leading-5">{toast.title}</p>
           {toast.body && (
-            <p className="mt-1 text-xs leading-4 opacity-70">
+            <p className="mt-1 wrap-anywhere text-xs leading-4 opacity-70">
               {toast.body}
             </p>
           )}

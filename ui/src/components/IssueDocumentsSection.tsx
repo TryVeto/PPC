@@ -1204,7 +1204,7 @@ function AccountIssueDocumentsSection({
         <div
           id="document-plan"
           className={cn(
-            "rounded-lg border border-(--rf-held)/30 bg-(--rf-held-bg) p-3 transition-colors duration-1000",
+            "rounded-lg border border-(--rf-held)/30 bg-(--rf-held-bg) p-3 transition-colors duration-(--ui-motion-duration-max)",
             highlightDocumentKey === "plan" && "border-primary/50 bg-primary/5",
           )}
         >
@@ -1257,7 +1257,7 @@ function AccountIssueDocumentsSection({
               key={doc.id}
               id={`document-${doc.key}`}
               className={cn(
-                "rounded-lg border border-border p-3 transition-colors duration-1000",
+                "rounded-lg border border-border p-3 transition-colors duration-(--ui-motion-duration-max)",
                 highlightDocumentKey === doc.key && "border-primary/50 bg-primary/5",
               )}
             >
