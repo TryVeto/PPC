@@ -7,6 +7,7 @@ import type { Agent, Issue } from "@paperclipai/shared";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { KanbanBoard } from "@/components/KanbanBoard";
 import { QueryErrorState } from "@/components/QueryView";
+import { MarkSessionsReadButton } from "./MarkSessionsReadButton";
 import { NEW_SESSION_PANE_KEYS, NewPaneButton } from "./SessionPanes";
 import { Kbd } from "@/components/Kbd";
 import { openFreshPane, sessionPanesStore, useSessionPanes } from "@/lib/session-panes";
@@ -173,6 +174,9 @@ export function SessionsListHeader({ state, className, onNewPane }: { state: Ses
         ))}
       </div>
       <NewPaneButton onOpen={onNewPane} />
+      {state.companyId && state.userId && (
+        <MarkSessionsReadButton key={`${state.companyId}:${state.userId}`} companyId={state.companyId} userId={state.userId} />
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label="Filter sessions" className={cn("size-8", state.url.agentId && "text-foreground bg-accent")}>

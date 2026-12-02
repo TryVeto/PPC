@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, test, type APIResponse } from "@playwright/test";
 
 async function json<T>(response: APIResponse): Promise<T> {
@@ -6,6 +7,71 @@ async function json<T>(response: APIResponse): Promise<T> {
 }
 
 test.use({ viewport: { width: 1440, height: 900 }, trace: "retain-on-failure", serviceWorkers: "block" });
+
+test("mark all sessions read ignores view filters and retries only unread items", async ({ page, request }) => {
+  const company = await json<{ id: string; issuePrefix: string }>(await request.post("/api/companies", {
+    data: { name: "Session read fixture" },
+  }));
+  const agent = await json<{ id: string }>(await request.post(`/api/companies/${company.id}/agents`, {
+    data: {
+      name: "Read fixture agent",
+      adapterType: "process",
+      adapterConfig: { command: process.execPath, args: [path.resolve("tests/e2e/fixtures/inbox-activity.mjs")] },
+      runtimeConfig: { heartbeat: { enabled: false, wakeOnDemand: true } },
+    },
+  }));
+  async function unreadTask(title: string, status: string) {
+    const issue = await json<{ id: string }>(await request.post(`/api/companies/${company.id}/issues`, {
+      data: { title, status: "todo", assigneeAgentId: agent.id },
+    }));
+    await expect.poll(async () => {
+      const comments = await json<Array<{ authorAgentId: string | null }>>(await request.get(`/api/issues/${issue.id}/comments`));
+      return comments.some((comment) => comment.authorAgentId === agent.id);
+    }, { timeout: 15_000 }).toBe(true);
+    await json(await request.delete(`/api/issues/${issue.id}/read`));
+    if (status !== "todo") await json(await request.patch(`/api/issues/${issue.id}`, { data: { status } }));
+    return issue.id;
+  }
+  const backlog = await unreadTask("Unread backlog session", "backlog");
+  const inProgress = await unreadTask("Unread in-progress session", "in_progress");
+  const archived = await unreadTask("Archived session", "backlog");
+  await json(await request.post(`/api/issues/${archived}/inbox-archive`));
+  const unrelated = await unreadTask("Unread task without an agent", "todo");
+  await json(await request.patch(`/api/issues/${unrelated}`, { data: { assigneeAgentId: null } }));
+  const unreadIds = async () => {
+    const rows = await json<Array<{ id: string }>>(await request.get(
+      `/api/companies/${company.id}/issues?unreadForUserId=me&inboxArchive=include`,
+    ));
+    return rows.map(({ id }) => id).sort();
+  };
+  expect(await unreadIds()).toEqual([backlog, inProgress, archived, unrelated].sort());
+
+  await page.route(`**/api/issues/${inProgress}/read`, (route) => route.fulfill({
+    status: 503, json: { error: "Fixture write failure" },
+  }), { times: 1 });
+  await page.goto(`/${company.issuePrefix}/sessions?filter=backlog`);
+  const title = page.getByText("Unread backlog session", { exact: true });
+  await expect(title).toHaveClass(/font-semibold/);
+  const markAll = page.getByRole("button", { name: "Mark all as read", exact: true });
+  const confirmation = page.getByRole("alertdialog", { name: "Mark all sessions as read?" });
+  await markAll.click();
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  expect(await unreadIds()).toEqual([backlog, inProgress, archived, unrelated].sort());
+
+  await markAll.click();
+  await confirmation.getByRole("button", { name: "Mark all as read" }).click();
+  await expect(page.getByText("Could not mark all sessions as read", { exact: true })).toBeVisible();
+  await expect(title).not.toHaveClass(/font-semibold/);
+  expect(await unreadIds()).toEqual([inProgress, unrelated].sort());
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await markAll.click();
+  await confirmation.getByRole("button", { name: "Mark all as read" }).click();
+  await expect(page.getByText("Sessions marked as read", { exact: true })).toBeVisible();
+  expect(await unreadIds()).toEqual([unrelated]);
+  await page.reload();
+  await expect(title).not.toHaveClass(/font-semibold/);
+});
 
 test("Sessions use an opt-in, URL-backed strip with independent panes", async ({ page, context, request }) => {
   test.setTimeout(120_000);
