@@ -10,6 +10,7 @@ export const userWorkspacePreferences = pgTable("user_workspace_preferences", {
   classicWorkspaceEnabled: boolean("classic_workspace_enabled").notNull().default(false),
   /** IANA zone reported by the person's browser, used to read their times and dates. */
   timeZone: text("time_zone"),
+  chatRailPins: jsonb("chat_rail_pins").$type<Record<string, string[]>>().notNull().default({}),
   /** A null column has never been seeded. An empty list is a saved preference. */
   snippets: jsonb("snippets").$type<UpdateSnippets>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

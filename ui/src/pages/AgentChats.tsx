@@ -2,10 +2,12 @@ import { usePrimaryAgentPresentation } from "@/components/primary-agent/PrimaryA
 import { useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentChatStatusDot } from "@/components/chat/AgentChatStatusDot";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { Button } from "@/components/ui/button";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useAgentChatNavigation, useOpenAgentChat } from "@/hooks/useAgentChatNavigation";
+import { useWorkingAgentIds } from "@/hooks/useCompanyLiveRuns";
 import { recordedAgentChatIssueId, useRecentAgentChats } from "@/lib/recent-agent-chats";
 import { Link, useNavigate } from "@/lib/router";
 import { agentRouteRef } from "@/lib/utils";
@@ -19,6 +21,7 @@ export function AgentChats() {
 }
 
 function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, session }: Pick<ReturnType<typeof useAgentChatNavigation>, "companyId" | "userId" | "enabled" | "loaded" | "agents" | "chats" | "session">) {
+  const workingAgentIds = useWorkingAgentIds(companyId);
   const primary = usePrimaryAgentPresentation(companyId);
   const openChat = useOpenAgentChat(companyId, userId);
   const navigate = useNavigate();
@@ -79,6 +82,7 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
           }} className="flex items-center gap-3 rounded-lg border border-border p-4 text-left hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
           <AgentAvatar agent={agent} size={32} />
           <span className="flex min-w-0 flex-col gap-1"><span className="truncate text-sm font-medium">{agent.name}</span><span className="text-xs text-muted-foreground">{openingId === agent.id ? "Opening chat…" : agent.title ?? agent.role}</span></span>
+          <span className="ml-auto"><AgentChatStatusDot status={agent.status} working={workingAgentIds.has(agent.id)} /></span>
         </button>)}
       </div>}
     {openError && <p role="alert" className="text-sm text-destructive">{openError}</p>}

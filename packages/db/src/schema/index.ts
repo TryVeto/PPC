@@ -321,3 +321,6 @@ export { externalInboxItems, externalInboxSources } from "./external_inbox_items
 export { bankConnections, bankAccounts, bankTransactions, creditScores } from "./bank_connections.js";
 export { channels, channelMembers, channelThreads, channelThreadStates } from "./channels.js";
 export { linearProjectLinks, linearIssueSyncs, linearCommentSyncs } from "./linear_bridge.js";
+
+export { retroPrompts, retros, retroSuggestions, retroChangeBatches } from "./retros.js";
+export { wikiPages } from "./wiki_pages.js";

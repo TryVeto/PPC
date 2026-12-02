@@ -8,6 +8,7 @@ import { Navigate, Outlet, Route, Routes, useActiveCompanyPrefix, useLocation, u
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n";
 import { Layout } from "./components/Layout";
+import { CompanyChatRailLayout } from "./components/chat-rail/CompanyChatRail";
 import { ConferenceRoomChatGate } from "./components/ConferenceRoomChatGate";
 import { ResponsibilitiesGate } from "./components/ResponsibilitiesGate";
 import { CompanyHomeRedirect } from "./components/CompanyHomeRedirect";
@@ -79,7 +80,7 @@ const Agents = lazy(() => import("./pages/Agents").then((module) => ({ default: 
 const Cases = lazy(() => import("./pages/Cases").then((module) => ({ default: module.Cases })));
 const CaseDetail = lazy(() => import("./pages/CaseDetail").then((module) => ({ default: module.CaseDetail })));
 const Home = lazy(() => import("./pages/Home").then((module) => ({ default: module.Home })));
-const Overview = lazy(() => import("./pages/Overview").then((module) => ({ default: module.Overview })));
+const CombinedDashboard = lazy(() => import("./pages/CombinedDashboard"));
 const Responsibilities = lazy(() => import("./pages/Responsibilities").then((module) => ({ default: module.Responsibilities })));
 const ResponsibilityDetail = lazy(() => import("./pages/ResponsibilityDetail").then((module) => ({ default: module.ResponsibilityDetail })));
 const DashboardLive = lazy(() => import("./pages/DashboardLive").then((module) => ({ default: module.DashboardLive })));
@@ -97,6 +98,8 @@ const RoutineDetail = lazy(() => import("./pages/RoutineDetail").then((module) =
 const UserProfile = lazy(() => import("./pages/UserProfile").then((module) => ({ default: module.UserProfile })));
 const ExecutionWorkspaceDetail = lazy(() => import("./pages/ExecutionWorkspaceDetail").then((module) => ({ default: module.ExecutionWorkspaceDetail })));
 const Ideas = lazy(() => import("./pages/Ideas").then((module) => ({ default: module.Ideas })));
+const Wiki = lazy(() => import("./pages/Wiki").then((module) => ({ default: module.Wiki })));
+const Retros = lazy(() => import("./pages/Retros").then((module) => ({ default: module.Retros })));
 const Goals = lazy(() => import("./pages/Goals").then((module) => ({ default: module.Goals })));
 const Artifacts = lazy(() => import("./pages/Artifacts").then((module) => ({ default: module.Artifacts })));
 const GoalDetail = lazy(() => import("./pages/GoalDetail").then((module) => ({ default: module.GoalDetail })));
@@ -111,6 +114,7 @@ const BoardChat = lazy(() => import("./pages/BoardChat").then((module) => ({ def
 const Standup = lazy(() => import("./pages/Standup").then((module) => ({ default: module.Standup })));
 const AgentRooms = lazy(() => import("./pages/AgentRooms").then((module) => ({ default: module.AgentRooms })));
 const Channels = lazy(() => import("./pages/Channels").then((module) => ({ default: module.Channels })));
+const CompanyTriggers = lazy(() => import("./pages/CompanyTriggers").then((module) => ({ default: module.CompanyTriggers })));
 const CompanySettings = lazy(() => import("./pages/CompanySettings").then((module) => ({ default: module.CompanySettings })));
 const AiAccountsSettings = lazy(() => import("./pages/AiAccountsSettings").then((module) => ({ default: module.AiAccountsSettings })));
 const AgentDefaultsSettings = lazy(() => import("./pages/AgentDefaultsSettings").then((module) => ({ default: module.AgentDefaultsSettings })));
@@ -178,7 +182,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="home" element={<Home />} />
       {/* The dashboard's content now opens the Overview page; links to /dashboard mean "home". */}
       <Route path="dashboard" element={<CompanyHomeRedirect />} />
-      <Route path="overview" element={<Overview />} />
+      <Route path="overview" element={<CombinedDashboard />} />
+      <Route path="dashboard-preview" element={<DashboardPreviewRedirect />} />
       {/* Areas of responsibility (experimental): home when the flag is on. */}
       <Route element={<ResponsibilitiesGate />}>
         <Route path="responsibilities" element={<Responsibilities />} />
@@ -192,6 +197,7 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       <Route path="onboarding" element={<OnboardingRoutePage />} />
       <Route path="companies" element={<Companies />} />
       <Route path="company/settings" element={<CompanySettings />} />
+      <Route path="company/settings/triggers" element={<CompanyTriggers />} />
       <Route path="company/settings/ai-accounts" element={<AiAccountsSettings />} />
       <Route path="company/settings/agent-defaults" element={<AgentDefaultsSettings />} />
       <Route path="company/settings/agents" element={<Navigate to="/company/settings/agent-defaults" replace />} />
@@ -416,6 +422,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       </Route>
       <Route path="ideas" element={<Ideas />} />
       <Route path="goals" element={<Goals />} />
+      <Route path="wiki/:page?" element={<Wiki />} />
+      <Route path="retros" element={<Retros />} />
       <Route path="goals/:goalId" element={<GoalDetail />} />
       <Route path="artifacts" element={<Artifacts />} />
       <Route path="approvals" element={<Approvals />} />
@@ -737,6 +745,11 @@ function AuditCompatibilityRedirect({
   return <Navigate to={`${to}${search ? `?${search}` : ""}${location.hash}`} replace />;
 }
 
+function DashboardPreviewRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/overview", search, hash }} replace />;
+}
+
 function UnprefixedBoardRedirect() {
   const location = useLocation();
   const { companies, selectedCompany, loading } = useCompany();
@@ -918,6 +931,7 @@ export function App() {
           <Route path="home" element={<UnprefixedBoardRedirect />} />
           <Route path="dashboard" element={<UnprefixedBoardRedirect />} />
           <Route path="overview" element={<UnprefixedBoardRedirect />} />
+          <Route path="dashboard-preview" element={<DashboardPreviewRedirect />} />
           <Route path="apps" element={<UnprefixedBoardRedirect />} />
           <Route path="apps/connect" element={<UnprefixedBoardRedirect />} />
           <Route path="chats" element={<UnprefixedBoardRedirect />} />
@@ -930,7 +944,9 @@ export function App() {
           <Route path="execution-workspaces/:workspaceId/issues" element={<UnprefixedExecutionWorkspaceRedirect />} />
           <Route path="execution-workspaces/:workspaceId/routines" element={<UnprefixedExecutionWorkspaceRedirect />} />
           <Route path="company/settings/finance" element={<UnprefixedBoardRedirect />} />
-          <Route path=":companyPrefix" element={streamlinedUiEnabled ? <Layout /> : <ProductionLayout />}>
+          <Route path=":companyPrefix" element={<CompanyChatRailLayout>
+            {streamlinedUiEnabled ? <Layout /> : <ProductionLayout />}
+          </CompanyChatRailLayout>}>
             {boardRoutes(streamlinedUiEnabled, combinedInboxTasksEnabled)}
           </Route>
           <Route path="*" element={<NotFoundPage scope="global" />} />

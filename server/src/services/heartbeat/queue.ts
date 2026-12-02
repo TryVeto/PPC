@@ -55,6 +55,7 @@ import {
 import { hasWorkspaceRestoreFailure } from "@paperclipai/shared";
 import { isVerifiedDependencyInteractionResponse, readQueuedInteractionResponse } from "../queued-interaction-response.js";
 import {
+  canRetrySilentAgentChatTurn,
   isConversation,
   isWaitingConversation,
 } from "../agent-conversations.js";
@@ -2943,7 +2944,8 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       if (opts.requestedByActorType !== "user" || !opts.requestedByActorId ||
           reason !== "retry_failed_run" || source !== "on_demand" || triggerDetail !== "manual" ||
           !failed || failed.companyId !== agent.companyId || failed.agentId !== agentId ||
-          !(await canRetryStoppedRun(db, failed)) ||
+          (!(await canRetryStoppedRun(db, failed)) &&
+            !(await canRetrySilentAgentChatTurn(db, failed, opts.requestedByActorId))) ||
           (failed.nativeIssueId ?? readNonEmptyString(failed.contextSnapshot?.issueId)) !== issueId) {
         throw conflict("The selected failed run cannot be retried for this task.");
       }
@@ -3227,7 +3229,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
         : await getWorktreeExecutionCutoff();
 
     const company = await db
-      .select({ status: companies.status })
+      .select({ status: companies.status, triggersPaused: companies.triggersPaused })
       .from(companies)
       .where(eq(companies.id, agent.companyId))
       .then((rows) => rows[0] ?? null);
@@ -3244,6 +3246,19 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       await writeSkippedRequest("company.inactive", {
         error: `Wake suppressed because company status is ${companyStatus}`,
       }, { companyStatus });
+      return null;
+    }
+
+    // Routine dispatch checks scheduling and webhooks while holding its transaction open.
+    // Its assignment wake also carries explicit Run now requests. User attribution
+    // on other assignments does not make incoming connector events manual.
+    if (
+      company.triggersPaused &&
+      !opts.manualUserWake &&
+      enrichedContextSnapshot.source !== "routine.dispatch" &&
+      (source === "timer" || source === "automation" || source === "assignment")
+    ) {
+      await writeSkippedRequest("company.triggers_paused", { error: "Company triggers are paused" });
       return null;
     }
 

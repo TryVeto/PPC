@@ -15,6 +15,10 @@ const defaults = [
     name: "Agent check",
     text: "Please review all of your agents. For those that are done, mark them done. For those that are stuck, let me know why. For those that are cooking, leave them be.",
   },
+  {
+    name: "Codex it",
+    text: "For the rest of this conversation, please write the minimal amount of code necessary. More than anything, I value your perspective and how you solve problems. For well-defined work, write a bash script that launches a Codex agent to take it all the way. Once the relevant tests, typechecks, and PR checks pass, merge the PR and deploy the merged commit with scripts/deploy/enqueue.sh without asking me again. Let the deployer build and safely restart Paperclip after active runs drain. Wait for the deployment to report healthy, verify the health endpoint, and report lost runs or any blocker.",
+  },
 ] satisfies Omit<Snippet, "id">[];
 
 export function snippetService(db: Db) {

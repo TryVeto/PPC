@@ -12,6 +12,10 @@ workflow information and history.
 
 Paperclip is the control plane for autonomous AI companies. One instance of Paperclip can run multiple companies. A **company** is a first-order object.
 
+The company Overview brings live work, items that need attention, recent activity,
+and run history together with finished-task metrics. The Finished table and
+Time per task tile both measure elapsed time from task start to completion.
+
 ## Core Concepts
 
 ### Company
@@ -52,6 +56,18 @@ recent choices take precedence over the primary; Chat similarly reopens a valid
 recent conversation before falling back to the primary. Opening Chat does not
 start execution. This preference does not change the org chart or permissions.
 
+In Agent Chat, an eyes reaction confirms Paperclip saved a person's message
+for the agent. The reaction clears when the agent replies or the turn ends.
+Messages waiting for the current reply can be canceled while they are queued.
+If a run ends without an answer, the chat shows a stopped notice with links to
+retry the original request or open the run. Chat synchronization retries in
+the background and shows one notice when failures persist.
+
+The Agents chat list shows live work, idle, error, and paused states alongside
+unread message counts. The open chat names the agent and links to its current
+task when available. On desktop, opening Agents folds the workspace nav into
+its icon rail. Leaving Agents restores the prior nav preference.
+
 ### Agent Execution
 
 Agents have an **Advanced** tab for editing their settings across all configuration tabs
@@ -80,6 +96,20 @@ Paperclip supports several ways to run an agent's heartbeat:
 4. **External adapter plugins** — Paperclip loads adapter packages through the plugin/adapter flow so self-hosted installs can add runtimes without hardcoding them in core.
 
 Agent runs can use project and execution workspaces, managed runtime services such as preview/dev servers, adapter-specific session state, and HTTP/webhook-style execution. We provide sensible defaults, but the adapter is still the boundary: if a runtime can be invoked, observed, and authorized, Paperclip can coordinate it.
+
+Paperclip opens an unassigned high-priority task for a terminal agent failure.
+Repeated failures of the same agent and cause share one open task and are
+summarized at most once per hour. Provider allowance failures and scheduled
+retries are excluded. The task goes to the most recently linked Linear project,
+or to the company task list when there is no linked project. The first scan
+establishes a baseline and later scans look back up to two hours. Each company
+can open up to ten failure tasks per rolling hour.
+
+`PAPERCLIP_RUN_FAILURE_TICKETS=off` disables the scan.
+`PAPERCLIP_RUN_FAILURE_TICKETS_MS` controls the interval, which defaults to one
+minute and is clamped to 30 seconds through 10 minutes.
+`PAPERCLIP_RUN_FAILURE_TICKETS_PROJECT_ID` overrides the destination for the
+company that owns that project.
 
 ### Task Management
 
@@ -477,6 +507,19 @@ takes the reader to the owning task's detail page with its task breadcrumb.
 The breadcrumb uses the short UUID for conversation-backed tasks without a
 task number.
 
+The desktop chat rail opens conversations above the current company page.
+Each person's three most recent pins per company follow them across devices.
+Opening a chat on the rail updates its read state. The Agent composer starts a
+separate conversation with the default chat agent, adds the current page's
+reference to the first message, and pins the conversation after sending.
+Recent chats include both these conversations and the persistent agent chats.
+
+### Channels and the Threads inbox
+
+The Channels sidebar opens existing agent chats. Its presence dots use the agent roster and configuration. The Threads tab lists threads you start, reply to, save, or mute in channels you can access, with the latest activity first. Opening a thread marks the displayed messages as read. A New divider shows where unread messages begin in the thread and in the channel timeline.
+
+Use **Also send to #channel** when a reply belongs in the channel timeline. The timeline shows the reply with a link to its place in the thread.
+
 ### Slack task progress
 
 Slack threads reuse one editable progress message for each active run. Native
@@ -532,6 +575,9 @@ Terminated agents and agents you have left are omitted unless you have history w
 filters by name, title, or role; **+** starts or reopens a conversation.
 Selecting an agent opens their persistent conversation; it does not reset history
 or create a task until the existing first-write flow requires one.
+The Tasks panel combines tasks handed off from that conversation with tasks
+currently assigned to the agent, including tasks added through New task on the
+agent profile. Each task appears once.
 
 When an artifact in the side panel leaves too little room for the conversation,
 the chat list collapses and **Browse chats** opens the chat picker from the
@@ -658,3 +704,9 @@ actual bill. A background worker applies threshold holds and scoped Stop intent.
 Manual Stop and authorization remain independently enforced. Unknown charges
 remain visible, and stale unevaluated accounting blocks new limited-budget work
 until reconciliation catches up.
+
+## Workspace appearance
+
+Settings → Appearance saves the wallpaper on the current computer. Wallpaper
+variants follow the color mode. Dither is the default, and Blank restores the
+plain workspace background.

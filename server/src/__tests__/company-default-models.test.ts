@@ -33,8 +33,8 @@ async function fixture() {
   await db.insert(companies).values({ id: companyId, name: "Default model tests", issuePrefix: `DM${++sequence}` });
   await db.insert(companyMemberships).values({ companyId, principalId: "alice", principalType: "user", status: "active", membershipRole: "owner" });
   const connections = aiConnectionService(db);
-  const openai = await connections.save(companyId, "alice", { provider: "openai", method: "api_key", name: "OpenAI shared", ownership: "shared", apiKey: "fixture-openai", agentIds: [], allAgents: true });
-  const anthropic = await connections.save(companyId, "alice", { provider: "anthropic", method: "api_key", name: "Anthropic shared", ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true });
+  const openai = await connections.save(companyId, "alice", { provider: "openai", method: "api_key", name: "OpenAI shared", ownership: "shared", apiKey: "fixture-openai", agentIds: [], allAgents: true }, "fixture-openai");
+  const anthropic = await connections.save(companyId, "alice", { provider: "anthropic", method: "api_key", name: "Anthropic shared", ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true }, "fixture-anthropic");
   const service = companyDefaultModelService(db);
   await service.configure(companyId, "alice", { category: "everyday", connectionId: openai.connectionId, grantId: openai.grantId, model: "gpt-6.2-sol" });
   return { companyId, openai, anthropic, service };
@@ -45,8 +45,10 @@ describe("company default models", () => {
     const f = await fixture();
     const hire = await f.service.applyToNewAgent(f.companyId, "everyday", { adapterType: "paperclip_runner", adapterConfig: {}, runtimeConfig: {} });
     expect(hire.adapterConfig).toMatchObject({ provider: "codex", model: "gpt-6.2-sol" });
-    expect(hire.runtimeConfig?.aiConnection).toEqual({ provider: "openai", method: "api_key", mode: "shared",
-      connectionId: f.openai.connectionId, grantId: f.openai.grantId });
+    expect(hire.runtimeConfig).toEqual({
+      aiConnection: { provider: "openai", method: "api_key", mode: "shared",
+        connectionId: f.openai.connectionId, grantId: f.openai.grantId },
+    });
     const legacy = await f.service.applyToNewAgent(f.companyId, "everyday", { adapterType: "codex_local", adapterConfig: {}, runtimeConfig: {} });
     expect(legacy.adapterConfig).toEqual({ model: "gpt-6.2-sol" });
   });
@@ -65,7 +67,9 @@ describe("company default models", () => {
     await f.service.configure(f.companyId, "alice", { category: "light", connectionId: f.anthropic.connectionId, grantId: f.anthropic.grantId, model: "claude-haiku-5-5" });
     const helper = await f.service.applyToNewAgent(f.companyId, "light", { adapterType: "claude_local", adapterConfig: {}, runtimeConfig: {} });
     expect(helper.adapterConfig).toEqual({ model: "claude-haiku-5-5" });
-    expect(helper.runtimeConfig?.aiConnection).toMatchObject({ provider: "anthropic", mode: "shared", connectionId: f.anthropic.connectionId });
+    expect(helper.runtimeConfig).toMatchObject({
+      aiConnection: { provider: "anthropic", mode: "shared", connectionId: f.anthropic.connectionId },
+    });
     // Without a saved row the light default is still Haiku 5.5.
     const empty = await fixture();
     expect((await empty.service.defaults(empty.companyId)).find(row => row.category === "light")).toMatchObject({ model: "claude-haiku-5-5", configured: false });

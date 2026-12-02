@@ -1,3 +1,5 @@
+import { useWorkStatus } from "@/context/WorkStatusContext";
+import { WorkStatusIndicator } from "./WorkStatusIndicator";
 import {
   MessagesSquare,
   ChartNoAxesColumn,
@@ -18,7 +20,6 @@ import {
 import { useCombinedInboxTasksEnabled } from "@/hooks/useCombinedInboxTasksEnabled";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
-import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useSidebarRail } from "@/hooks/useSidebarRail";
 import {
   sidebarToggleKeys,
@@ -32,7 +33,7 @@ import { useInboxBadge } from "../hooks/useInboxBadge";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { cn } from "../lib/utils";
 import { HotkeyTooltip } from "./HotkeyTooltip";
-import { NewTaskPlusButton } from "./NewTaskPlusButton";
+import { NewSessionPlusButton } from "./NewTaskPlusButton";
 import { NotificationsBell } from "./NotificationsBell";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu";
 import { SidebarNavItem } from "./SidebarNavItem";
@@ -80,8 +81,7 @@ export function SidebarRail() {
   const { selectedCompanyId } = useCompany();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const { enabled: agentChatEnabled } = useAgentChatEnabled();
-  const chatNavigation = useAgentChatNavigation();
-  const unreadChatCount = chatNavigation.chats.data?.filter((chat) => chat.isUnreadForMe).length ?? 0;
+  const { agentTotal, sessionTotal } = useWorkStatus();
   const { enabled: combinedInboxTasks } = useCombinedInboxTasksEnabled();
   const { enabled: showResponsibilities } = useResponsibilitiesEnabled();
   const inboxBadge = useInboxBadge(selectedCompanyId);
@@ -105,7 +105,7 @@ export function SidebarRail() {
         aria-label="Sections"
         className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto scrollbar-auto-hide pb-2"
       >
-        <NewTaskPlusButton variant="disc" side="right" className="size-10" />
+        <NewSessionPlusButton />
         <HotkeyTooltip label="Search" keys={commandMenuKeys()}>
           <button type="button" aria-label="Search" onClick={openCommandMenu} className={railButtonClass}>
             <Search className="size-4" />
@@ -152,12 +152,11 @@ export function SidebarRail() {
             to="/chats"
             label="Agents"
             icon={MessageCircle}
-            badge={unreadChatCount}
-            badgeLabel="unread chats"
+            statusIndicator={<WorkStatusIndicator status={agentTotal} dot />}
             shortcut={navShortcutKeys("chats")}
           />
         ) : null}
-        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} shortcut={navShortcutKeys("sessions")} />
+        <SidebarNavItem compact to="/sessions" label="Sessions" icon={MessagesSquare} statusIndicator={<WorkStatusIndicator status={sessionTotal} dot />} shortcut={navShortcutKeys("sessions")} />
 
         <span className="my-1.5 h-px w-6 shrink-0 bg-border" aria-hidden="true" />
 

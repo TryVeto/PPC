@@ -113,7 +113,7 @@ if (!support.supported) console.warn(`Workspace preference database tests unavai
     const client = request(app(actor(first, userId)));
     const [one, two] = await Promise.all([client.get(getUrl).expect(200), client.get(getUrl).expect(200)]);
     expect(two.body).toEqual(one.body);
-    expect(one.body.snippets.map((snippet: { name: string }) => snippet.name)).toEqual(["Open tasks", "Agent check"]);
+    expect(one.body.snippets.map((snippet: { name: string }) => snippet.name)).toEqual(["Open tasks", "Agent check", "Codex it"]);
     expect((await workspacePreferenceService(db).get(userId)).timeZone).toBe("America/Chicago");
 
     const saveUrl = `${url(first)}/snippets`;
@@ -123,7 +123,7 @@ if (!support.supported) console.warn(`Workspace preference database tests unavai
     const after = await request(app(actor(second, userId))).get(getUrl).expect(200);
     expect(after.body).toMatchObject({ userId, snippets: [] });
     const other = await request(app(actor(first, randomUUID()))).get(getUrl).expect(200);
-    expect(other.body.snippets).toHaveLength(2);
+    expect(other.body.snippets).toHaveLength(3);
 
     const events = await db.select().from(activityLog).where(and(eq(activityLog.actorId, userId), eq(activityLog.action, "snippets.updated")));
     expect(events).toHaveLength(1);

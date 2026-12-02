@@ -31,7 +31,8 @@ import { recordCompletedHandoffRead, recordCompletedHandoffReads } from "../serv
 import { recordDeclinedInteractionRead } from "../services/chat-interaction-outcome-report.js";
 import { runRetainsIssueIdentity } from "../services/task-repository-acquisition.js";
 import { withConversationReadState } from "../services/agent-chat-read-state.js";
-import { markIssueReadSchema } from "@paperclipai/shared";
+import { chatRailPinSchema, markIssueReadSchema, startChatThreadSchema } from "@paperclipai/shared";
+import { workspacePreferenceService } from "../services/workspace-preferences.js";
 import { enqueueFastResponse } from "../services/fast-responses.js";
 import { hasRequiredWorkspaceRecovery, LEGACY_WORKSPACE_RECOVERY_SCHEMA } from "../services/workspace-restore-recovery-state.js";
 import { hasUnverifiedNativeWorkspaceFinalizationOwner } from "../services/native-runtime/native-workspace-finalization-recovery-state.js";
@@ -369,6 +370,7 @@ import {
   issueReadSqlCondition,
   projectReadSqlCondition,
 } from "../services/authorization.js";
+import { readUnpricedIssueTrees } from "../services/costs.js";
 import { stalledReviewDecisionService } from "../services/stalled-review-decisions.js";
 import { environmentService } from "../services/environments.js";
 import { environmentRuntimeService } from "../services/environment-runtime.js";
@@ -8616,7 +8618,7 @@ export function issueRoutes(
     companyId: string,
     listFilters: IssueFilters,
     view: string | undefined,
-    options: { reportPagination?: boolean; listOptions?: IssueListOptions } = {},
+    options: { reportPagination?: boolean; listOptions?: IssueListOptions; includeCostPricing?: boolean } = {},
   ): Promise<IssueListPreparedResponse> {
     const compactView = view === "compact" || view === "index" || view === "rows";
     const canReadCompanyScope = await actorCanReadCompanyScope(req, companyId);
@@ -8651,7 +8653,14 @@ export function issueRoutes(
       : await filterIssuesForActor(req, rawResult);
     const result = await redactIssueRelationEdgesOnRows(req, companyId, visibleRows);
     if (view === "index") {
-      const body = result.map((issue) => ({ ...toCompactIssue(issue), listProjection: "index" as const }));
+      const unpriced = options.includeCostPricing && canReadCompanyScope
+        ? await readUnpricedIssueTrees(db, companyId, result.map((issue) => issue.id), listFilters.readCondition)
+        : undefined;
+      const body = result.map((issue) => ({
+        ...toCompactIssue(issue),
+        listProjection: "index" as const,
+        ...(unpriced ? { costUnpriced: unpriced.has(issue.id) } : {}),
+      }));
       return { kind: "compact", body, etag: compactIssueListEtag(body), cacheControl: "private, must-revalidate", pagination };
     }
     const issueIds = result.map((issue) => issue.id);
@@ -8854,6 +8863,12 @@ export function issueRoutes(
     const sortField = req.query.sortField as string | undefined;
     const sortDir = req.query.sortDir as string | undefined;
     const view = req.query.view as string | undefined;
+    const includeCostPricing = parseOptionalBooleanQuery(req.query.includeCostPricing);
+    if (includeCostPricing === null
+      || (includeCostPricing && (view !== "index" || req.query.status !== "done" || parsedLimit === null))) {
+      res.status(400).json({ error: "includeCostPricing requires view=index, status=done and a limit" });
+      return;
+    }
     const issueIds = typeof req.query.ids === "string" ? [...new Set(req.query.ids.split(","))] : undefined;
     const parentIds = typeof req.query.parentIds === "string" ? [...new Set(req.query.parentIds.split(","))] : undefined;
     const oneChildPerParent = parseOptionalBooleanQuery(req.query.oneChildPerParent);
@@ -9118,6 +9133,7 @@ export function issueRoutes(
       normalizedQuery: {
         ...requestKeyFilters,
         view,
+        includeCostPricing,
       },
     });
     const coordinated = await coordinateIssueListGet({
@@ -9129,7 +9145,7 @@ export function issueRoutes(
       allowTtlCache: view === "compact" && !inboxArchive,
       diagnostics: opts.issueListDiagnostics,
       compute: async () => {
-        return prepareIssueListForActor(req, companyId, listFilters, view, { reportPagination: true });
+        return prepareIssueListForActor(req, companyId, listFilters, view, { reportPagination: true, includeCostPricing: includeCostPricing === true });
       },
     });
 
@@ -19682,29 +19698,60 @@ export function issueRoutes(
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
     if (req.actor.type !== "board" || !req.actor.userId) throw forbidden("Board user access required");
-    const conversations = await svc.listConversations(companyId, req.actor.userId);
+    const conversations = await svc.listConversations(companyId, req.actor.userId, req.query.includeThreads === "true");
     res.json(await withConversationReadState(db, companyId, req.actor.userId, await filterIssuesForActor(req, conversations)));
   });
 
+  const railPreferences = workspacePreferenceService(db);
+  const railPath = "/companies/:companyId/chat-rail";
+  router.get(railPath, async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (req.actor.type !== "board" || !req.actor.userId) throw forbidden("Board user access required");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await railPreferences.getChatRail(companyId, req.actor.userId));
+  });
+  router.put(railPath, validate(chatRailPinSchema), async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    if (req.actor.type !== "board" || !req.actor.userId) throw forbidden("Board user access required");
+    const { issueId, pinned } = chatRailPinSchema.parse(req.body);
+    if (pinned) {
+      const [chat] = await db.select().from(issueRows).where(and(
+        eq(issueRows.id, issueId), eq(issueRows.companyId, companyId), eq(issueRows.conversationUserId, req.actor.userId),
+      ));
+      if (!chat?.conversationAgentId) throw notFound("Conversation not found");
+      if (!(await assertIssueReadAllowed(req, res, chat))) return;
+    }
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await railPreferences.setChatRailPin(companyId, req.actor.userId, issueId, pinned));
+  });
+
   // GET stays read-only. POST resolves the single chat on explicit add or first send/upload.
-  for (const method of ["get", "post"] as const) {
-    router[method]("/companies/:companyId/chats/:agentRef", async (req, res) => {
+  for (const { method, suffix, thread } of [
+    { method: "get", suffix: "", thread: false },
+    { method: "post", suffix: "", thread: false },
+    { method: "post", suffix: "/threads", thread: true },
+  ] as const) {
+    router[method](`/companies/:companyId/chats/:agentRef${suffix}`, async (req, res) => {
       const companyId = req.params.companyId as string;
       assertCompanyAccess(req, companyId);
       if (req.actor.type !== "board" || !req.actor.userId) throw forbidden("Board user access required");
+      const input = thread ? startChatThreadSchema.parse(req.body) : null;
       const resolved = await agentsSvc.resolveByReference(companyId, req.params.agentRef as string);
       if (resolved.ambiguous) throw conflict("Agent reference is ambiguous");
       if (!resolved.agent) throw notFound("Agent not found");
       const agent = resolved.agent;
-      const existing = await svc.getConversation(companyId, agent.id, req.actor.userId);
+      const existing = await svc.getConversation(companyId, agent.id, req.actor.userId, input?.requestId);
       if (existing && !(await assertIssueReadAllowed(req, res, existing))) return;
       if (existing || method === "get") {
         res.json(existing ? (await withConversationReadState(db, companyId, req.actor.userId, [existing]))[0] : null);
         return;
       }
       const issue = await svc.create(companyId, {
-        title: `Chat with ${agent.name}`, generateConversationTitle: true, assigneeAgentId: agent.id,
+        title: input?.title ?? `Chat with ${agent.name}`, generateConversationTitle: !input, assigneeAgentId: agent.id,
         conversationAgentId: agent.id, conversationUserId: req.actor.userId,
+        conversationThreadId: input?.requestId,
         conversationState: "waiting", status: "in_review", createdByUserId: req.actor.userId,
       });
       await logActivity(db, { companyId, actorType: "user", actorId: req.actor.userId,
@@ -19765,6 +19812,7 @@ export function issueRoutes(
           ));
           const saved = await svc.addComment(issue.id, req.body.body, { userId }, {
             clientRequestId: req.body.clientRequestId, authorType: "user", attachmentIds: req.body.attachmentIds,
+            agentChatReceipt: true,
           }, tx);
           if (!existing) await logActivity(tx as unknown as Db, {
             companyId: issue.companyId, actorType: actor.actorType, actorId: actor.actorId,

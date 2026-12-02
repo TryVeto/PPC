@@ -152,6 +152,8 @@ import { agentSetupProgressAgentRoutes, agentSetupProgressBoardRoutes } from "./
 import { setWorkloadIdentityConfiguredPublicOrigin } from "./services/workload-identity.js";
 import { executionWorkspaceRoutes } from "./routes/execution-workspaces.js";
 import { goalRoutes } from "./routes/goals.js";
+import { retroRoutes } from "./routes/retros.js";
+import { wikiRoutes } from "./routes/wiki.js";
 import { responsibilityRoutes } from "./routes/responsibilities.js";
 import { responsibilityAreaRoutes } from "./routes/responsibility-areas.js";
 import { responsibilityBarRoutes } from "./routes/responsibility-bars.js";
@@ -927,6 +929,8 @@ export async function createApp(
   api.use(executionWorkspaceRoutes(db, { pluginWorkerManager: workerManager }));
   api.use(emailRoutes(db, emailChannels));
   api.use(goalRoutes(db));
+  api.use(retroRoutes(db, connectionIntentHeartbeat));
+  api.use(wikiRoutes(db));
   api.use(responsibilityRoutes(db));
   api.use(responsibilityAreaRoutes(db));
   api.use(responsibilityBarRoutes(db));

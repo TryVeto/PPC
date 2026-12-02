@@ -49,6 +49,7 @@ import {
   buildNativeExecutionInput,
   buildNativeExecutionWithCheckpoint,
   buildNativeRuntimeContext,
+  notePreparedRuntimeContext,
   ensureNativeCompletionContract,
   findNativeSessionResumeRun,
   isUnusedNativeSessionBootstrap,
@@ -142,6 +143,8 @@ export interface HeartbeatRuntimeSelectionInput {
     nativeLifecyclePolicy?: NativeLifecyclePolicy | null;
     runtimeConfig: Record<string, unknown>;
     runtimeSkillEntries: Parameters<typeof buildNativeRuntimeContext>[0]["runtimeSkillEntries"];
+    requiredRuntimeSkillKeys?: readonly string[];
+    prepareDeferredSkillSources?: Parameters<typeof buildNativeRuntimeContext>[0]["prepareDeferredSkillSources"];
     runScopedMentionedSkillKeys: string[];
     /** Configured entries resolved from secrets, by name only. */
     configuredSecretNames?: readonly string[];
@@ -788,12 +791,38 @@ export async function selectHeartbeatRuntime(db: Db, input: HeartbeatRuntimeSele
             nativeRuntimeResolution.profile.backend === "grok_bot_mcp" ? "grok_bot" : "openai_dot",
           )
         : undefined;
+      // Keep the exact eligible skill set of the prior session. Rehydration
+      // and digest checks below still enforce current versions and access.
+      const previousContext = parseObject(parseObject(
+        parseObject(previousNativeRun?.runnerProfileJson).nativeExecutionInput,
+      ).runtimeContext);
+      const sessionKeys = Array.isArray(previousContext.skills)
+        ? new Set(previousContext.skills.flatMap(skill => {
+          const { key } = parseObject(skill);
+          return typeof key === "string" ? [key] : [];
+        }))
+        : undefined;
+      const wake = normalizePaperclipWakePayload(context.paperclipWake);
+      const wakeText = [...new Set([
+        nativeReviewRequest,
+        wake?.agentMessage?.text,
+        safeWakeCommentContext?.body,
+        ...(wake?.comments.slice().reverse().map(comment => comment.body) ?? []),
+      ].filter(Boolean))].join("\n\n");
       const nativeRuntimeContext = await measureRunPhase("runtime_selection.runtime_context", () => buildNativeRuntimeContext({
         db,
         agent,
         runId: run.id,
         runtimeConfig,
         runtimeSkillEntries,
+        prepareDeferredSkillSources: input.config.prepareDeferredSkillSources,
+        skillSelection: {
+          issueId: issueRef.id, title: issueContext?.title ?? issueRef.title,
+          description: issueContext?.description ?? issueRef.description ?? null,
+          wakeText, namedKeys: runScopedMentionedSkillKeys,
+          requiredKeys: input.config.requiredRuntimeSkillKeys, sessionKeys,
+          onEvent: onAdapterEvent,
+        },
         instructionWorkingCopy: instructionCopy ? { rootPath: instructionCopy.executionRoot, entryPath: instructionCopy.entryFile, ...(isAgentDirectoryCopy(instructionCopy) ? { kind: "agent_files" as const } : {}) } : undefined,
       }));
       getNativeFreshSessionHandoff = nativeReviewRequest ? undefined : getFreshSessionHandoff;
@@ -958,6 +987,7 @@ export async function selectHeartbeatRuntime(db: Db, input: HeartbeatRuntimeSele
         buildExecution,
       });
       nativeExecution = nativeExecutionWithCheckpoint.execution;
+      if ("runtimeContext" in nativeExecution) notePreparedRuntimeContext(nativeExecution.binding, nativeExecution.runtimeContext);
       nativeResumeCheckpoint = nativeExecutionWithCheckpoint.checkpoint;
       if (
         nativeSessionId !==

@@ -1,5 +1,6 @@
 import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { modKeyLabel } from "@/lib/nav-shortcuts";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bookmark,
@@ -7,19 +8,18 @@ import {
   ChevronDown,
   ChevronLeft,
   Circle,
-  Compass,
   Hash,
-  Inbox,
   Link2,
   Loader2,
   MoreHorizontal,
   Plus,
   Quote,
-  SquarePlus,
   VolumeX,
 } from "lucide-react";
 import type { Agent, Channel, ChannelThread, ChannelThreadDetail, ChannelThreadMessage } from "@paperclipai/shared";
+import { Kbd } from "@/components/Kbd";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -32,9 +32,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
-import { useNavigate, useParams } from "@/lib/router";
+import { Link, useNavigate, useParams } from "@/lib/router";
 import { agentsApi } from "../api/agents";
 import { channelsApi, type ChannelMentionAgent } from "../api/channels";
+import { ChannelsSidebar, type ChannelSection, relativeTime, rowButton } from "../components/ChannelsSidebar";
 import { MarkdownBody } from "../components/MarkdownBody";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useCompany } from "../context/CompanyContext";
@@ -50,21 +51,6 @@ const channelKeys = {
   thread: (threadId: string) => ["channels", "thread", threadId] as const,
   agents: (channelId: string) => ["channels", "agents", channelId] as const,
 };
-
-type Section = "unread" | "saved" | "browse" | "new" | "c" | "t";
-
-function relativeTime(iso: string | null) {
-  if (!iso) return "";
-  const diff = Date.now() - new Date(iso).getTime();
-  const minutes = Math.round(diff / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -107,17 +93,6 @@ function AuthorAvatar({
 }) {
   if (!agentId) return <PersonAvatar name={name} size={size} />;
   return <AgentAvatar agent={agentsById.get(agentId) ?? { id: agentId, name }} size={size} />;
-}
-
-const rowButton =
-  "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=true]:bg-accent aria-[current=true]:text-foreground";
-
-function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded border border-border px-1.5 font-mono text-[11px] leading-[18px] text-muted-foreground">
-      {children}
-    </span>
-  );
 }
 
 function ListHead({ title, sub, right }: { title: string; sub?: string | null; right?: ReactNode }) {
@@ -208,6 +183,16 @@ function mentionHint(agents: ChannelMentionAgent[]) {
   return `${names.join(" or ")} hands them the work`;
 }
 
+function NewDivider() {
+  return (
+    <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-destructive">
+      <span className="h-px flex-1 bg-destructive/40" />
+      New
+      <span className="h-px flex-1 bg-destructive/40" />
+    </div>
+  );
+}
+
 function Comment({
   message,
   agentsById,
@@ -279,9 +264,11 @@ function ThreadView({
   channels,
   agentsById,
   replyRef,
+  fromInbox,
 }: {
   threadId: string;
   highlightId: string | null;
+  fromInbox: boolean;
   channels: Channel[];
   agentsById: Map<string, Agent>;
   replyRef: RefObject<HTMLTextAreaElement | null>;
@@ -293,6 +280,8 @@ function ThreadView({
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  const [alsoSend, setAlsoSend] = useState(false);
+  const [unreadDivider, setUnreadDivider] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const endRef = useRef<HTMLSpanElement>(null);
 
@@ -325,15 +314,17 @@ function ThreadView({
     void queryClient.invalidateQueries({ queryKey: ["channels", "list"] });
   };
 
-  // Opening a thread, or seeing new replies in it, marks it read.
-  const unread = thread?.unreadCount ?? 0;
+  const read = useMutation({
+    mutationFn: (throughMessageId: string) => channelsApi.setThreadState(threadId, { read: true, throughMessageId }),
+    onSuccess: invalidateAll,
+  });
+  const latestMessage = thread?.messages.at(-1);
   useEffect(() => {
-    if (!thread || unread === 0) return;
-    void channelsApi.setThreadState(thread.id, { read: true }).then(() => {
-      invalidateLists();
-      void queryClient.invalidateQueries({ queryKey: ["channels", "list"] });
-    });
-  }, [thread?.id, unread]);
+    if (!thread?.firstUnreadMessageId || !latestMessage) return;
+    const firstUnread = thread.firstUnreadMessageId;
+    setUnreadDivider(previous => previous ?? firstUnread);
+    read.mutate(latestMessage.id);
+  }, [thread?.firstUnreadMessageId, latestMessage?.id]);
 
   useCompanyLiveEvent((event) => {
     if (!thread) return;
@@ -350,6 +341,8 @@ function ThreadView({
     if (!count) return;
     if (highlightId && lastCount.current === 0) {
       document.getElementById(`cm-${highlightId}`)?.scrollIntoView({ block: "center" });
+    } else if (lastCount.current === 0 && thread?.firstUnreadMessageId) {
+      document.getElementById(`cm-${thread.firstUnreadMessageId}`)?.scrollIntoView({ block: "center" });
     } else if (count > lastCount.current && lastCount.current > 0) {
       endRef.current?.scrollIntoView({ block: "end" });
     }
@@ -357,9 +350,10 @@ function ThreadView({
   }, [count, highlightId]);
 
   const send = useMutation({
-    mutationFn: (body: string) => channelsApi.postMessage(threadId, { body, clientRequestId: crypto.randomUUID() }),
+    mutationFn: (body: string) => channelsApi.postMessage(threadId, { body, alsoSendToChannel: alsoSend, clientRequestId: crypto.randomUUID() }),
     onSuccess: () => {
       setDraft("");
+      setAlsoSend(false);
       if (document.activeElement !== replyRef.current) setOpen(false);
       invalidateAll();
       requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
@@ -409,7 +403,7 @@ function ThreadView({
   const others = participants.filter((p) => p.kind === "user").length - 1;
   const notifies = Math.max(0, others);
   const activeAgent = thread.activeAgentId ? agentsById.get(thread.activeAgentId) : null;
-  const back = () => navigate(`/channels/c/${thread.channelId}`);
+  const back = () => navigate(fromInbox ? "/channels/threads" : `/channels/c/${thread.channelId}`);
   const hint = mentionHint(mentionable);
 
   return (
@@ -420,7 +414,7 @@ function ThreadView({
           onClick={back}
           className="flex h-9 items-center gap-1.5 rounded-md pl-1.5 pr-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <ChevronLeft className="size-4" />{thread.channelName}
+          <ChevronLeft className="size-4" />{fromInbox ? "Threads" : thread.channelName}
         </button>
         <span data-on={scrolled} className="min-w-0 flex-1 truncate text-center text-sm font-medium opacity-0 transition-opacity data-[on=true]:opacity-100">
           {thread.title}
@@ -484,18 +478,20 @@ function ThreadView({
           <h1 className="text-balance px-3 text-[32px] font-semibold leading-[1.2] tracking-[-0.6px]">{thread.title}</h1>
           <span className="mt-2 px-3 text-[15px] text-muted-foreground">
             {participants.length} participant{participants.length === 1 ? "" : "s"} ·{" "}
-            <button type="button" onClick={back} className="text-primary hover:underline">#{thread.channelName}</button>
+            <button type="button" onClick={() => navigate(`/channels/c/${thread.channelId}`)} className="text-primary hover:underline">#{thread.channelName}</button>
           </span>
           <div className="mt-7 flex flex-col gap-1">
             {thread.messages.map((message) => (
-              <Comment
-                key={message.id}
-                message={message}
-                agentsById={agentsById}
-                highlighted={highlightId === message.id}
-                onQuote={() => quote(message)}
-                onCopyLink={() => copyLink(message.id)}
-              />
+              <Fragment key={message.id}>
+                {message.id === (unreadDivider ?? thread.firstUnreadMessageId) ? <NewDivider /> : null}
+                <Comment
+                  message={message}
+                  agentsById={agentsById}
+                  highlighted={highlightId === message.id}
+                  onQuote={() => quote(message)}
+                  onCopyLink={() => copyLink(message.id)}
+                />
+              </Fragment>
             ))}
           </div>
           {activeAgent || thread.activeAgentId ? (
@@ -525,7 +521,7 @@ function ThreadView({
                 rows={open ? 4 : 1}
                 onChange={(e) => { setDraft(e.target.value); mentions.update(e.target.value, e.target.selectionStart); }}
                 onFocus={() => setOpen(true)}
-                onBlur={() => { mentions.close(); if (!draft.trim()) setOpen(false); }}
+                onBlur={() => { mentions.close(); if (!draft.trim() && !alsoSend) setOpen(false); }}
                 onKeyDown={(e) => {
                   if (mentions.onKeyDown(e)) return;
                   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
@@ -536,19 +532,23 @@ function ThreadView({
                 className="w-full resize-none bg-transparent px-4 py-2.5 text-[15px] leading-[1.5] outline-none placeholder:text-muted-foreground"
               />
               {!open && !draft ? (
-                <span aria-hidden="true" className="pointer-events-none absolute left-[66px] top-2.5"><Kbd>R</Kbd></span>
+                <Kbd reveal keys="R" className="absolute left-[66px] top-2.5" />
               ) : null}
             </div>
+            <label className="flex w-fit cursor-pointer items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
+              <Checkbox checked={alsoSend} onCheckedChange={value => setAlsoSend(value === true)} disabled={send.isPending} />
+              <span>Also send to #{thread.channelName}</span>
+            </label>
+            {read.isError ? <p role="alert" className="px-4 pb-2 text-xs text-destructive">{read.error.message}</p> : null}
             {open ? (
               <div className="flex items-center gap-3 px-3 pb-2.5 pl-4">
                 <span className="truncate text-xs text-muted-foreground">
                   {notifies ? `Notifies ${notifies} participant${notifies === 1 ? "" : "s"}` : "No one else is in this thread yet"}
                   {hint ? ` · ${hint}` : ""}
                 </span>
-                <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">⌘↵</span>
-                <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={submit} disabled={send.isPending}>
+                <Button size="sm" className="ml-auto" onMouseDown={(e) => e.preventDefault()} onClick={submit} disabled={send.isPending}>
                   {send.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                  Reply
+                  Reply <Kbd reveal keys={[modKeyLabel(), "↵"]} className="ml-0" />
                 </Button>
               </div>
             ) : null}
@@ -698,7 +698,7 @@ function NewThread({ channels, initialChannelId, companyId }: { channels: Channe
             <Button variant="outline" size="sm" className="ml-auto" onClick={cancel}>Cancel</Button>
             <Button size="sm" onClick={submit} disabled={post.isPending}>
               {post.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              Post<span className="font-mono text-[11px] opacity-60">⌘↵</span>
+              Post <Kbd reveal keys={[modKeyLabel(), "↵"]} className="ml-0" />
             </Button>
           </div>
           {post.error ? <span className="text-sm text-destructive">{(post.error as Error).message}</span> : null}
@@ -783,10 +783,17 @@ function ThreadList({
   const threadsQuery = useQuery({
     queryKey: channelKeys.threads(companyId, key),
     queryFn: () => channelsApi.threads(companyId, section === "c" ? { channelId: channel!.id } : { view: section }),
-    enabled: section !== "c" || !!channel,
+    enabled: section !== "c",
   });
   const threads = threadsQuery.data ?? [];
-  const { sel, setSel, onKeyDown } = useRowKeys(threads.length);
+  const timelineQuery = useQuery({
+    queryKey: channelKeys.threads(companyId, `timeline:${channel?.id ?? ""}`),
+    queryFn: () => channelsApi.timeline(companyId, channel!.id),
+    enabled: section === "c" && !!channel,
+  });
+  const timeline = timelineQuery.data ?? [];
+  const firstUnread = timeline.findIndex(entry => entry.unread);
+  const { sel, setSel, onKeyDown } = useRowKeys(section === "c" ? timeline.length : threads.length);
 
   useEffect(() => {
     const label = section === "c" ? (channel ? `#${channel.name}` : "Channel") : section === "unread" ? "Unread" : "Saved";
@@ -816,7 +823,7 @@ function ThreadList({
         sub={channel.description}
         right={channel.joined ? (
           <Button variant="outline" size="sm" onClick={() => navigate(`/channels/new?channel=${channel.id}`)}>
-            <Plus className="size-[13px]" />New thread
+            <Plus className="size-[13px]" />New thread <Kbd reveal keys="N" className="ml-0" />
           </Button>
         ) : (
           <Button size="sm" onClick={() => onJoin(channel)}>Join #{channel.name}</Button>
@@ -840,13 +847,14 @@ function ThreadList({
   }
 
   let empty: ReactNode = null;
-  if (!threadsQuery.isLoading && threads.length === 0) {
+  const listQuery = section === "c" ? timelineQuery : threadsQuery;
+  if (!listQuery.isLoading && !listQuery.isError && (section === "c" ? timeline.length : threads.length) === 0) {
     if (section === "c" && channel) {
       empty = (
         <div className="flex flex-col items-start gap-3 px-5 py-6">
           <span className="text-[15px] font-medium">No threads yet</span>
           <span className="text-sm text-muted-foreground">Threads keep one topic and its context together. Start the first one.</span>
-          <Button size="sm" onClick={() => navigate(`/channels/new?channel=${channel.id}`)}>Start a thread</Button>
+          <Button size="sm" onClick={() => navigate(`/channels/new?channel=${channel.id}`)}>Start a thread <Kbd reveal keys="N" className="ml-0" /></Button>
         </div>
       );
     } else if (section === "unread") {
@@ -861,17 +869,46 @@ function ThreadList({
       {head}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col">
-          {threadsQuery.isLoading ? (
+          {listQuery.isError ? (
+            <p role="alert" className="px-5 py-6 text-sm text-destructive">{listQuery.error.message}</p>
+          ) : null}
+          {listQuery.isLoading ? (
             <span className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading…</span>
           ) : null}
-          {threads.map((thread, i) => (
+          {section === "c" ? timeline.map((entry, index) => (
+            <Fragment key={entry.kind === "thread" ? entry.thread.id : entry.message.id}>
+              {index === firstUnread ? <NewDivider /> : null}
+              <div className="flex border-b border-border last:border-b-0">
+                {entry.kind === "thread" ? (
+                  <ThreadRow thread={entry.thread} index={index} sel={sel} setSel={setSel} showChannel={false}
+                    agentsById={agentsById} onOpen={() => open(entry.thread)} />
+                ) : (
+                  <div className="flex min-w-0 flex-1 flex-col gap-1 px-5 py-3 text-sm">
+                    <span className="flex items-baseline gap-2">
+                      <span className="font-medium">{entry.message.authorName}</span>
+                      <span className="text-xs text-muted-foreground">{relativeTime(entry.createdAt)}</span>
+                    </span>
+                    <MarkdownBody>{entry.message.body}</MarkdownBody>
+                    <Link to={`/channels/t/${entry.threadId}?c=${entry.message.id}`}
+                      data-row={index}
+                      tabIndex={sel === index ? 0 : -1}
+                      onFocus={() => setSel(index)}
+                      className="w-fit text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    >
+                      Reply in {entry.threadTitle}
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </Fragment>
+          )) : threads.map((thread, i) => (
             <div key={thread.id} className="flex items-center border-b border-border pr-3 last:border-b-0">
               <ThreadRow
                 thread={thread}
                 index={i}
                 sel={sel}
                 setSel={setSel}
-                showChannel={section !== "c"}
+                showChannel
                 agentsById={agentsById}
                 onOpen={() => open(thread)}
               />
@@ -1040,70 +1077,6 @@ function NewChannelDialog({ open, onOpenChange, companyId }: { open: boolean; on
   );
 }
 
-function ChannelsSidebar({
-  channels,
-  section,
-  currentChannelId,
-  unreadCount,
-  onNewThread,
-  onNewChannel,
-}: {
-  channels: Channel[];
-  section: Section;
-  currentChannelId: string | null;
-  unreadCount: number;
-  onNewThread: () => void;
-  onNewChannel: () => void;
-}) {
-  const navigate = useNavigate();
-  const joined = channels.filter((c) => c.joined);
-  return (
-    <aside className="hidden w-[288px] shrink-0 flex-col border-r border-border bg-muted/30 px-3 pb-3 pt-3 md:flex">
-      <button
-        type="button"
-        onClick={onNewThread}
-        className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent active:scale-[0.97]"
-      >
-        <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"><Plus className="size-[13px]" /></span>
-        New thread
-        <span className="ml-auto font-mono text-xs text-muted-foreground">N</span>
-      </button>
-      <button type="button" aria-current={section === "unread"} onClick={() => navigate("/channels/unread")} className={cn(rowButton, "mt-2")}>
-        <Inbox className="size-[17px]" />Unread
-        {unreadCount > 0 ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{unreadCount}</span> : null}
-      </button>
-      <button type="button" aria-current={section === "saved"} onClick={() => navigate("/channels/saved")} className={rowButton}>
-        <Bookmark className="size-[17px]" />Saved
-      </button>
-      <span className="mt-6 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Channels</span>
-      <button type="button" onClick={onNewChannel} className={rowButton}>
-        <SquarePlus className="size-[17px]" />New channel
-      </button>
-      <button type="button" aria-current={section === "browse"} onClick={() => navigate("/channels/browse")} className={rowButton}>
-        <Compass className="size-[17px]" />Browse channels
-      </button>
-      <div className="flex min-h-0 flex-col overflow-y-auto">
-        {joined.map((channel) => {
-          const unread = channel.unreadThreadCount > 0;
-          return (
-            <button
-              key={channel.id}
-              type="button"
-              aria-current={channel.id === currentChannelId}
-              onClick={() => navigate(`/channels/c/${channel.id}`)}
-              className={rowButton}
-            >
-              <Hash className="size-[17px] shrink-0" />
-              <span className={cn("truncate", unread && "font-semibold text-foreground")}>{channel.name}</span>
-              {unread ? <span className="ml-auto size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-            </button>
-          );
-        })}
-      </div>
-    </aside>
-  );
-}
-
 export function Channels() {
   const params = useParams<{ section?: string; id?: string }>();
   const navigate = useNavigate();
@@ -1114,7 +1087,7 @@ export function Channels() {
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const search = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
 
-  const section = (["unread", "saved", "browse", "new", "c", "t"].includes(params.section ?? "") ? params.section : "unread") as Section;
+  const section = (["unread", "saved", "browse", "new", "c", "t", "threads", "chats"].includes(params.section ?? "") ? params.section : "unread") as ChannelSection;
   const id = params.id ?? null;
 
   const channelsQuery = useQuery({
@@ -1134,7 +1107,8 @@ export function Channels() {
     queryFn: () => channelsApi.threads(selectedCompanyId!, { view: "unread" }),
     enabled: !!selectedCompanyId,
   });
-  const threadDetail = section === "t" && id ? (queryClient.getQueryData(channelKeys.thread(id)) as ChannelThreadDetail | undefined) : undefined;
+  const threadOpen = (section === "t" || section === "threads") && !!id;
+  const threadDetail = threadOpen && id ? (queryClient.getQueryData(channelKeys.thread(id)) as ChannelThreadDetail | undefined) : undefined;
   const currentChannelId = section === "c" ? id : threadDetail?.channelId ?? null;
 
   // New comments anywhere in channels refresh the lists and the sidebar counts.
@@ -1167,15 +1141,16 @@ export function Channels() {
   // Keyboard: N starts a thread, R replies, Esc goes back to the channel.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
       if (document.querySelector("[role=dialog]")) return;
       if (event.key === "n" || event.key === "N") { event.preventDefault(); newThread(); }
-      else if ((event.key === "r" || event.key === "R") && section === "t") { event.preventDefault(); replyRef.current?.focus(); }
+      else if ((event.key === "r" || event.key === "R") && threadOpen) { event.preventDefault(); replyRef.current?.focus(); }
+      else if (event.key === "Escape" && section === "threads" && id) { navigate("/channels/threads"); }
       else if (event.key === "Escape" && section === "t" && currentChannelId) { navigate(`/channels/c/${currentChannelId}`); }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [newThread, section, currentChannelId, navigate]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [newThread, section, currentChannelId, navigate, threadOpen, id]);
 
   if (!selectedCompanyId) {
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Pick a company to see its channels.</div>;
@@ -1183,8 +1158,10 @@ export function Channels() {
 
   const currentChannel = section === "c" ? channels.find((c) => c.id === id) ?? null : null;
   let content: ReactNode;
-  if (section === "t" && id) {
-    content = <ThreadView key={id} threadId={id} highlightId={search.get("c")} channels={channels} agentsById={agentsById} replyRef={replyRef} />;
+  if (threadOpen && id) {
+    content = <ThreadView key={id} threadId={id} fromInbox={section === "threads"} highlightId={search.get("c")} channels={channels} agentsById={agentsById} replyRef={replyRef} />;
+  } else if (section === "threads") {
+    content = <main className="hidden flex-1 items-center justify-center text-sm text-muted-foreground md:flex">Select a thread</main>;
   } else if (section === "new") {
     content = channelsQuery.isLoading
       ? <main className="flex flex-1 items-center justify-center"><Loader2 className="size-4 animate-spin text-muted-foreground" /></main>
@@ -1220,16 +1197,25 @@ export function Channels() {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full">
+    <div className="flex h-full min-h-0 w-full flex-col md:flex-row">
+      {section !== "threads" && section !== "chats" && (
+        <nav aria-label="Channel views" className="flex shrink-0 gap-1 border-b border-border px-3 py-2 md:hidden">
+          <Link to="/channels/chats" className={rowButton}>Chats</Link>
+          <Link to="/channels/threads" className={rowButton}>Threads</Link>
+        </nav>
+      )}
       <ChannelsSidebar
+        companyId={selectedCompanyId}
         channels={channels}
+        agents={agentsQuery.data ?? []}
+        selectedId={id}
         section={section}
         currentChannelId={currentChannelId}
         unreadCount={unreadQuery.data?.length ?? 0}
         onNewThread={newThread}
         onNewChannel={() => setCreatingChannel(true)}
       />
-      {content}
+      {section === "chats" ? <div className="hidden min-w-0 flex-1 md:flex">{content}</div> : content}
       <NewChannelDialog open={creatingChannel} onOpenChange={setCreatingChannel} companyId={selectedCompanyId} />
     </div>
   );
