@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { NavLink, useLocation } from "@/lib/router";
 import type { IssueNavigationPrefetchHandlers } from "@/hooks/useIssueNavigationPrefetch";
 import { SIDEBAR_SCROLL_RESET_STATE } from "../lib/navigation-scroll";
@@ -52,6 +52,16 @@ interface SidebarNavItemProps {
    * into a tooltip; counts collapse to a dot.
    */
   compact?: boolean;
+}
+
+type CompactNavLinkProps = Omit<ComponentProps<typeof NavLink>, "className"> & {
+  getClassName: ComponentProps<typeof NavLink>["className"];
+};
+
+function CompactNavLink({ getClassName, ...props }: CompactNavLinkProps) {
+  // The tooltip slot joins class names as strings. Pass the route callback
+  // directly to NavLink so the slot does not stringify it.
+  return <NavLink {...props} className={getClassName} />;
 }
 
 export function SidebarNavItem({
@@ -111,14 +121,14 @@ export function SidebarNavItem({
     );
     return (
       <HotkeyTooltip label={label} keys={shortcut}>
-        <NavLink
+        <CompactNavLink
           to={to}
           state={SIDEBAR_SCROLL_RESET_STATE}
           end={end}
           {...linkHandlers}
           aria-current={ariaCurrent}
           aria-label={srStatus ? `${label}, ${srStatus}` : label}
-          className={({ isActive }) => compactClassName(active ?? (isActive && matchesSection))}
+          getClassName={({ isActive }) => compactClassName(active ?? (isActive && matchesSection))}
         >
           <span data-slot="sidebar-nav-icon" className="flex size-4 items-center justify-center" aria-hidden="true">
             {iconElement}
@@ -135,7 +145,7 @@ export function SidebarNavItem({
               aria-hidden="true"
             />
           ) : null}
-        </NavLink>
+        </CompactNavLink>
       </HotkeyTooltip>
     );
   }
