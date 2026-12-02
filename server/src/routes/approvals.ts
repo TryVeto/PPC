@@ -1,3 +1,4 @@
+import { enforceAskPerson, getCompanyGuardrails } from "../services/company-guardrails.js";
 import { Router, type Request } from "express";
 import { eq } from "drizzle-orm";
 import { heartbeatRuns, type Db } from "@paperclipai/db";
@@ -414,6 +415,9 @@ export function approvalRoutes(
         code: "config_change_use_dedicated_route",
       });
     }
+    if (req.actor.type === "agent" && approvalInput.type !== "hire_agent") {
+      enforceAskPerson(await getCompanyGuardrails(db, companyId));
+    }
     const normalizedPayload =
       approvalInput.type === "hire_agent"
         ? await secretsSvc.normalizeHireApprovalPayloadForPersistence(
@@ -463,6 +467,7 @@ export function approvalRoutes(
   router.post("/companies/:companyId/config-change-requests", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (req.actor.type === "agent") enforceAskPerson(await getCompanyGuardrails(db, companyId));
     if (!(await assertApprovalAccessAllowed(req, res, companyId))) return;
     if (!(await assertApprovalMutationAllowedByRunContext(req, res, companyId))) return;
     const actor = getActorInfo(req);
@@ -696,6 +701,9 @@ export function approvalRoutes(
     if (req.actor.type === "agent" && req.actor.agentId !== existing.requestedByAgentId) {
       res.status(403).json({ error: "Only requesting agent can resubmit this approval" });
       return;
+    }
+    if (req.actor.type === "agent" && existing.type !== "hire_agent") {
+      enforceAskPerson(await getCompanyGuardrails(db, existing.companyId));
     }
     if (existing.type === "config_change") {
       // Its payload is the exact change and the server's snapshot; propose a new one instead.
