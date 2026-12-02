@@ -76,7 +76,7 @@ function WaveBars({ active }: { active: boolean }) {
         <span
           key={bar}
           className={cn(
-            "w-[3px] rounded-full bg-current transition-all",
+            "w-[3px] rounded-full bg-current transition-(--tp-height-opacity) motion-reduce:transition-none",
             active ? "animate-pulse" : "opacity-40",
           )}
           style={{

@@ -46,6 +46,12 @@
     .kbd-on-hover {
       transition: opacity var(--motion-shortcut-hint) var(--motion-ease-standard);
     }
+
+    /* Use the independent scale property so positioning transforms stay intact.
+       Reorderable controls keep a stable hit target from pointer-down onward. */
+    .button-press:where(button, [role="button"]):not(:disabled, [aria-disabled="true"], [aria-disabled="true"] *, [draggable="true"], [data-reorderable="true"]):active {
+      scale: var(--motion-button-press-scale);
+    }
   }
 }
 
@@ -594,6 +600,7 @@
   --motion-pane-width-reset: 200ms;
   --motion-ease-pane-width-reset: ease-in-out;
   --motion-side-panel-tab: var(--motion-duration-fast);
+  --motion-button-press-scale: 0.96;
 
   /* Portable side-panel geometry and hierarchy. These stay centralized so
      task, project, agent, and future hosts render the same Codex-like chrome. */
@@ -3559,7 +3566,17 @@ span.paperclip-mention-chip[data-mention-kind="external-object"] {
   --tp-background-color-right: background-color,right; /* Extracted from ui/src/components/ScrollToBottom.tsx (transition-[background-color,right]). */
   --tp-background-color-border-color-color: background-color,border-color,color; /* Extracted from ui/src/components/SystemNotice.tsx (transition-[background-color,border-color,color]). */
   --tp-color-box-shadow: color,box-shadow; /* Extracted from ui/src/components/ui/badge.tsx (transition-[color,box-shadow]). */
-  --tp-color-background-color-border-color-box-shadow-opacity: color,background-color,border-color,box-shadow,opacity; /* Extracted from ui/src/components/ui/button.tsx (transition-[color,background-color,border-color,box-shadow,opacity]). */
+  --tp-button: color,background-color,border-color,box-shadow,opacity,scale;
+  --tp-toggle: background-color,border-color,box-shadow,opacity,scale;
+  --tp-sidebar-chevron: opacity,rotate;
+  --tp-inbox-archive: opacity,translate,scale;
+  --tp-inbox-archive-hover: background-color,opacity,translate,scale;
+  --tp-opacity-scale: opacity,scale;
+  --tp-height-opacity: height,opacity;
+  --tp-translate: translate;
+  --tp-color-scale: color,scale;
+  --tp-background-color-scale: background-color,scale;
+  --tp-background-color-color-scale: background-color,color,scale;
   --tp-border-color-background-color: border-color,background-color; /* Extracted from ui/src/components/ui/radio-card.tsx (transition-[border-color,background-color]). */
   --tp-color-background-color-border-color-box-shadow: color,background-color,border-color,box-shadow; /* Extracted from ui/src/components/ui/tabs.tsx (transition-[color,background-color,border-color,box-shadow]). */
   --tp-grid-template-rows-opacity: grid-template-rows,opacity; /* Extracted from ui/src/pages/CompanySkills.tsx (transition-[grid-template-rows,opacity]). */

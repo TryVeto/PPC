@@ -443,7 +443,7 @@ export function QuickAddComposer({
             type="button"
             aria-label="More options"
             data-testid="quick-add-more"
-            className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--rf-hover) text-muted-foreground transition-[color,scale] hover:text-foreground active:scale-97 aria-expanded:text-foreground"
+            className="button-press flex size-8 shrink-0 items-center justify-center rounded-md bg-(--rf-hover) text-muted-foreground transition-(--tp-color-scale) hover:text-foreground aria-expanded:text-foreground"
           >
             <Plus className="size-4" aria-hidden />
           </button>
@@ -578,7 +578,7 @@ export function QuickAddComposer({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[background-color,color,scale] hover:bg-(--rf-hover) hover:text-foreground active:scale-97"
+            className="button-press ml-auto flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-(--tp-background-color-color-scale) hover:bg-(--rf-hover) hover:text-foreground"
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -594,7 +594,7 @@ export function QuickAddComposer({
             data-testid="quick-add-primary"
             disabled={submitting || (extracting && !ready)}
             onClick={ready ? () => void submit() : onRamble}
-            className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-[opacity,scale] hover:opacity-90 active:scale-97 disabled:opacity-50"
+            className="button-press flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-(--tp-opacity-scale) hover:opacity-90 disabled:opacity-50"
           >
             {ready || extracting ? <ArrowUp className="size-4" aria-hidden /> : <AudioLines className="size-4" aria-hidden />}
           </button>
@@ -621,7 +621,7 @@ export function QuickAddCustomize({ prefs, onDone }: { prefs: QuickAddPrefs; onD
       </div>
     );
   };
-  const roundButton = "relative flex size-4.5 shrink-0 items-center justify-center rounded-full text-background after:absolute after:-inset-2 active:scale-97";
+  const roundButton = "button-press relative flex size-4.5 shrink-0 items-center justify-center rounded-full text-background after:absolute after:-inset-2";
   return (
     <div className="mt-3 flex flex-col gap-4 rounded-xl bg-(--rf-raised) p-4 shadow-(--rf-overlay-shadow)" data-testid="quick-add-customize">
       <div className="flex items-start gap-3">

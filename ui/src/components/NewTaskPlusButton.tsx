@@ -65,7 +65,7 @@ function TaskPlusButton({ label, variant, side, className, keys, ariaShortcut, t
         data-testid={testId}
         onClick={onClick}
         className={cn(
-          "group/plus inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-(--rf-hover) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-97",
+          "button-press group/plus inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-(--tp-background-color-color-scale) hover:bg-(--rf-hover) hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           className,
         )}
       >

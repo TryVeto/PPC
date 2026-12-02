@@ -3108,11 +3108,10 @@ function StreamlinedInbox({
                       data-issue-id={issue.id}
                       data-issue-row-details={issue.id}
                       data-selected={selected ? "true" : undefined}
-                      className={
-                        isArchiving
-                          ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                          : "transition-all duration-200 ease-out"
-                      }
+                      className={cn(
+                        "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                        isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                      )}
                       link={(
                         <Link
                           to={createIssueDetailPath(issuePathId)}
@@ -3338,11 +3337,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(approvalKey, isSelected, canArchiveFromTab ? (
@@ -3376,11 +3374,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(runKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(runKey, isSelected, canArchiveFromTab ? (
@@ -3411,11 +3408,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(joinKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(joinKey, isSelected, canArchiveFromTab ? (

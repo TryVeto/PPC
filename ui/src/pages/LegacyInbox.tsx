@@ -2719,11 +2719,10 @@ export function Inbox() {
                       issueLinkState={issueLinkState}
                       treeGuides={depth}
                       selected={selected}
-                      className={
-                        isArchiving
-                          ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                          : "transition-all duration-200 ease-out"
-                      }
+                      className={cn(
+                        "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                        isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                      )}
                       desktopMetaLeading={
                         <>
                           {nestingEnabled ? (
@@ -2943,11 +2942,10 @@ export function Inbox() {
                           onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(approvalKey, isSelected, canArchiveFromTab ? (
@@ -2981,11 +2979,10 @@ export function Inbox() {
                           onMarkRead={() => handleMarkNonIssueRead(runKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(runKey, isSelected, canArchiveFromTab ? (
@@ -3016,11 +3013,10 @@ export function Inbox() {
                           onMarkRead={() => handleMarkNonIssueRead(joinKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(joinKey, isSelected, canArchiveFromTab ? (
