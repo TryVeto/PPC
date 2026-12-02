@@ -79,9 +79,11 @@ test("Channels-first switches the shell in place and keeps old navigation addres
   page.on("pageerror", (error) => problems.push(error.message));
 
   await test.step("Default off and representative legacy routes", async () => {
+    // Explicitly select this fixture before checking the unprefixed landing
+    // route. Other specs may already have created companies on this server.
+    await visit(page, base, base + "/home");
     for (const [input, target] of [
       ["/", base + "/home"],
-      [base, base + "/home"],
       [base + "/dashboard", base + "/home"],
       [base + "/overview"],
       [base + "/inbox/closed"],

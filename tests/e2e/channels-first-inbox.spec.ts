@@ -266,4 +266,29 @@ test("channels-first Inbox groups matching requests and keeps legacy totals and 
   await expect(page.getByText(/^rejected$/i).first()).toBeVisible();
   await page.goto(`${origin}${prefix}/approvals/pending`);
   await expect(page.getByRole("tab", { name: /Pending\s*2/ })).toBeVisible();
+
+  if (process.env.CHANNELS_FIRST_TEST_DEV_LAB === "1") {
+    await test.step("Task Chat Lab works in legacy mode and redirects to Sessions in channels-first mode", async () => {
+      const lab = "/dev/task-chat-lab?from=fixture#replay";
+      await page.goto(origin + lab);
+      await expect(page).toHaveURL(origin + prefix + lab);
+      const heading = page.getByRole("heading", { name: "Task Chat Lab" });
+      await expect(heading).toBeVisible();
+      await page.getByRole("navigation", { name: "States" }).getByRole("button", { name: "Session start", exact: true }).click();
+      await expect(page.getByTestId("task-chat-stage")).toBeVisible();
+
+      await page.goto(preferences);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "true");
+      await page.goto(origin + prefix + lab);
+      await expect(page).toHaveURL(origin + prefix + "/sessions?from=fixture#replay");
+      await expect(heading).toHaveCount(0);
+
+      await page.goto(preferences);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await page.goto(origin + prefix + lab);
+      await expect(heading).toBeVisible();
+    });
+  }
 });

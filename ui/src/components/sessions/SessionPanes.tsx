@@ -13,7 +13,7 @@ import { useNavigate } from "@/lib/router";
 import {
   closePane,
   focusPane,
-  MAX_SESSION_PANES,
+  LEGACY_SESSION_PANE_LIMIT,
   openFreshPane,
   sessionPanesStore,
   settlePane,
@@ -251,7 +251,7 @@ export function NewPaneButton({ className, onOpen }: { className?: string; onOpe
   return (
     <HotkeyTooltip label="New session pane" keys={onOpen ? undefined : NEW_SESSION_PANE_KEYS()} side="bottom">
         <Button variant="ghost" size="icon-sm" aria-label="New session pane" className={cn("size-8", className)}
-          disabled={!onOpen && panes.panes.length >= MAX_SESSION_PANES}
+          disabled={!onOpen && panes.panes.length >= LEGACY_SESSION_PANE_LIMIT}
           onClick={onOpen ?? (() => { sessionPanesStore.update(openFreshPane); navigate("/sessions"); })}>
           <Plus aria-hidden />
         </Button>

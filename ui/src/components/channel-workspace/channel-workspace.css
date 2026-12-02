@@ -295,7 +295,6 @@
 }
 
 .channel-workspace {
-  color-scheme: dark;
   --status-agent-idle: var(--channels-first-secondary);
   --status-agent-running: var(--channels-first-running);
   --status-agent-paused: var(--channels-first-secondary);
@@ -314,11 +313,7 @@
   --status-task-icon-done: var(--status-task-done);
   --status-task-icon-blocked: var(--status-task-blocked);
   --status-task-icon-cancelled: var(--status-task-cancelled);
-  --rf-raised: var(--channels-first-surface);
-  --rf-ink-3: var(--channels-first-secondary);
-  --rf-ink-2: var(--channels-first-secondary);
   --rf-live: var(--channels-first-running);
-  --rf-hover: var(--channels-first-line);
   --destructive: var(--channels-first-failed);
 }
 

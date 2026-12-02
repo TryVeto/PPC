@@ -6105,14 +6105,31 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 
 /* The workspace chrome is scoped to the opt-in shell. */
 .paperclip-app-shell[data-channels-first="true"] {
+  color-scheme: dark;
   --channels-first-rail-width: 3.5rem;
   --channels-first-sidebar-width: var(--sz-240px);
+  --rf-raised: var(--channels-first-surface);
+  --rf-hover: var(--channels-first-line);
+  --rf-hairline: var(--channels-first-line);
+  --rf-hairline-strong: var(--channels-first-line);
+  --rf-ink-1: var(--channels-first-text);
+  --rf-ink-2: var(--channels-first-secondary);
+  --rf-ink-3: var(--channels-first-secondary);
   --background: var(--channels-first-ground);
   --foreground: var(--channels-first-text);
   --card: var(--channels-first-surface);
   --card-foreground: var(--channels-first-text);
+  --secondary: var(--channels-first-surface);
+  --secondary-foreground: var(--channels-first-text);
   --muted: var(--channels-first-ground);
   --muted-foreground: var(--channels-first-secondary);
+  --primary-sidebar-background: var(--channels-first-surface);
+  --bubble-agent: var(--channels-first-surface);
+  --bubble-human-bg: var(--channels-first-line);
+  --bubble-human-fg: var(--channels-first-text);
+  --artifact-pill: var(--channels-first-line);
+  --artifact-pill-hover: var(--channels-first-ground);
+  --artifact-pill-ink: var(--channels-first-text);
   --primary: var(--channels-first-text);
   --primary-foreground: var(--channels-first-ground);
   --accent: var(--channels-first-line);
@@ -6144,13 +6161,6 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 }
 
 .channels-first-inbox {
-  --rf-raised: var(--channels-first-surface);
-  --rf-hover: var(--channels-first-line);
-  --rf-hairline: var(--channels-first-line);
-  --rf-hairline-strong: var(--channels-first-line);
-  --rf-ink-1: var(--channels-first-text);
-  --rf-ink-2: var(--channels-first-secondary);
-  --rf-ink-3: var(--channels-first-secondary);
   --rf-held: var(--channels-first-needs-you);
   --rf-live: var(--channels-first-running);
   --rf-done: var(--channels-first-done);

@@ -945,6 +945,7 @@ export function App() {
           <Route path="apps" element={<UnprefixedBoardRedirect />} />
           <Route path="apps/connect" element={<UnprefixedBoardRedirect />} />
           <Route path="chats" element={<UnprefixedBoardRedirect />} />
+          {import.meta.env.DEV && <Route path="dev/task-chat-lab" element={<UnprefixedBoardRedirect />} />}
           {channelsFirst && <>
             {["approvals", "approvals/pending", "approvals/all", "board-chat", "chats/:agentRef", "decisions/queues/:key",
               "goals/:goalId?", "ideas", "inbox/*", "org", "routines/:routineId/:section",

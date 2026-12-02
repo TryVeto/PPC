@@ -165,6 +165,9 @@ test("Channel home keeps conversation and channel work together across panes and
   await task("Mira").click();
   await expect(selectedPane("Session").getByRole("link", { name: "Open run details" })).toHaveAttribute("href", new RegExp(`/runs/${runId}$`));
   await expect(panes).toHaveCount(4);
+  const sessionComment = selectedPane("Session").getByTestId("task-chat-human-bubble").filter({ hasText: "The current outline" });
+  await expect(sessionComment).toHaveCSS("background-color", "rgb(42, 44, 51)");
+  await expect(sessionComment).toHaveCSS("color", "rgb(236, 237, 239)");
   const fourPaneUrl = page.url();
   const geometry = () => strip.evaluate((element) => {
     const viewport = element.getBoundingClientRect();
