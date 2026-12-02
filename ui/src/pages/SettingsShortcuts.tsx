@@ -1,3 +1,4 @@
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { useEffect } from "react";
 import { KeyCap, buildSections } from "@/components/KeyboardShortcutsCheatsheet";
 import { SettingsGroup, SettingsPage, SettingsPageHeader } from "@/components/settings/SettingsGroup";
@@ -5,6 +6,7 @@ import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 
 /** Every keyboard shortcut, keys on the left and what they do on the right. */
 export function SettingsShortcuts() {
+  const channelsFirst = useChannelsFirstLayout();
   const { setBreadcrumbs } = useBreadcrumbs();
   useEffect(() => {
     setBreadcrumbs([
@@ -19,7 +21,7 @@ export function SettingsShortcuts() {
         title="Shortcuts"
         description="Shortcuts are off while you type in a field. Press ? anywhere to see them in a dialog."
       />
-      {buildSections().map((section) => (
+      {buildSections(channelsFirst).map((section) => (
         <SettingsGroup key={section.title} title={section.title}>
           {section.shortcuts.map((shortcut) => (
             <div

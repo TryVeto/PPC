@@ -1,3 +1,6 @@
+import { ChannelsFirstSidebar } from "./ChannelsFirstSidebar";
+import { channelsFirstSection, channelsFirstShortcutPaths, useChannelsFirstSidebar } from "@/lib/channels-first-navigation";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { WorkStatusProvider } from "@/context/WorkStatusContext";
 import { ChatHistory } from "./ChatHistory";
 import { WorkspaceWallpaper } from "./wallpaper/WorkspaceWallpaper";
@@ -155,7 +158,12 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   );
   // Sessions keeps its filters and list beside the reading pane, like Chat.
   const isSessionsRoute = companyPathSegments[0]?.toLowerCase() === "sessions";
-  const desktopAgentChat = !isMobile && isAgentChatRoute;
+  const channelsFirst = useChannelsFirstLayout() && !designSandbox;
+  const section = channelsFirst ? channelsFirstSection(companyPathSegments) : null;
+  const channelsSidebarInPage = section === "channels" && ["channels", "rooms", "chats", "board-chat"].includes(companyPathSegments[0]?.toLowerCase() ?? "");
+  const channelsFirstSidebar = useChannelsFirstSidebar(section);
+  const channelsFirstSessions = channelsFirst && isSessionsRoute;
+  const desktopAgentChat = !isMobile && isAgentChatRoute && !channelsSidebarInPage;
   const measureChatSpace = desktopAgentChat && panelVisible && panelContent != null && panelShowsArtifact;
   const chatAreaRef = useRef<HTMLDivElement>(null);
   const [chatListTooWide, setChatListTooWide] = useState(false);
@@ -437,7 +445,9 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   // expanded.
   const { setCollapsed: setRailCollapsed, toggleCollapsed: toggleRailCollapsed } = sidebarRailState;
   const handleToggleSidebar = useCallback(() => {
-    if (isMobile) {
+    if (channelsFirst) {
+      channelsFirstSidebar.toggleCollapsed();
+    } else if (isMobile) {
       toggleSidebar();
     } else if (!sidebarOpen) {
       setSidebarOpen(true);
@@ -445,10 +455,10 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     } else {
       toggleRailCollapsed();
     }
-  }, [isMobile, sidebarOpen, setSidebarOpen, toggleSidebar, setRailCollapsed, toggleRailCollapsed]);
+  }, [channelsFirst, channelsFirstSidebar.toggleCollapsed, isMobile, sidebarOpen, setSidebarOpen, toggleSidebar, setRailCollapsed, toggleRailCollapsed]);
   const handleGoTo = useCallback((destination: NavShortcutId) => {
-    navigate(resolveNavShortcutPath(destination));
-  }, [navigate]);
+    navigate((channelsFirst && channelsFirstShortcutPaths[destination]) || resolveNavShortcutPath(destination));
+  }, [channelsFirst, navigate]);
 
   const openNewSession = useNewSession();
   useKeyboardShortcuts({
@@ -460,13 +470,13 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     onTogglePanel: togglePanel,
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
-    onGoToInbox: () => navigate("/inbox"),
+    onGoToInbox: () => navigate(channelsFirst ? "/inbox/mine" : "/inbox"),
     onGoTo: handleGoTo,
   });
 
   // Swipe gesture to open/close sidebar on mobile
   useEffect(() => {
-    if (!isMobile) return;
+    if (!isMobile || channelsFirst) return;
 
     const EDGE_ZONE = 30; // px from left edge to start open-swipe
     const MIN_DISTANCE = 50; // minimum horizontal swipe distance
@@ -507,7 +517,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
       document.removeEventListener("touchstart", onTouchStart);
       document.removeEventListener("touchend", onTouchEnd);
     };
-  }, [isMobile, sidebarOpen, setSidebarOpen]);
+  }, [channelsFirst, isMobile, sidebarOpen, setSidebarOpen]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -581,10 +591,11 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     <CoordinatorChatReferencesProvider enabled={coordinatorWorkspaceEnabled}>
     <ChatSetupSidebarProvider>
     <WorkStatusProvider>
-    <SidebarRailProvider value={sidebarRail}>
+    <SidebarRailProvider value={channelsFirst ? channelsFirstSidebar : sidebarRail}>
       <div
       ref={mobileViewportRef}
       data-mobile={isMobile ? "true" : undefined}
+      data-channels-first={channelsFirst || undefined}
       className={cn(
         "paperclip-app-shell bg-background text-foreground pt-(--sz-safe-top)",
         coordinatorWorkspaceEnabled && "coordinator-workspace",
@@ -592,7 +603,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
         // whole viewport scroll horizontally. clip (not hidden) leaves overflow-y
         // computed as visible, so native body scroll + the sticky breadcrumb keep
         // working.
-        isMobile ? "min-h-dvh overflow-x-clip" : "flex h-dvh flex-col overflow-clip",
+        isMobile && !channelsFirst ? "min-h-dvh overflow-x-clip" : "flex h-dvh flex-col overflow-clip",
       )}
       >
       <a
@@ -603,8 +614,11 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
       </a>
       <WorktreeBanner />
       <DevRestartBanner devServer={health?.devServer} />
-      <div className={cn("app-main-row min-h-0 flex-1", isMobile ? "w-full" : "flex overflow-clip")}>
-        {!isMobile ? (
+      <div className={cn("app-main-row min-h-0 flex-1", isMobile && !channelsFirst ? "w-full" : "flex overflow-clip", channelsFirst && "relative")}>
+        {channelsFirst ? (
+          <SidebarRail channelsFirst={{ section, companyId: routeSidebarCompanyId, deploymentMode: health?.deploymentMode,
+            collapsed: channelsFirstSidebar.collapsed, toggleSidebar: section ? channelsFirstSidebar.toggleCollapsed : undefined }} />
+        ) : !isMobile ? (
           <SidebarShell
             open={sidebarOpen}
             collapsed={railCollapsed}
@@ -633,14 +647,21 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
           </SidebarShell>
         ) : null}
 
-        {!isMobile && !showsChatList && ((showsAdjacentSecondarySidebar && !keepsPrimarySidebar) || ((designSandbox || railCollapsed) && replacesPrimarySidebar)) ? (
+        {channelsFirst && section && !channelsSidebarInPage && !channelsFirstSidebar.collapsed ? (
+          <ChannelsFirstSidebar section={section}
+            contextual={section === "settings" && (isCompanySettingsRoute || !isAppsRoute) ? undefined : secondarySidebar} />
+        ) : null}
+        {channelsFirst && !section && routeSidebarSlot && secondarySidebar ? (
+          <SecondarySidebar className="w-60 shrink-0">{secondarySidebar}</SecondarySidebar>
+        ) : null}
+        {!channelsFirst && !isMobile && !showsChatList && ((showsAdjacentSecondarySidebar && !keepsPrimarySidebar) || ((designSandbox || railCollapsed) && replacesPrimarySidebar)) ? (
           <SecondarySidebar className="w-60 shrink-0">
             {secondarySidebar}
           </SecondarySidebar>
         ) : null}
 
-        <div className={cn("app-content-column flex min-w-0 flex-col", isMobile ? "w-full" : "h-full flex-1")}>
-          <WorkspaceWallpaper />
+        <div className={cn("app-content-column flex min-w-0 flex-col", isMobile && !channelsFirst ? "w-full" : "h-full flex-1")}>
+          {!channelsFirst && <WorkspaceWallpaper />}
           <div
             className={cn(
               "app-breadcrumb",
@@ -649,20 +670,20 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
             )}
           >
             <StandaloneBrowserControls mobile={isMobile} />
-            <BreadcrumbBar showPropertiesToggle={isAgentChatRoute} toolbarAction={chatListCollapsed ? <AgentConversationsSidebar compact /> : undefined} />
-            {mobileContextualNav}
+            <BreadcrumbBar showPropertiesToggle={isAgentChatRoute && !channelsSidebarInPage} toolbarAction={chatListCollapsed ? <AgentConversationsSidebar compact /> : undefined} />
+            {(!channelsFirst || !section) && mobileContextualNav}
           </div>
           <div className={cn(
             "app-content-row",
-            isMobile ? "block" : "flex flex-1 min-h-0",
+            isMobile && !channelsFirst ? "block" : "flex flex-1 min-h-0",
             !isMobile && useStreamlinedTaskDetailShell && "streamlined-task-detail-surface",
           )}>
-            {!isMobile && keepsPrimarySidebar && !showsChatList ? (
+            {!channelsFirst && !isMobile && keepsPrimarySidebar && !showsChatList ? (
               <SecondarySidebar className="w-60 shrink-0 bg-background">
                 {secondarySidebar}
               </SecondarySidebar>
             ) : null}
-            {!isMobile && isSessionsRoute ? (
+            {!isMobile && isSessionsRoute && !channelsFirstSessions ? (
               <div data-sessions-sidebar="" className="h-full shrink-0 bg-background">
                 <SessionsSidebar />
               </div>
@@ -671,7 +692,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
               ref={desktopAgentChat ? chatAreaRef : undefined}
               className={cn(desktopAgentChat ? "flex min-w-0 flex-1" : !isMobile && useStreamlinedTaskDetailShell ? "flex min-w-0 flex-1 flex-col" : "contents")}
             >
-              {desktopAgentChat ? (
+              {desktopAgentChat && !channelsFirst ? (
                 <SecondarySidebar className={cn("w-(--sz-280px) shrink-0 bg-background", chatListCollapsed && "hidden")}>
                   {secondarySidebar}
                 </SecondarySidebar>
@@ -684,6 +705,8 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
               ) : null}
               <main
               id="main-content"
+              data-session-strip-main={channelsFirstSessions || undefined}
+              data-channel-workspace-main={channelsSidebarInPage || undefined}
               ref={mainContentRef}
               tabIndex={-1}
               // Publish the pinned-composer bottom offset to descendants
@@ -692,7 +715,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
               // it back to the safe-area dock when the nav hides. Desktop leaves
               // the token at its :root default.
               style={
-                isMobile
+                isMobile && !channelsFirst
                   ? ({
                       "--tc-composer-bottom": mobileNavVisible
                         ? "var(--tc-composer-visible-nav-offset)"
@@ -709,6 +732,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
               className={cn(
                 "flex-1 p-4 outline-none md:p-6",
                 desktopAgentChat && "min-w-0",
+                channelsSidebarInPage && "relative min-w-0 p-0 md:p-0",
                 // The task thread owns its scrollable top spacing. Leaving the
                 // page shell's top padding in place creates a stationary dark
                 // strip below the breadcrumb while messages scroll behind it.
@@ -716,7 +740,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
                 // Reserve the scrollbar gutter on desktop so pages whose height
                 // changes (e.g. switching skill-detail tabs) don't widen/shift
                 // when the vertical scrollbar appears or disappears (PAP-10907).
-                isMobile
+                isMobile && !channelsFirst
                   ? isTaskDetailRoute
                     ? "overflow-visible pb-(--tc-composer-visible-nav-offset)"
                     : "overflow-visible pb-(--sz-calc-14)"
@@ -739,9 +763,9 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
           </div>
         </div>
       </div>
-      {!isMobile && selectedCompanyId && <ChatHistory key={selectedCompanyId} />}
-      {isMobile && <MobileBottomNav visible={mobileNavVisible && !sidebarOpen} />}
-      {isMobile && sidebarOpen && (
+      {!channelsFirst && !isMobile && selectedCompanyId && <ChatHistory key={selectedCompanyId} />}
+      {!channelsFirst && isMobile && <MobileBottomNav visible={mobileNavVisible && !sidebarOpen} />}
+      {!channelsFirst && isMobile && sidebarOpen && (
         <button
           type="button"
           data-slot="mobile-drawer-backdrop"
@@ -750,7 +774,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
           aria-label="Close sidebar"
         />
       )}
-      {isMobile ? (
+      {!channelsFirst && isMobile ? (
         <div
           data-mobile-drawer="true"
           inert={!sidebarOpen}

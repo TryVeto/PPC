@@ -85,12 +85,14 @@ export function InboxThreadTabs({
   tab,
   counts,
   onChange,
+  channelsFirst = false,
 }: {
   tab: Exclude<InboxThreadTab, "later">;
   counts: Record<InboxThreadTab, number>;
   onChange: (tab: Exclude<InboxThreadTab, "later">) => void;
+  channelsFirst?: boolean;
 }) {
-  const tabs: [Exclude<InboxThreadTab, "later">, string][] = [["needs", "Needs you"], ["progress", "In progress"], ["closed", "Closed"], ["hidden", "Hidden"]];
+  const tabs: [Exclude<InboxThreadTab, "later">, string][] = [["needs", channelsFirst ? "Mine" : "Needs you"], ["progress", "In progress"], ["closed", "Closed"], ["hidden", "Hidden"]];
   return (
     <div role="tablist" aria-label="Inbox views" className="flex items-stretch gap-7 overflow-x-auto border-b border-border">
       {tabs.map(([value, label]) => (
@@ -103,7 +105,7 @@ export function InboxThreadTabs({
           className="relative flex shrink-0 items-center gap-1.5 pb-3 text-sm text-muted-foreground transition-colors hover:text-foreground aria-selected:font-medium aria-selected:text-foreground"
         >
           {label}
-          <span className="font-mono text-xs tabular-nums text-(--rf-ink-3)">{counts[value]}</span>
+          <span className={cn("text-xs tabular-nums", channelsFirst ? "text-muted-foreground" : "font-mono text-(--rf-ink-3)")}>{counts[value]}</span>
           {tab === value ? <span aria-hidden="true" className="absolute inset-x-0 -bottom-px h-0.5 bg-foreground" /> : null}
         </button>
       ))}
@@ -201,6 +203,10 @@ export function InboxThreadList({
   onSelect,
   onOpen,
   headRight,
+  summary,
+  beforeThreads,
+  hideEmpty = false,
+  channelsFirst = false,
   zero,
   footer,
 }: {
@@ -218,6 +224,10 @@ export function InboxThreadList({
   onSelect: (index: number) => void;
   onOpen: (thread: InboxThread) => void;
   headRight?: ReactNode;
+  summary?: ReactNode;
+  beforeThreads?: ReactNode;
+  hideEmpty?: boolean;
+  channelsFirst?: boolean;
   /** The "Nothing needs you" body (the prototype embeds its composer here). */
   zero?: ReactNode;
   footer?: ReactNode;
@@ -233,16 +243,22 @@ export function InboxThreadList({
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5" data-testid="inbox-thread-list">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-[28px] font-semibold tracking-[-0.7px] text-foreground">Inbox</h1>
+        <div className="min-w-0">
+          <h1 className={cn("font-semibold text-foreground", channelsFirst ? "text-(length:--channels-first-type-page)" : "text-[28px] tracking-[-0.7px]")}>Inbox</h1>
+          {summary}
+        </div>
         {headRight ? <div className="flex items-center gap-2">{headRight}</div> : null}
       </div>
-      <InboxThreadTabs tab={tab} counts={counts} onChange={onTab} />
+      <InboxThreadTabs tab={tab} counts={counts} onChange={onTab} channelsFirst={channelsFirst} />
+      {beforeThreads}
       <div className="flex flex-col" role="list" aria-label="Threads">
         {ticked && ticked.size > 0 ? (
           <span className="px-3 pb-2 text-[13px] text-muted-foreground">{ticked.size} ticked · E closes them, L puts them off, X hides them, Esc clears</span>
         ) : null}
-        {threads.length === 0 ? (
-          tab === "needs" ? (
+        {threads.length === 0 && !hideEmpty ? (
+          channelsFirst && tab === "needs" ? (
+            <span className="px-3 py-4 text-sm text-muted-foreground">{zero ?? "Nothing needs you."}</span>
+          ) : tab === "needs" ? (
             <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 pb-[12vh] pt-[10vh]">
               <span className="text-[28px] font-semibold leading-[1.15] tracking-[-0.7px] text-foreground">Nothing needs you</span>
               {zero}
