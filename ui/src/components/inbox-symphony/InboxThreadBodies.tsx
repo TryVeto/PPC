@@ -11,6 +11,7 @@ import { BudgetAlertActions, FailedRunActions } from "@/components/AttentionInli
 import { AttentionInteractionResolver } from "@/components/AttentionInteractionResolver";
 import { ApprovalResolver, JoinRequestResolver } from "@/components/AttentionQueueRow";
 import { DecisionResolver } from "@/components/DecisionResolver";
+import { TaskReviewApprovalActions } from "@/components/TaskReviewApprovalActions";
 import { BlockedTaskCardBody, RecoveryCardBody, ReviewTaskCardBody } from "@/components/coordinator/NeedsYouCardBodies";
 import { InboxActionCard, InboxMessageCard, InboxOptions, InboxReplyBox } from "./InboxThreadView";
 import { externalSenderName as senderName } from "./InboxExternalItems";
@@ -160,12 +161,13 @@ export function InboxExternalThread({ item, companyId, focusSignal, onResolved }
  * What the card asks of you, answered here with the resolver the Decisions
  * page uses for that kind of card (CoordinatorNeedsYou `renderCard`).
  */
-export function InboxAttentionActions({ item, companyId, agentMap, userLabelMap, currentUserId, onOpen, onResolved }: {
+export function InboxAttentionActions({ item, companyId, agentMap, userLabelMap, currentUserId, showTaskReviewActions, onOpen, onResolved }: {
   item: AttentionItem;
   companyId: string;
   agentMap: Map<string, Agent>;
   userLabelMap: ReadonlyMap<string, string>;
   currentUserId: string | null;
+  showTaskReviewActions: boolean;
   onOpen: (href: string) => void;
   onResolved: () => void;
 }) {
@@ -205,6 +207,17 @@ export function InboxAttentionActions({ item, companyId, agentMap, userLabelMap,
     return <InboxActionCard read={read}><JoinRequestResolver item={item} companyId={companyId} toggle={null} presentation="card" onResolved={onResolved} /></InboxActionCard>;
   }
   if (type === "review_task") {
+    const { audience, subject } = item;
+    const policy = subject.metadata?.reviewPolicy;
+    const assignedReviewer = audience.kind === "user" && audience.userId === currentUserId
+      && (audience.reason === "reviewer"
+        || (audience.reason === "assignee" && subject.metadata?.assigneeUserId === currentUserId));
+    if (showTaskReviewActions && currentUserId && assignedReviewer && !inline
+      && item.companyId === companyId && subject.companyId === companyId
+      && subject.kind === "issue" && subject.status === "in_review"
+      && !item.obligationKey && (policy === null || policy === "anyone" || policy === "human_only")) {
+      return <InboxActionCard read={read}><TaskReviewApprovalActions item={item} /></InboxActionCard>;
+    }
     return <InboxActionCard read={read}><ReviewTaskCardBody item={item} companyId={companyId} agentMap={agentMap} userLabelMap={userLabelMap} onOpen={onOpen} onResolved={onResolved} /></InboxActionCard>;
   }
   if (type === "blocked_task") {
