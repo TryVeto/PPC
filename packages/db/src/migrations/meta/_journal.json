@@ -3666,8 +3666,22 @@
     {
       "idx": 525,
       "version": "7",
-      "when": 1796171964781,
-      "tag": "0525_smart_lord_hawal",
+      "when": 1796174460385,
+      "tag": "0525_company_trigger_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 526,
+      "version": "7",
+      "when": 1796175890485,
+      "tag": "0526_chat_rail",
+      "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1796175890486,
+      "tag": "0527_smart_lord_hawal",
       "breakpoints": true
     }
   ]

@@ -1,5 +1,5 @@
 {
-  "id": "a005fac5-08ce-4cb9-8fee-32b8d0c00e17",
+  "id": "d0082ef3-3b8f-4684-9f90-0a91e6109c05",
   "prevId": "2a0cc179-02f1-4401-86dc-d69307aa6dc3",
   "version": "7",
   "dialect": "postgresql",
@@ -18213,6 +18213,19 @@
         },
         "budget_owner_user_id": {
           "name": "budget_owner_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "triggers_paused": {
+          "name": "triggers_paused",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "default_reasoning_effort": {
+          "name": "default_reasoning_effort",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -59765,13 +59778,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "issue_state_routing": {
-          "name": "issue_state_routing",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
