@@ -11,7 +11,7 @@ describe("running status", () => {
     expect(running).toContain(">Running</span>");
     expect(running).toContain("text-(--status-agent-running)");
     expect(running).not.toContain("animate-");
-    expect(open).toContain("text-blue-600");
+    expect(open).toContain("text-(--rf-live)");
     expect(open).not.toContain("text-(--status-agent-running)");
   });
 
