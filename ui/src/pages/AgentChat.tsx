@@ -1,3 +1,4 @@
+import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { agentChatsApi } from "@/api/agentChats";
@@ -62,6 +63,8 @@ export function AgentChat() {
   });
   useSuppressConnectionBanner(enabled && !!agent && chat.data !== undefined);
   const sessionView = useQueryView(session);
+  useRecordRecentlyViewed(enabled && agent && chat.data ? { kind: "Chat", id: chat.data.id, title: agent.name,
+    to: `/chats/${encodeURIComponent(agent.status === "terminated" ? agent.id : agentRouteRef(agent))}` } : null, agent?.companyId);
   const historyView = useQueryView(historyAgent);
   const chatView = useQueryView(chat);
   const creating = useRef<Promise<Issue> | null>(null);

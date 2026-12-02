@@ -1,3 +1,5 @@
+import { WorkStatusProvider } from "@/context/WorkStatusContext";
+import { ChatHistory } from "./ChatHistory";
 import { WorkspaceWallpaper } from "./wallpaper/WorkspaceWallpaper";
 import { CoordinatorPresentation } from "./coordinator/CoordinatorPresentation";
 import { CoordinatorChatReferencesProvider } from "./coordinator/CoordinatorChatReferences";
@@ -36,7 +38,6 @@ import { RouteErrorBoundary } from "./RouteErrorBoundary";
 import { AgentConversationsSidebar } from "./AgentConversationsSidebar";
 import { SessionsSidebar } from "./sessions/SessionsBrowser";
 import { useAgentChatEnabled } from "../hooks/useAgentChatEnabled";
-import { useCompanyLiveRuns } from "../hooks/useCompanyLiveRuns";
 import { SidebarShell } from "./SidebarShell";
 import { SecondarySidebar } from "./SecondarySidebar";
 import { ContextualSidebarFrame } from "./ContextualSidebarFrame";
@@ -78,11 +79,6 @@ import { PluginSlotMount, resolveRouteSidebarSlot, usePluginSlots } from "../plu
 
 function getCompanyRouteSegment(pathname: string, companyPrefix: string | undefined): string | null {
   return getCompanyPathSegments(pathname, companyPrefix)[0]?.toLowerCase() ?? null;
-}
-
-function AgentChatLiveRuns({ companyId }: { companyId: string | null }) {
-  useCompanyLiveRuns(companyId);
-  return null;
 }
 
 const RESERVED_APP_SUBPATHS = new Set([
@@ -296,14 +292,14 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   const defaultMobileDrawerPane: "workspace" | "contextual" =
     hasSecondarySidebar && mobileContextualNav == null ? "contextual" : "workspace";
   const [mobileDrawerPane, setMobileDrawerPane] = useState<"workspace" | "contextual">(defaultMobileDrawerPane);
-  const keepsPrimarySidebar = streamlinedUiEnabled && hasSecondarySidebar && (
+  const keepsPrimarySidebar = streamlinedUiEnabled && !isCompanySettingsRoute && hasSecondarySidebar && (
     showsChatList
     || shellRoute.builtInContextualSurface === "agent"
     || isAppsRoute
     || isToolsRoute
   );
-  const replacesPrimarySidebar = streamlinedUiEnabled && hasSecondarySidebar && !keepsPrimarySidebar;
-  const showsAdjacentSecondarySidebar = hasSecondarySidebar && (!streamlinedUiEnabled || keepsPrimarySidebar);
+  const replacesPrimarySidebar = hasSecondarySidebar && (isCompanySettingsRoute || (streamlinedUiEnabled && !keepsPrimarySidebar));
+  const showsAdjacentSecondarySidebar = hasSecondarySidebar && !isCompanySettingsRoute && (!streamlinedUiEnabled || keepsPrimarySidebar);
   const contextualSurface: ContextualSidebarSurface | null = !streamlinedUiEnabled || !hasSecondarySidebar
     ? null
     : routeSidebarSlot && !shellRoute.builtInContextualSurface
@@ -584,8 +580,8 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     <CoordinatorPresentation.Provider value={coordinatorWorkspaceEnabled}>
     <CoordinatorChatReferencesProvider enabled={coordinatorWorkspaceEnabled}>
     <ChatSetupSidebarProvider>
+    <WorkStatusProvider>
     <SidebarRailProvider value={sidebarRail}>
-      {showsChatList && <AgentChatLiveRuns companyId={selectedCompanyId} />}
       <div
       ref={mobileViewportRef}
       data-mobile={isMobile ? "true" : undefined}
@@ -743,6 +739,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
           </div>
         </div>
       </div>
+      {!isMobile && selectedCompanyId && <ChatHistory key={selectedCompanyId} />}
       {isMobile && <MobileBottomNav visible={mobileNavVisible && !sidebarOpen} />}
       {isMobile && sidebarOpen && (
         <button
@@ -820,6 +817,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
       <PluginAppShellOverlays localTrusted={health?.deploymentMode === "local_trusted"} />
       </div>
     </SidebarRailProvider>
+    </WorkStatusProvider>
     </ChatSetupSidebarProvider>
     </CoordinatorChatReferencesProvider>
     </CoordinatorPresentation.Provider>

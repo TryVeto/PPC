@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
@@ -88,7 +88,10 @@ vi.mock("../hooks/useAgentChatEnabled", () => ({
   useAgentChatEnabled: () => ({ enabled: true }),
 }));
 
-vi.mock("../hooks/useCompanyLiveRuns", () => ({ useCompanyLiveRuns: () => undefined }));
+vi.mock("@/context/WorkStatusContext", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/context/WorkStatusContext")>(),
+  WorkStatusProvider: ({ children }: { children: ReactNode }) => children,
+}));
 
 vi.mock("../plugins/slots", () => ({
   PluginSlotMount: () => <div data-testid="plugin-sidebar-slot">Plugin Sidebar</div>,
