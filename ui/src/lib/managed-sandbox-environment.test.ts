@@ -30,6 +30,15 @@ describe("managed sandbox environment helpers", () => {
     ).toBe("Build box · ssh");
   });
 
+  it("names the built-in local target after the Paperclip server, not the viewer's machine", () => {
+    expect(
+      environmentDisplayLabel({ name: "Local", driver: "local", metadata: { defaultForInstance: true } }),
+    ).toBe("Paperclip server");
+    expect(
+      environmentDisplayLabel({ name: "Old Macbook (SSH)", driver: "ssh", metadata: {} }),
+    ).toBe("Old Macbook (SSH) · ssh");
+  });
+
   it("filters the local environment only under managed-sandbox-only", () => {
     const environments = [
       { driver: "local" as const },
