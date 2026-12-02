@@ -365,7 +365,6 @@ export function buildNativeExecutionInput(input: BuildNativeExecutionInput): Nat
             protocolVersion: acpxProfile!.protocolVersion,
             acpxVersion: acpxProfile!.acpxVersion,
             agent: acpxProfile!.agent,
-          ...(acpxProfile!.agent === "codex" && input.disableCodexProjectInstructions ? { disableCodexProjectInstructions: true } : {}),
             agentProfileVersion: acpxProfile!.agentProfileVersion,
             agentServerPackage: acpxProfile!.agentServerPackage,
             agentServerVersion: acpxProfile!.agentServerVersion,

@@ -639,7 +639,7 @@ describe("native completion references", () => {
 });
 
 
-describe("Cursor mode native execution projection", () => {
+describe("Native ACPX execution projection", () => {
   function fixture(acpxSessionMode?: "agent" | "plan" | "ask") {
     return {
       companyId: "company-1", runId: "run-1", agentId: "agent-1",
@@ -660,6 +660,18 @@ describe("Cursor mode native execution projection", () => {
   });
   it("rejects a Cursor mode attached to another harness", () => {
     expect(() => buildNativeExecutionInput({ ...fixture("plan"), acpxAgent: "copilot" })).toThrow("only for Cursor");
+  });
+  it.each([true, false])("pins the Codex repo instruction policy when disabled is %s", disabled => {
+    const result = buildNativeExecutionInput({
+      ...fixture(),
+      acpxAgent: "codex",
+      model: "gpt-5.5",
+      disableCodexProjectInstructions: disabled,
+    });
+    expect(result.provider).toMatchObject({ kind: "acpx", agent: "codex" });
+    expect(result.provider).not.toHaveProperty("profile.disableCodexProjectInstructions");
+    if (disabled) expect(result.provider).toHaveProperty("disableCodexProjectInstructions", true);
+    else expect(result.provider).not.toHaveProperty("disableCodexProjectInstructions");
   });
 });
 
