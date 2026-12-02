@@ -1,10 +1,8 @@
 import { isWaitingToStart } from "../lib/agent-queue-wait";
 import {
   Inbox,
-  ShieldCheck,
-  ListChecks,
+  BookOpen,
   CircleDot,
-  Target,
   LayoutDashboard,
   DollarSign,
   History,
@@ -31,30 +29,30 @@ import { SidebarNavItem } from "./SidebarNavItem.production";
 import { SidebarAgents } from "./SidebarAgents.production";
 import { SidebarProjects } from "./SidebarProjects";
 import { SidebarStarredProjects } from "./SidebarStarredProjects.production";
-import { useDialogActions } from "../context/DialogContext";
+import { useNewSession } from "@/hooks/useNewSession";
 import { useCompany } from "../context/CompanyContext";
 import { heartbeatsApi } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
-import { useAttentionBadge } from "../hooks/useAttentionViews";
-import { useApprovalQueue } from "../hooks/useApprovalQueue";
-import { useInboxBadge } from "../hooks/useInboxBadge";
+import { useCoordinatorAttentionCount } from "../hooks/useCoordinatorAttentionCount";
+import { GoalsNavItem } from "./GoalsNavItem";
 import { useResponsibilitiesEnabled } from "../hooks/useResponsibilitiesEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 import { PluginSlotOutlet } from "@/plugins/slots";
 import { PluginLauncherOutlet } from "@/plugins/launchers";
 import { NotificationsBell } from "./NotificationsBell";
+import { commandMenuKeys, navShortcutKeys, NEW_SESSION_ARIA_SHORTCUT, newSessionKeys } from "@/lib/nav-shortcuts";
+import { Kbd } from "./Kbd";
+import { openCommandMenu } from "./SidebarRail";
 import { SidebarCompanyMenu } from "./SidebarCompanyMenu.production";
 
 export function Sidebar() {
-  const { openQuickAdd } = useDialogActions();
+  const openNewSession = useNewSession();
   // Every labeled section is collapsible (session-scoped, default open) —
   // one policy across static nav groups and the data-driven sections.
   const [workOpen, setWorkOpen] = useState(true);
   const [companyOpen, setCompanyOpen] = useState(true);
   const { selectedCompanyId, selectedCompany } = useCompany();
-  const inboxBadge = useInboxBadge(selectedCompanyId);
-  const pendingApprovals = useApprovalQueue(selectedCompanyId).entries.length;
   const { data: experimentalSettings } = useQuery({
     queryKey: queryKeys.instance.experimentalSettings,
     queryFn: () => instanceSettingsApi.getExperimental(),
@@ -82,18 +80,7 @@ export function Sidebar() {
   const showWorkspacesLink = experimentalSettings?.enableIsolatedWorkspaces === true;
   const showApps = experimentalSettings?.enableApps === true;
   const showStatusCards = experimentalSettings?.enableStatusCards === true;
-  const goalsLinkPending = experimentalSettings === undefined;
-  const showGoalsLink = experimentalSettings?.enableGoalsSidebarLink === true;
-  // Decisions (attention home) is an experimental surface (PAP-13481): the nav
-  // item is hidden entirely until the flag is enabled (same no-flash pattern as
-  // showWorkspacesLink — it defaults hidden, so no placeholder is needed).
-  const showDecisions = experimentalSettings?.enableDecisions === true;
-  // The shared "For you" badge (PAP-749 Rule 5): same query as the Decisions
-  // page and the coordinator navigation, with no midnight reset.
-  const { count: attentionCount } = useAttentionBadge(selectedCompanyId, {
-    enabled: showDecisions,
-    refetchInterval: 60_000,
-  });
+  const attentionCount = useCoordinatorAttentionCount(selectedCompanyId);
   const showCases = experimentalSettings?.enableCases === true;
   // Streamlined left navigation (top-level Projects link + starred children) is
   // now the standard product sidebar (PAP-12472). The former experimental
@@ -107,7 +94,7 @@ export function Sidebar() {
   const conferenceRoomChatEnabled = experimentalSettings?.enableConferenceRoomChat === true;
   // Responsibilities (experimental) is its own row under the dashboard.
   const { enabled: showResponsibilities } = useResponsibilitiesEnabled();
-  const tasksItem = <SidebarNavItem to="/issues" label="Tasks" icon={CircleDot} />;
+  const tasksItem = <SidebarNavItem to="/issues" label="Tasks" icon={CircleDot} shortcut={navShortcutKeys("tasks")} />;
   // The classic dashboard.
   const dashboardItem = <SidebarNavItem to="/dashboard" label="Dashboard" icon={LayoutDashboard} liveCount={liveRunCount} />;
 
@@ -130,45 +117,33 @@ export function Sidebar() {
 
       <nav className="flex-1 min-h-0 overflow-y-auto scrollbar-auto-hide flex flex-col gap-4 pointer-coarse:gap-3 px-3 py-2">
         <div className="flex flex-col gap-0.5">
-          {/* New Task button aligned with nav items */}
+          {/* New session button aligned with nav items */}
           <button
-            onClick={() => openQuickAdd()}
-            aria-keyshortcuts="Q"
+            type="button"
+            onClick={openNewSession}
+            aria-keyshortcuts={NEW_SESSION_ARIA_SHORTCUT}
             data-slot="icon-button"
             className="flex items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 pointer-coarse:py-1 text-(length:--text-compact) font-medium text-foreground/80 hover:bg-accent/50 hover:text-foreground transition-colors"
           >
             <SquarePen className="h-4 w-4 shrink-0" />
-            <span className="truncate">New Task</span>
+            <span className="truncate">New session</span>
+            <Kbd reveal keys={newSessionKeys()} />
           </button>
-          <SidebarNavItem to="/search" label="Search" icon={Search} />
+          <button type="button" onClick={openCommandMenu} className="flex items-center gap-2.5 mx-2 rounded-lg px-2 py-1.5 pointer-coarse:py-1 text-(length:--text-compact) font-medium text-foreground/80 hover:bg-accent/50 hover:text-foreground transition-colors">
+            <Search className="h-4 w-4 shrink-0" />
+            <span>Search</span>
+            <Kbd reveal keys={commandMenuKeys()} />
+          </button>
           {dashboardItem}
           {showResponsibilities ? (
             <SidebarNavItem to="/responsibilities" label="Responsibilities" icon={Compass} />
           ) : null}
-          <SidebarNavItem
-            to="/inbox"
-            label="Inbox"
-            icon={Inbox}
-            badge={inboxBadge.inbox}
-            badgeLabel="unread"
-            badgeTone={inboxBadge.failedRuns > 0 ? "danger" : "default"}
-            alert={inboxBadge.failedRuns > 0}
-          />
-          <SidebarNavItem to="/approvals" label="Approvals" icon={ShieldCheck} badge={pendingApprovals} badgeLabel="pending approvals" />
-          {showDecisions ? (
-            <SidebarNavItem
-              to="/decisions"
-              label="Decisions"
-              icon={ListChecks}
-              badge={attentionCount}
-              badgeLabel="decisions"
-            />
-          ) : null}
+          <SidebarNavItem to="/inbox" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
           {showStatusCards ? (
             <SidebarNavItem to="/status" label="Status" icon={LayoutGrid} textBadge="beta" />
           ) : null}
           {conferenceRoomChatEnabled ? (
-            <SidebarNavItem to="/board-chat" label="Conference Room" icon={MessagesSquare} />
+            <SidebarNavItem to="/board-chat" label="Board chat" icon={MessagesSquare} />
           ) : null}
           <SidebarNavItem to="/rooms" label="Rooms" icon={UsersRound} />
           <SidebarNavItem to="/channels" label="Channels" icon={Hash} />
@@ -179,17 +154,10 @@ export function Sidebar() {
           {showCases ? (
             <SidebarNavItem to="/cases" label="Cases" icon={Layers} textBadge="beta" />
           ) : null}
-          <SidebarNavItem to="/routines" label="Loops" icon={Repeat} />
-          {showGoalsLink ? (
-            <SidebarNavItem to="/goals" label="Goals" icon={Target} />
-          ) : goalsLinkPending ? (
-            <div
-              data-testid="sidebar-goals-placeholder"
-              className="h-8 pointer-coarse:h-7"
-              aria-hidden="true"
-            />
-          ) : null}
-          <SidebarNavItem to="/artifacts" label="Files" icon={Package} />
+          <SidebarNavItem to="/routines" label="Routines" icon={Repeat} shortcut={navShortcutKeys("loops")} />
+          <GoalsNavItem />
+          <SidebarNavItem to="/wiki" label="Wiki" icon={BookOpen} />
+          <SidebarNavItem to="/artifacts" label="Artifacts" icon={Package} shortcut={navShortcutKeys("files")} />
           <SidebarNavItem to="/ideas" label="Ideas" icon={Lightbulb} />
           <SidebarNavItem to="/skills" label="Skills" icon={Boxes} />
           {showWorkspacesLink ? (
@@ -197,7 +165,7 @@ export function Sidebar() {
           ) : null}
           {streamlined ? (
             <>
-              <SidebarNavItem to="/projects" label="Projects" icon={FolderOpen} />
+              <SidebarNavItem to="/projects" label="Projects" icon={FolderOpen} shortcut={navShortcutKeys("projects")} />
               <SidebarStarredProjects />
             </>
           ) : null}
@@ -223,13 +191,13 @@ export function Sidebar() {
 
         <SidebarSection label="Company" collapsible={{ open: companyOpen, onOpenChange: setCompanyOpen }}>
           <SidebarNavItem to="/org" label="Org" icon={Network} />
-          {showApps ? <SidebarNavItem to="/apps" label="Plugins" icon={Unplug} /> : null}
+          {showApps ? <SidebarNavItem to="/apps" label="Apps" icon={Unplug} /> : null}
           <SidebarNavItem to="/timeline" label="Timeline" icon={GanttChartSquare} />
           <SidebarNavItem to="/costs" label="Costs" icon={DollarSign} />
           {/* One entry — /audit merged into the rich Activity feed (PAP-16302). */}
           <SidebarNavItem to="/activity" label="Activity" icon={History} />
           <SidebarNavItem to="/activity/commentary" label="Commentary" icon={History} />
-          <SidebarNavItem to="/company/settings" label="Settings" icon={Settings} />
+          <SidebarNavItem to="/company/settings" label="Settings" icon={Settings} shortcut={navShortcutKeys("settings")} />
         </SidebarSection>
 
         <PluginSlotOutlet

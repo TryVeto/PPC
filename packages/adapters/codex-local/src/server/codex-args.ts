@@ -70,6 +70,7 @@ export function buildCodexExecArgs(
   if (!bypass && options.networkAccess === false) {
     args.push("-c", "sandbox_workspace_write.network_access=false");
   }
+  if (record.disableCodexProjectInstructions === true) args.push("-c", "project_doc_max_bytes=0");
   if (options.resumeSessionId) args.push("resume", options.resumeSessionId, "-");
   else args.push("-");
 

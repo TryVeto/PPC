@@ -12,7 +12,7 @@ export function useCoordinatorAttentionCount(companyId: string | null | undefine
   const { userId } = useCoordinatorWorkspaceEnabled();
   const location = useLocation();
   const canRead = enabled && !!companyId && !!userId;
-  const feedPage = location.pathname.endsWith("/decisions");
+  const feedPage = /\/(?:decisions|overview|home)\/?$/.test(location.pathname) && !location.pathname.includes("/projects/");
   const taskPage = location.pathname.endsWith("/issues") && new URLSearchParams(location.search).get("view") === "needs_attention";
   const attention = useQuery({ queryKey: coordinatorAttentionQueryKey(companyId!, userId, "mine"),
     queryFn: () => attentionApi.list(companyId!, { all: true, view: "mine" }), enabled: false });

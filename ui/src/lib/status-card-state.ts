@@ -53,51 +53,49 @@ export const STATUS_CARD_LIFECYCLE_PRESENTATION: Record<
 > = {
   compiling: {
     label: "Setting up",
-    dotClassName: "bg-cyan-400 animate-pulse",
+    dotClassName: "bg-(--status-agent-running)",
     description: "Just created; setting up and generating the first summary.",
     dashedBorder: true,
     keepsLastSummary: false,
   },
   fresh: {
     label: "Fresh",
-    dotClassName: "bg-emerald-400",
+    dotClassName: "bg-(--rf-done)",
     description: "Summary reflects all known changes; nothing pending.",
     dashedBorder: false,
     keepsLastSummary: true,
   },
   stale: {
     label: "Stale",
-    dotClassName: "bg-amber-400",
+    dotClassName: "bg-(--rf-held)",
     description: "Changes are pending since the last update.",
     dashedBorder: false,
     keepsLastSummary: true,
   },
   updating: {
-    // Blue (distinct from fresh-emerald and compiling-cyan) so an in-flight
-    // update never reads as "fresh" on a glance-scan of the board.
     label: "Updating",
-    dotClassName: "bg-blue-500 animate-pulse",
+    dotClassName: "bg-(--status-agent-running)",
     description: "An update is streaming in now.",
     dashedBorder: false,
     keepsLastSummary: true,
   },
   error: {
     label: "Error",
-    dotClassName: "bg-red-500",
+    dotClassName: "bg-(--rf-failed)",
     description: "The last run failed; the last good summary stays visible.",
     dashedBorder: false,
     keepsLastSummary: true,
   },
   paused_budget: {
     label: "Paused — budget",
-    dotClassName: "bg-orange-400",
+    dotClassName: "bg-(--rf-held)",
     description: "The daily token cap was hit; auto-updates are suspended.",
     dashedBorder: false,
     keepsLastSummary: true,
   },
   paused_hours: {
     label: "Paused — hours",
-    dotClassName: "bg-orange-400",
+    dotClassName: "bg-(--rf-held)",
     description: "Outside active hours; changes batch into one update at window open.",
     dashedBorder: false,
     keepsLastSummary: true,

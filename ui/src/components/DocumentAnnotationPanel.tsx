@@ -1,4 +1,5 @@
 import { AgentAvatar } from "./AgentAvatar";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import {
   DOCUMENT_ANNOTATION_COMMENT_REACTIONS,
@@ -168,7 +169,7 @@ export function AnnotationPanelBody(props: AnnotationPanelProps) {
       `[data-thread-id="${props.focusedThreadId}"]`,
     );
     if (card && typeof card.scrollIntoView === "function") {
-      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      card.scrollIntoView({ block: "nearest", behavior: accessibleScrollBehavior() });
     }
   }, [props.focusedThreadId, visibleThreads]);
 

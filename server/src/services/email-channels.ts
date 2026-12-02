@@ -1,3 +1,5 @@
+import { getCompanyGuardrails } from "./company-guardrails.js";
+import { enforceOwnEmailRecipients, knownEmailRecipient, signAgentEmail } from "./email-recipient-guardrails.js";
 import { budgetServiceInTransaction } from "./budgets.js";
 import { notifyToolConnectionHealth, writeToolConnectionHealthChange } from "./tool-connection-health-notifications.js";
 import type { ConnectionManagementContext } from "./connection-management.js";
@@ -628,19 +630,43 @@ export function emailChannelService(db: Db, options: EmailChannelOptions) {
     if (!decision.allowed) throw forbidden(decision.explanation);
   }
 
+  async function checkAgentEmail(endpoint: Endpoint, input: EmailSendInput, resolved?: { to?: string[]; cc?: string[]; bcc?: string[] },
+    existingSettings?: Awaited<ReturnType<typeof getCompanyGuardrails>>) {
+    const settings = existingSettings === undefined ? await getCompanyGuardrails(db, endpoint.companyId) : existingSettings;
+    if (!settings) return null;
+    let recipients = resolved ?? input;
+    if (!resolved && input.conversationId) {
+      const [reply] = await db.select({ envelope: emailMessages.envelope }).from(emailMessages).where(and(
+        eq(emailMessages.endpointId, endpoint.id),
+        eq(emailMessages.conversationId, input.conversationId),
+        eq(emailMessages.providerMessageId, input.replyToMessageId!),
+      ));
+      if (!reply) throw badRequest("Reply target is unavailable");
+      recipients = emailReplyRecipients(reply.envelope, endpoint.botExternalId!, input.replyAll);
+    }
+    await enforceOwnEmailRecipients(settings, [...(recipients.to ?? []), ...(recipients.cc ?? []), ...(recipients.bcc ?? [])],
+      address => knownEmailRecipient(db, endpoint.companyId, address, settings.peopleIKnow));
+    return settings;
+  }
+
   /**
    * An agent emailing people outside the company from its own inbox waits for
    * a person's approval unless the board turned on the agent's
    * canEmailOutsideCompany switch. The approval binds the exact request; the
    * agent sends it again with the same idempotency key once it is approved.
    */
-  async function outsideRecipientApproval(
+  async function enforceAgentEmailPolicy(
     endpoint: Endpoint,
     task: { id: string; companyId: string },
     input: EmailSendInput,
     actor: EmailActor,
   ) {
     if (!actor.agentId) return;
+    const settings = await getCompanyGuardrails(db, endpoint.companyId);
+    if (settings) {
+      await checkAgentEmail(endpoint, input, undefined, settings);
+      return;
+    }
     const [agent] = await db
       .select({ permissions: agents.permissions })
       .from(agents)
@@ -1613,6 +1639,7 @@ export function emailChannelService(db: Db, options: EmailChannelOptions) {
     const input: EmailSendInput = { endpointId: endpoint.id, conversationId: request.conversationId!, replyToMessageId: link.providerMessageId, replyAll: false,
       text, attachmentIds: [], idempotencyKey: request.id };
     const actor = { userId: endpoint.sponsorUserId!, localImplicit: endpoint.sponsorUserId === "local-board" };
+    await checkAgentEmail(endpoint, input);
     await policy(endpoint, input, actor, true);
     await notifyDeliveryWork(tx, DELIVERY_QUEUES.email);
     await tx.insert(chatPublications).values({ id: request.id, companyId: request.companyId, endpointId: endpoint.id, conversationId: request.conversationId!, issueId: request.issueId!, commentId,
@@ -1662,7 +1689,7 @@ export function emailChannelService(db: Db, options: EmailChannelOptions) {
       return publication(input.idempotencyKey, companyId);
     }
     await policy(endpoint, input, actor, true);
-    await outsideRecipientApproval(endpoint, sourceTask, input, actor);
+    await enforceAgentEmailPolicy(endpoint, sourceTask, input, actor);
     const attachmentIssueId = input.parentIssueId ?? conversation!.issueId;
     for (const id of input.attachmentIds) {
       const attachment = await issueService(db).getAttachmentById(id);
@@ -1819,10 +1846,12 @@ export function emailChannelService(db: Db, options: EmailChannelOptions) {
         .where(eq(chatPublications.id, pub.id));
       return;
     }
+    let fastResponseAgentId: string | null = null;
     const fastResponseEligible = async () => {
       if (!pub.idempotencyKey.startsWith("fast-response:")) return true;
       return db.transaction(async tx => {
         const [request] = await tx.select().from(fastResponseRequests).where(and(eq(fastResponseRequests.id, pub.id), eq(fastResponseRequests.companyId, pub.companyId)));
+        fastResponseAgentId = request?.agentId ?? null;
         if (!request || !(await fastResponseSourceCurrent(tx as unknown as Db, request))) return false;
         try { await fastResponseService(tx as unknown as Db).authorize(tx as unknown as Db, request); await authorizeFastResponse(tx as unknown as Db, request); return request.expiresAt.getTime() > Date.now(); } catch { return false; }
       });
@@ -1942,11 +1971,23 @@ export function emailChannelService(db: Db, options: EmailChannelOptions) {
         await db.update(chatPublications).set({ state: "cancelled" }).where(eq(chatPublications.id, pub.id));
         return;
       }
+      const sendingAgentId = send.actor.agentId ?? fastResponseAgentId;
+      let text = input.text;
+      if (sendingAgentId) {
+        const settings = await checkAgentEmail(endpoint, input, recipients);
+        if (settings?.signAsAgent) {
+          const [sender] = await db.select({ name: agents.name }).from(agents).where(and(
+            eq(agents.companyId, endpoint.companyId), eq(agents.id, sendingAgentId),
+          ));
+          if (!sender) throw forbidden("Email sender agent is unavailable");
+          text = signAgentEmail(text, sender.name);
+        }
+      }
       attempted = true;
       const result = await api.send(
         endpoint.botExternalId!,
         {
-          text: input.text,
+          text,
           ...recipients,
           ...(attachments.length ? { attachments } : {}),
           headers: { "X-Paperclip-Publication-Id": pub.id },

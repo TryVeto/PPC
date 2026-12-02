@@ -1730,7 +1730,7 @@ function parseOpenParams(
     ...(grokEffort ? { grokEffort } : {}),
     ...(grokDisableWebSearch === undefined ? {} : { grokDisableWebSearch }),
     permissionModePinned: value.permissionModePinned === true,
-    ...(value.providerPolicy == null ? {} : { providerPolicy: parseProviderPolicy(value.providerPolicy) }),
+    ...(value.providerPolicy == null ? {} : { providerPolicy: parseProviderPolicy(value.providerPolicy, agent) }),
     systemInstructions: boundedText(
       value.systemInstructions,
       "systemInstructions",
@@ -1746,13 +1746,18 @@ function parseOpenParams(
   };
 }
 
-function parseProviderPolicy(value: unknown): { readOnly: boolean } {
+function parseProviderPolicy(value: unknown, agent: string): { readOnly: boolean; disableCodexProjectInstructions?: true } {
   const policy = record(value);
   if (typeof policy.readOnly !== "boolean"
     || Object.keys(policy).some(key => !(GENERATED_ACPX_SIDECAR_PROVIDER_POLICY_FIELDS as readonly string[]).includes(key))) {
-    throw new Error("providerPolicy requires only an explicit readOnly boolean");
+    throw new Error("providerPolicy requires an explicit readOnly boolean and recognized fields");
   }
-  return { readOnly: policy.readOnly };
+  if (policy.disableCodexProjectInstructions !== undefined && (agent !== "codex" || policy.disableCodexProjectInstructions !== true)) {
+    throw new Error("providerPolicy.disableCodexProjectInstructions must be true and apply to Codex");
+  }
+  return { readOnly: policy.readOnly,
+    ...(policy.disableCodexProjectInstructions === true ? { disableCodexProjectInstructions: true } : {}),
+  };
 }
 
 function parseTools(value: unknown): Readonly<Record<string, unknown>>[] {

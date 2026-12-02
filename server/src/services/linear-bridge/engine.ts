@@ -26,8 +26,7 @@ import {
  * copied back. Tasks the bridge created from Linear are never pushed as new
  * Linear issues.
  *
- * The engine never deletes, never moves a Linear issue to another project,
- * and never assigns anyone: the client it gets can't do any of those.
+ * The Linear client cannot delete, move, or assign issues in Linear.
  */
 
 export const FROM_PAPERCLIP_PREFIX = "From Paperclip: ";
@@ -67,9 +66,10 @@ export interface BridgeTaskComment {
 export interface SyncBase {
   title: { local: string; remote: string };
   description: { local: string; remote: string };
-  status: { local: string; remoteStateId: string | null; remoteArchived: boolean };
+  status: { local: string; remoteStateId: string | null; remoteStateName?: string | null; remoteArchived: boolean };
   priority: { remote: number | null };
   labels: { remote: string[] };
+  pendingSentryAssignee?: string;
 }
 
 export interface IssueSyncState {
@@ -100,7 +100,9 @@ export interface BridgeStore {
     status: IssueStatus;
     priority: string;
     linearIssueId: string;
+    assigneeAgentId?: string;
   }): Promise<BridgeTask>;
+  wakeSentryAssignee?(issueId: string, assigneeAgentId: string): Promise<void>;
   updateTask(issueId: string, patch: BridgeTaskPatch): Promise<void>;
   /** Adds the company labels with these names (case-insensitive) that exist; never creates or removes labels. */
   addLabelsByName(issueId: string, names: string[]): Promise<void>;
@@ -175,6 +177,7 @@ function baseFor(task: { title: string; description: string | null; status: stri
   title: string;
   description: string | null;
   stateId: string | null;
+  stateName: string | null;
   archived: boolean;
   priority: number | null;
   labels: string[];
@@ -182,7 +185,7 @@ function baseFor(task: { title: string; description: string | null; status: stri
   return {
     title: { local: task.title, remote: remote.title },
     description: { local: text(task.description), remote: text(remote.description) },
-    status: { local: task.status, remoteStateId: remote.stateId, remoteArchived: remote.archived },
+    status: { local: task.status, remoteStateId: remote.stateId, remoteStateName: remote.stateName, remoteArchived: remote.archived },
     priority: { remote: remote.priority },
     labels: { remote: [...remote.labels] },
   };
@@ -194,6 +197,7 @@ export async function runLinearBridgeSync(input: {
   client: LinearBridgeClient;
   dryRun?: boolean;
   now?: () => Date;
+  sentryRouting?: { assigneeAgentId: string; createdAfter: Date };
 }): Promise<LinearBridgeSyncSummary> {
   const { link, store, client } = input;
   const dryRun = input.dryRun ?? false;
@@ -286,7 +290,7 @@ export async function runLinearBridgeSync(input: {
       linearIdentifier: issue.identifier,
       linearUrl: issue.url,
       base: baseFor(final, {
-        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null,
+        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null, stateName: issue.state?.name ?? null,
         archived: Boolean(issue.archivedAt), priority: issue.priority, labels: issue.labels,
       }),
       // Comments written in Paperclip before the link stay in Paperclip.
@@ -295,28 +299,51 @@ export async function runLinearBridgeSync(input: {
     await copyLinearComments(issue, task.id, new Set());
   }
 
+  function sentryAssignee(issue: LinearBridgeIssue) {
+    const route = input.sentryRouting;
+    return route && issue.integrationSourceType === "sentry" && !issue.archivedAt &&
+      issue.state?.type === "unstarted" && Date.parse(issue.createdAt) > route.createdAfter.getTime()
+      ? route.assigneeAgentId
+      : undefined;
+  }
+
   async function createFromLinear(issue: LinearBridgeIssue) {
     const status = paperclipStatusForLinear(issue.state, { archived: Boolean(issue.archivedAt), hasAssignee: false });
+    const assigneeAgentId = sentryAssignee(issue);
     const task = await store.createTask({
       title: issue.title,
       description: issue.description,
       status,
       priority: paperclipPriorityForLinear(issue.priority),
       linearIssueId: issue.id,
+      assigneeAgentId,
     });
     if (issue.labels.length) await store.addLabelsByName(task.id, issue.labels);
-    await store.saveIssueSync({
+    const state: IssueSyncState = {
       issueId: task.id,
       linearIssueId: issue.id,
       linearIdentifier: issue.identifier,
       linearUrl: issue.url,
       base: baseFor({ title: task.title, description: task.description, status: task.status }, {
-        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null,
+        title: issue.title, description: issue.description, stateId: issue.state?.id ?? null, stateName: issue.state?.name ?? null,
         archived: Boolean(issue.archivedAt), priority: issue.priority, labels: issue.labels,
       }),
       commentBaselineAt: now(),
-    });
+    };
+    if (assigneeAgentId && store.wakeSentryAssignee) state.base.pendingSentryAssignee = assigneeAgentId;
+    await store.saveIssueSync(state);
     await copyLinearComments(issue, task.id, new Set());
+    await finishSentryAssignment(issue, state);
+  }
+
+  async function finishSentryAssignment(issue: LinearBridgeIssue, state: IssueSyncState) {
+    const assignee = state.base.pendingSentryAssignee;
+    if (!assignee) return;
+    if (assignee === sentryAssignee(issue)) {
+      await store.wakeSentryAssignee?.(state.issueId, assignee);
+    }
+    const { pendingSentryAssignee: _finished, ...base } = state.base;
+    await store.saveIssueSync({ ...state, base });
   }
 
   /** A task already linked to this Linear issue: three-way merge per field. Returns true if anything moved. */
@@ -414,7 +441,7 @@ export async function runLinearBridgeSync(input: {
         description: patch.description !== undefined ? patch.description : task.description,
         status: patch.status ?? task.status,
       };
-      await store.saveIssueSync({
+      const nextState: IssueSyncState = {
         ...state,
         linearIdentifier: issue.identifier,
         linearUrl: issue.url,
@@ -422,11 +449,15 @@ export async function runLinearBridgeSync(input: {
           title: written?.title ?? issue.title,
           description: written ? written.description : issue.description,
           stateId: written?.state?.id ?? issue.state?.id ?? null,
+          stateName: written?.state?.name ?? issue.state?.name ?? null,
           archived: Boolean(issue.archivedAt),
           priority: issue.priority,
           labels: issue.labels,
         }),
-      });
+      };
+      if (base.pendingSentryAssignee) nextState.base.pendingSentryAssignee = base.pendingSentryAssignee;
+      await store.saveIssueSync(nextState);
+      await finishSentryAssignment(issue, nextState);
     }
     return fieldsMoved || commentsIn > 0 || commentsOut > 0;
   }
@@ -499,7 +530,7 @@ export async function runLinearBridgeSync(input: {
         linearIdentifier: created.identifier,
         linearUrl: created.url,
         base: baseFor(task, {
-          title: created.title, description: created.description, stateId: created.state?.id ?? null,
+          title: created.title, description: created.description, stateId: created.state?.id ?? null, stateName: created.state?.name ?? null,
           archived: false, priority: created.priority ?? linearPriorityForPaperclip(task.priority), labels: [],
         }),
         // Comments already on the new task go to Linear too.

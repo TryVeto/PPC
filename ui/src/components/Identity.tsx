@@ -1,5 +1,8 @@
 import { cn } from "@/lib/utils";
+import { deriveInitials } from "@/lib/initials";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+
+export { deriveInitials } from "@/lib/initials";
 
 type IdentitySize = "xs" | "sm" | "default" | "lg";
 type IdentityShape = "circle" | "square";
@@ -11,12 +14,6 @@ export interface IdentityProps {
   size?: IdentitySize;
   shape?: IdentityShape;
   className?: string;
-}
-
-export function deriveInitials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  return name.slice(0, 2).toUpperCase();
 }
 
 const textSize: Record<IdentitySize, string> = {

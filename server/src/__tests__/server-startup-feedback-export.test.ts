@@ -689,6 +689,22 @@ vi.mock("../services/skill-version-retention.js", () => ({
   })),
 }));
 
+vi.mock("../services/run-failure-tickets.js", () => ({
+  startRunFailureTickets: () => () => {},
+}));
+
+vi.mock("../services/linear-bridge/scheduler.js", () => ({
+  startLinearBridgeSync: () => () => {},
+}));
+
+vi.mock("../services/external-inbox/scheduler.js", () => ({
+  startExternalInboxSync: () => () => {},
+}));
+
+vi.mock("../services/finance-sources/scheduler.js", () => ({
+  startFinanceSync: () => () => {},
+}));
+
 vi.mock("../auth/better-auth.js", () => ({
   createBetterAuthHandler: vi.fn(() => undefined),
   createBetterAuthInstance: createBetterAuthInstanceMock,
@@ -1790,6 +1806,63 @@ describe("startServer feedback export wiring", () => {
       await vi.waitFor(() => expect(issueThreadInteractionServiceMock.mergedPullRequestConfirmationPage).toHaveBeenCalled());
       await settleStartupHousekeeping(); expect(started).toBe(true); expect(getStartupRecoveryState().phase).toBe("ready");
     } finally { release(); await starting; timer.mockRestore(); }
+  });
+
+  it("bounds stuck delivery shutdown and still closes the database", async () => {
+    const server = await startServer();
+    await settleStartupHousekeeping();
+    const app = await createAppMock.mock.results.at(-1)!.value;
+    app.locals.deliveryWork.stop.mockReturnValue(new Promise<never>(() => {}));
+    const appShutdown = vi.fn(async () => undefined);
+    app.locals.paperclipShutdown = appShutdown;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const stopping = server.shutdown();
+      await vi.advanceTimersByTimeAsync(26_000);
+      await stopping;
+      expect(app.locals.deliveryWork.stop).toHaveBeenCalledTimes(2);
+      expect(appShutdown).toHaveBeenCalledWith({ signal: "SIGTERM", skipDeliveryWork: true });
+      expect(app.locals.paperclipDatabaseClosing).toBe(true);
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({ step: "delivery_work_finish" }),
+        "shutdown step timed out; continuing shutdown without it",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("exits with code 1 and logs the pending drain when SIGTERM hits the overall deadline", async () => {
+    loadConfigMock.mockReturnValue(buildTestConfig({ heartbeatSchedulerEnabled: true }));
+    const drain = vi.fn(() => new Promise<never>(() => {}));
+    const heartbeat = {
+      ...heartbeatServiceMock,
+      drainRunningRunsForShutdown: drain,
+      prepareHotRestartShutdown: vi.fn(async () => ({ skipDrain: false })),
+    };
+    heartbeatServiceFactoryMock.mockReturnValueOnce(heartbeat);
+    const previousListeners = new Set(process.rawListeners("SIGTERM"));
+    const server = await startServer();
+    await settleStartupHousekeeping();
+    const listener = process.rawListeners("SIGTERM").find(callback => !previousListeners.has(callback));
+    expect(listener).toBeDefined();
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      listener!.call(process, "SIGTERM");
+      const stopping = expect(server.shutdown()).rejects.toThrow("Shutdown deadline exceeded");
+      await vi.advanceTimersByTimeAsync(150_000);
+      await stopping;
+      expect(drain).toHaveBeenCalledOnce();
+      expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        { signal: "SIGTERM", step: "heartbeat_run_drain", timeoutMs: 150_000 },
+        "shutdown deadline exceeded",
+      );
+    } finally {
+      exit.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it.each([false, true])("joins timed-out workspace repairs before teardown with hot-restart skipDrain=%s", async skipDrain => {

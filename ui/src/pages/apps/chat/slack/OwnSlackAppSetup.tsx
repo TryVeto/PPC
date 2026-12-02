@@ -158,7 +158,7 @@ export function OwnSlackAppSetup({ endpoint, stage, disabled, saveDetails, onSav
           aria-describedby="slack-configuration-token-help" />
       </div>}
     </>}
-    {creating && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Creating your Slack app. You can return to this saved setup.</p>}
+    {creating && <p role="status" className="text-sm text-muted-foreground">Creating your Slack app. You can return to this saved setup.</p>}
     {created && <p className="text-sm">
       <strong>{endpoint.setup?.slackApp?.appName ?? "Your Slack app"}</strong> is created.
       {stage === "credentials" && " Approve installation with your Slack account. Paperclip will link it to your signed-in Paperclip account and send you a welcome DM."}

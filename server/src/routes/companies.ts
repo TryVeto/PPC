@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
+import { companyGuardrailsPrompt } from "../services/company-guardrails.js";
 import { and, count as countFn, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@paperclipai/db";
@@ -497,7 +498,7 @@ export function companyRoutes(db: Db, storage?: StorageService, options?: Compan
       res.status(404).json({ error: "Company not found" });
       return;
     }
-    res.json(company);
+    res.json({ ...company, guardrailsInstructions: await companyGuardrailsPrompt(db, companyId) });
   });
 
   router.get("/:companyId/feedback-traces", async (req, res) => {

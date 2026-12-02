@@ -6,6 +6,8 @@ import { and, eq } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, expect, it, vi } from "vitest";
 import {
+  agentWakeupRequests,
+  agents,
   issueComments,
   issueLabels,
   issues,
@@ -137,5 +139,60 @@ describeEmbeddedPostgres("linear bridge routes", () => {
     const res = await request(s.app).put(s.base).send({ linearProject: "https://example.com/nope" });
     expect(res.status).toBe(400);
     expect(s.linear.calls).toEqual([]);
+  });
+
+  it("assigns only the Sentry import and retries a failed wake after linking the task", async () => {
+    const s = await seed();
+    const assigneeAgentId = randomUUID();
+    const linearProjectId = randomUUID();
+    await ctx.db.insert(agents).values({ id: assigneeAgentId, companyId: s.companyId, name: "Repair agent" });
+    const linear = fakeLinear([
+      linearIssue(1, { labels: ["bug"], integrationSourceType: "sentry" }),
+      linearIssue(7, { labels: ["sentry"] }),
+    ], undefined, { ...LINEAR_PROJECT, id: linearProjectId });
+
+    const wakeup = vi.fn(async (agentId: string, opts: { payload?: Record<string, unknown> | null; idempotencyKey?: string | null }) => {
+      const issueId = opts.payload?.issueId as string;
+      const [link] = await ctx.db.select().from(linearIssueSyncs).where(eq(linearIssueSyncs.issueId, issueId));
+      expect(link?.linearIssueId).toBe("lin-issue-1");
+      if (wakeup.mock.calls.length === 1) throw new Error("synthetic wake failure");
+      await ctx.db.insert(agentWakeupRequests).values({
+        companyId: s.companyId, agentId, source: "assignment", status: "queued",
+        idempotencyKey: opts.idempotencyKey, payload: opts.payload,
+      });
+      throw new Error("synthetic lost wake acknowledgement");
+    });
+    vi.stubEnv("PAPERCLIP_LINEAR_BRIDGE_SENTRY_ROUTING", JSON.stringify({
+      projectId: s.projectId, linearProjectId, assigneeAgentId, createdAfter: "2026-09-30T00:00:00Z",
+    }));
+    try {
+      const app = routeApp(ctx.db, s.actor, (db) => linearBridgeRoutes(db, {
+        client: async () => linear.client, heartbeat: { wakeup },
+      }));
+      expect((await request(app).put(s.base).send({ linearProject: linearProjectId })).status).toBe(200);
+      expect((await request(app).post(`${s.base}/sync`).send({ dryRun: true })).status).toBe(200);
+      expect(wakeup).not.toHaveBeenCalled();
+
+      const first = await request(app).post(`${s.base}/sync`).send({});
+      expect(first.body.summary.errors).toEqual(["ACME-1: synthetic wake failure"]);
+      const imported = (await projectTasks(s.companyId, s.projectId)).filter((issue) => issue.originKind === "linear_bridge");
+      expect(imported.map((issue) => [issue.originId, issue.assigneeAgentId]).sort())
+        .toEqual([["lin-issue-1", assigneeAgentId], ["lin-issue-7", null]]);
+      const routed = imported.find((issue) => issue.originId === "lin-issue-1")!;
+
+      const retry = await request(app).post(`${s.base}/sync`).send({});
+      expect(retry.body.summary).toMatchObject({ create: 0, errors: ["ACME-1: synthetic lost wake acknowledgement"] });
+      expect(wakeup).toHaveBeenCalledTimes(2);
+      expect(wakeup).toHaveBeenLastCalledWith(assigneeAgentId, expect.objectContaining({
+        payload: { issueId: routed.id, mutation: "create" },
+        idempotencyKey: `linear-bridge:sentry-assignment:${routed.id}`,
+      }));
+      const recovered = await request(app).post(`${s.base}/sync`).send({});
+      expect(recovered.body.summary).toMatchObject({ create: 0, errors: [] });
+      expect(wakeup).toHaveBeenCalledTimes(2);
+      expect(linear.mutations()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

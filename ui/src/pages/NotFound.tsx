@@ -1,3 +1,4 @@
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { useEffect } from "react";
 import { Link, useLocation } from "@/lib/router";
 import { AlertTriangle, Compass } from "lucide-react";
@@ -33,7 +34,7 @@ export function NotFoundPage({ scope = "global", requestedPrefix }: NotFoundPage
       ? `No organization matches prefix "${normalizedPrefix ?? "unknown"}".`
       : "This route does not exist.";
 
-  return (
+  const fallback = (
     <div className="mx-auto max-w-2xl py-10">
       <Card className="block p-6">
         <div className="flex items-center gap-3">
@@ -64,4 +65,5 @@ export function NotFoundPage({ scope = "global", requestedPrefix }: NotFoundPage
       </Card>
     </div>
   );
+  return scope === "board" ? <SessionTabUnavailable fallback={fallback} /> : fallback;
 }

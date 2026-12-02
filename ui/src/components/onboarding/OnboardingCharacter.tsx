@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { resolveAgentAppearance, type AgentAppearance } from "@paperclipai/shared";
 import { cn } from "@/lib/utils";
+import { motionSeconds } from "@/lib/onboarding-motion-tokens";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { AgentAvatar } from "../AgentAvatar";
 import type { createCharacter } from "@paperclipai/shared/cliplab/runtime";
 import type { Definition } from "@paperclipai/shared/cliplab/model";
@@ -51,6 +53,8 @@ export function OnboardingCharacter({ appearance, awake, className }: Onboarding
   const timers = useRef<number[]>([]);
   const [ready, setReady] = useState(false), [failed, setFailed] = useState(false), [colored, setColored] = useState(awake);
   const [wakeSeconds, setWakeSeconds] = useState(0);
+  const wakeFadeSeconds = Math.min(wakeSeconds, motionSeconds("--ui-motion-duration-max"));
+  const reducedMotion = usePrefersReducedMotion();
 
   const clearTimers = () => { for (const id of timers.current) window.clearTimeout(id); timers.current = []; };
   const destroy = (key: "base" | "overlay") => { players.current[key]?.destroy(); players.current[key] = null; };
@@ -58,8 +62,6 @@ export function OnboardingCharacter({ appearance, awake, className }: Onboarding
   // still portrait — and releases both canvases, observers and contexts, which
   // otherwise stay allocated behind the fallback until the wizard unmounts.
   const fail = () => { clearTimers(); destroy("overlay"); destroy("base"); setReady(false); setFailed(true); };
-  // Note: after a wake the live player sits in the overlay span; `mount` clears both spans.
-  const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // Body-following, page-scoped: the engine turns the body toward the
   // pointer only while eye-following is off. Framing is the engine's
@@ -100,7 +102,7 @@ export function OnboardingCharacter({ appearance, awake, className }: Onboarding
   /** The arc's payoff: both canvases play the transition together while the palette fades in. */
   function wake() {
     const lib = library.current, gray = players.current.base, twin = players.current.overlay;
-    if (!lib || !gray || !twin || reducedMotion()) { mount("awake"); return; }
+    if (!lib || !gray || !twin) { mount("awake"); return; }
     clearTimers();
     // Skip the sequence's wrap-around ease so it opens asleep, not on a
     // blend of its own idle end; see sequenceLeadIn.
@@ -131,6 +133,8 @@ export function OnboardingCharacter({ appearance, awake, className }: Onboarding
   }
 
   useEffect(() => {
+    phase.current = awake ? "awake" : "asleep";
+    if (reducedMotion) return;
     // The runtime observes its container and needs a GL canvas; where neither
     // exists (jsdom, some embedded views) the still portrait is the whole hero.
     if (typeof IntersectionObserver !== "function" || typeof ResizeObserver !== "function" || typeof WebGLRenderingContext === "undefined") { setFailed(true); return; }
@@ -148,8 +152,9 @@ export function OnboardingCharacter({ appearance, awake, className }: Onboarding
       fail();
     });
     return () => { disposed = true; clearTimers(); destroy("overlay"); destroy("base"); library.current = null; setReady(false); };
-    // Mount once; later prop changes are transitions handled below.
-  }, []);
+    // Remount when the motion preference changes; ordinary phase changes
+    // are handled below without replacing the canvas.
+  }, [reducedMotion]);
 
   // Refresh the hidden colored twin too, before a simultaneous wake. The gray
   // canvas does not change color, but its twin must carry the new assignment.
@@ -173,17 +178,20 @@ export function OnboardingCharacter({ appearance, awake, className }: Onboarding
     }
   }, [awake, ready]);
 
-  const live = ready && !failed;
+  const live = !reducedMotion && ready && !failed;
   return (
     <span className={cn("relative inline-block", className)} aria-hidden="true">
       <AgentAvatar appearance={identity} size={256} pose={awake ? "rest" : "sleepy"} muted={!awake} className={cn("size-full", live && "invisible")} />
       <span ref={base} className="absolute inset-0" />
       <span
         ref={overlay}
-        // Linear, over the whole sequence: the colour keeps arriving through
-        // the wink and lands exactly as the face settles into its idle smile.
+        // The shorter fade still ends when the wake sequence settles.
         className="absolute inset-0 transition-opacity ease-linear motion-reduce:transition-none"
-        style={{ opacity: colored ? 1 : 0, transitionDuration: `${Math.max(0, wakeSeconds)}s` }}
+        style={{
+          opacity: colored ? 1 : 0,
+          transitionDuration: `${wakeFadeSeconds}s`,
+          transitionDelay: colored ? `${wakeSeconds - wakeFadeSeconds}s` : undefined,
+        }}
       />
     </span>
   );

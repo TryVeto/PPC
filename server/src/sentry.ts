@@ -71,7 +71,7 @@
 // `instrumentation.ts`.
 
 import os from "node:os";
-import type { HeartbeatRunStatus } from "@paperclipai/shared";
+import type { HeartbeatRunStatus, RunStartupStage } from "@paperclipai/shared";
 import { AdapterStopTimeoutError } from "./services/adapter-stop-timeout.js";
 import { CloudPortfolioError } from "./services/cloud-portfolio-error.js";
 import { SecretSensitiveRequestError } from "./middleware/secret-sensitive-request-error.js";
@@ -123,11 +123,9 @@ export interface SentryMonitorSchedule {
   maxRuntimeMinutes: number;
 }
 
-interface SentryCheckIn {
-  monitorSlug: string;
-  status: SentryCheckInStatus;
-  duration?: number;
-}
+type SentryCheckIn =
+  | { monitorSlug: string; status: "in_progress" }
+  | { monitorSlug: string; status: "ok" | "error"; duration?: number };
 
 interface SentryMonitorConfig {
   schedule: { type: "interval"; value: number; unit: "minute" };
@@ -210,13 +208,61 @@ export function captureSlowApiRequest(method: string, routePattern: string, tota
 }
 
 type StartupPhase = { name: string; startedAtMs: number; endedAtMs: number };
+type SlowStartReference = SentryRunReference & { taskId?: string | null };
+
+function slowStartTags(reference: SlowStartReference) {
+  return {
+    event_kind: "slow_agent_start",
+    run_id: reference.runId,
+    ...(reference.companyId ? { company_id: reference.companyId } : {}),
+    ...(reference.agentId ? { agent_id: reference.agentId } : {}),
+    ...(reference.taskId ? { task_id: reference.taskId } : {}),
+  };
+}
+
+export function watchSlowAgentStart(
+  reference: SlowStartReference,
+  startedAtMs: number,
+  readStage: () => RunStartupStage | "awaiting_agent_activity",
+  readStep?: () => { name: string; startedAtMs: number } | undefined,
+) {
+  if (!sentryHandle) return undefined;
+
+  let finished = false;
+  const delay = Math.max(1, Math.floor(slowAgentStartThreshold() - (Date.now() - startedAtMs)) + 1);
+  const timer = delay <= 2_147_483_647 ? setTimeout(() => {
+    finished = true;
+    const stage = readStage();
+    const step = readStep?.();
+    const now = Date.now();
+    captureSlowWarning(`Slow agent start: ${stage}`, {
+      fingerprint: ["slow-agent-start", stage],
+      tags: { ...slowStartTags(reference), startup_stage: stage, ...(step ? { startup_step: step.name } : {}) },
+      contexts: { slow_agent_start: { total_ms: now - startedAtMs, ...(step ? { startup_step_ms: now - step.startedAtMs } : {}) } },
+    });
+  }, delay).unref() : undefined;
+
+  function stop() {
+    finished = true;
+    clearTimeout(timer);
+  }
+
+  return {
+    agentWorking(at: number, phases: readonly StartupPhase[]) {
+      if (finished) return;
+      stop();
+      // First activity can arrive ahead of a timer delayed by the event loop.
+      captureSlowAgentStart(reference, { totalMs: at - startedAtMs, phases });
+    },
+    stop,
+  };
+}
 
 export function captureSlowAgentStart(
-  reference: SentryRunReference & { taskId?: string | null },
-  status: string,
+  reference: SlowStartReference,
   startup: { totalMs: number; phases: readonly StartupPhase[] },
 ): void {
-  if (!sentryHandle || status !== "succeeded" || startup.totalMs <= slowAgentStartThreshold()) return;
+  if (!sentryHandle || startup.totalMs <= slowAgentStartThreshold()) return;
   const phases = startup.phases.map(phase => ({ name: phase.name, durationMs: phase.endedAtMs - phase.startedAtMs }));
   let slowest = { name: "unattributed", durationMs: 0 };
   for (const phase of phases) {
@@ -224,14 +270,7 @@ export function captureSlowAgentStart(
   }
   captureSlowWarning(`Slow agent start: ${slowest.name}`, {
     fingerprint: ["slow-agent-start", slowest.name],
-    tags: {
-      event_kind: "slow_agent_start",
-      slowest_phase: slowest.name,
-      run_id: reference.runId,
-      ...(reference.companyId ? { company_id: reference.companyId } : {}),
-      ...(reference.agentId ? { agent_id: reference.agentId } : {}),
-      ...(reference.taskId ? { task_id: reference.taskId } : {}),
-    },
+    tags: { ...slowStartTags(reference), slowest_phase: slowest.name },
     contexts: {
       slow_agent_start: { total_ms: startup.totalMs, slowest_ms: slowest.durationMs },
       // Parallel arrays preserve order and repeated phases through SDK normalization.
@@ -356,7 +395,9 @@ export function captureCheckIn(
   if (!sentryHandle?.captureCheckIn) return;
   try {
     sentryHandle.captureCheckIn(
-      { monitorSlug, status, ...(durationSeconds === undefined ? {} : { duration: durationSeconds }) },
+      status === "in_progress"
+        ? { monitorSlug, status }
+        : { monitorSlug, status, ...(durationSeconds === undefined ? {} : { duration: durationSeconds }) },
       {
         schedule: { type: "interval", value: schedule.intervalMinutes, unit: "minute" },
         checkinMargin: schedule.checkinMarginMinutes,

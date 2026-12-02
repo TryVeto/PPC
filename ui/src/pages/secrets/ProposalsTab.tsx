@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Inbox, Loader2 } from "lucide-react";
+import { Inbox } from "lucide-react";
 import type {
   CompanySecretProviderConfig,
   SecretProposalStatus,
@@ -453,8 +453,8 @@ export function ProposalsTab({
     (pending.length === 0 && decidedLoading)
   ) {
     return (
-      <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Loading requests…
+      <div role="status" className="py-8 text-sm text-muted-foreground">
+        Loading requests…
       </div>
     );
   }

@@ -14,7 +14,7 @@ import {
   externalObjectIconForLiveness,
   externalObjectLivenessLabel,
 } from "../lib/external-objects";
-import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
+import { RunningStatus } from "./StatusBadge";
 import { cn } from "../lib/utils";
 
 interface ExternalObjectStatusIconProps {
@@ -39,7 +39,7 @@ interface ExternalObjectStatusIconProps {
  * - A category icon (lucide) from `externalObjectIconForCategory`.
  * - Tone classes (text + border) from `externalObjectStatusIcon`.
  * - An overlaid clock micro-mark when liveness is `stale`.
- * - Reduced-motion-aware spinner for the `running` category.
+ * - A steady running indicator for active external objects.
  *
  * Never mounts plugin React; the host is the sole renderer of identity glyphs.
  */
@@ -52,7 +52,6 @@ export function ExternalObjectStatusIcon({
   sizeClassName = "h-3.5 w-3.5",
   inline = false,
 }: ExternalObjectStatusIconProps) {
-  const reducedMotion = usePrefersReducedMotion();
   // A liveness problem (auth required, rate limited, unreachable) takes the icon and
   // the tone, so a warning is visible even when the last known status was healthy.
   const livenessIcon = externalObjectIconForLiveness(liveness);
@@ -74,8 +73,7 @@ export function ExternalObjectStatusIcon({
     ? "relative mr-1 inline-flex shrink-0 align-(--va-0_125em)"
     : "relative inline-flex shrink-0";
   const iconSize = inline ? "h-3 w-3" : sizeClassName;
-  const isSpinner = category === "running";
-  const animateClass = isSpinner && !reducedMotion ? "animate-spin" : "";
+  const running = category === "running" && !livenessIcon;
 
   return (
     <span
@@ -83,10 +81,16 @@ export function ExternalObjectStatusIcon({
       aria-label={ariaLabel}
       className={cn(wrapperBase, className)}
     >
-      <Icon
-        aria-hidden="true"
-        className={cn(iconSize, tone.split(" ").filter((c) => c.startsWith("text-")).join(" "), animateClass)}
-      />
+      {running ? (
+        inline
+          ? <span className="size-1.5 rounded-full bg-(--status-agent-running)" aria-hidden />
+          : <RunningStatus />
+      ) : (
+        <Icon
+          aria-hidden="true"
+          className={cn(iconSize, tone.split(" ").filter((c) => c.startsWith("text-")).join(" "))}
+        />
+      )}
       {liveness === "stale" ? (
         <Clock
           aria-hidden="true"

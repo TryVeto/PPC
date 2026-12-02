@@ -1,13 +1,17 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
+import { ChannelLoadError, ChannelSkeleton, ChannelStatus } from "@/components/channel-workspace/ChannelStates";
+import { SnippetTextarea } from "@/components/chat/SnippetTextarea";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Loader2, MessagesSquare, Plus, Send, Users } from "lucide-react";
+import { RunningStatus } from "@/components/StatusBadge";
 import type { Agent, AgentRoom, AgentRoomDetail, AgentRoomMessage } from "@paperclipai/shared";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Link, useNavigate, useParams } from "@/lib/router";
 import { agentRoomsApi } from "../api/agentRooms";
 import { agentsApi } from "../api/agents";
@@ -18,7 +22,7 @@ import { useCompanyLiveEvent } from "../context/LiveUpdatesProvider";
 import { queryKeys } from "../lib/queryKeys";
 import { cn, formatDateTime } from "../lib/utils";
 
-const roomKeys = {
+export const roomKeys = {
   list: (companyId: string) => ["agent-rooms", companyId] as const,
   detail: (roomId: string) => ["agent-rooms", "detail", roomId] as const,
 };
@@ -34,7 +38,7 @@ function relativeTime(iso: string | null) {
   return `${Math.round(hours / 24)}d`;
 }
 
-function CreateRoomDialog({
+export function CreateRoomDialog({
   open,
   onOpenChange,
   agents,
@@ -184,7 +188,12 @@ function MessageRow({ message, agentsById }: { message: AgentRoomMessage; agents
   );
 }
 
-function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<string, Agent> }) {
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
+export function RoomView({ roomId, agentsById, embedded, onSettings }: {
+  roomId: string; agentsById: Map<string, Agent>; embedded?: boolean; onSettings?: () => void;
+}) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { selectedCompanyId } = useCompany();
@@ -202,11 +211,11 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
       return data && !data.waitingForPerson ? 10_000 : false;
     },
   });
-  const room = roomQuery.data;
+  const room = !embedded || roomQuery.data?.companyId === selectedCompanyId ? roomQuery.data : undefined;
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Rooms", href: "/rooms" }, { label: room?.name ?? "Room" }]);
-  }, [setBreadcrumbs, room?.name]);
+    if (!embedded) setBreadcrumbs([{ label: "Rooms", href: "/rooms" }, { label: room?.name ?? "Room" }]);
+  }, [setBreadcrumbs, room?.name, embedded]);
 
   useCompanyLiveEvent((event) => {
     if (!room) return;
@@ -285,6 +294,12 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
     }
   };
 
+  if (embedded && roomQuery.isPending) return <ChannelSkeleton />;
+  if (embedded && !room && roomQuery.isError) {
+    const fallback = <ChannelLoadError label="this room" error={roomQuery.error} retry={() => void roomQuery.refetch()} />;
+    return roomQuery.error instanceof ApiError && roomQuery.error.status === 404
+      ? <SessionTabUnavailable label="Room" fallback={fallback} /> : fallback;
+  }
   if (roomQuery.isLoading) {
     return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /></div>;
   }
@@ -301,7 +316,8 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-3 border-b px-4 py-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{room.name}</div>
+          {onSettings ? <button type="button" className="channel-title-button" onClick={onSettings}>{room.name}</button>
+            : <div className="truncate font-semibold">{room.name}</div>}
           {room.topic ? <div className="truncate text-xs text-muted-foreground">{room.topic}</div> : null}
         </div>
         <div className="flex items-center -space-x-1.5">
@@ -313,7 +329,14 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
           ))}
         </div>
         <Button variant="ghost" size="icon" title="Archive room" disabled={archive.isPending}
-          onClick={() => { if (window.confirm(`Archive ${room.name}?`)) archive.mutate(); }}>
+          onClick={async () => {
+            if (await confirmAction({
+              title: `Archive ${room.name}?`,
+              description: "This stops the room and clears its queue. The room cannot be restored here.",
+              action: "Archive room",
+              destructive: true,
+            })) archive.mutate();
+          }}>
           <Archive className="size-4" />
         </Button>
       </div>
@@ -332,7 +355,7 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
 
       <div className="border-t px-4 pb-4 pt-2">
         <div className="mb-1.5 h-5 text-xs text-muted-foreground">
-          {activeMember ? (
+          {embedded && activeMember ? <ChannelStatus tone="running">{activeMember.name} is replying</ChannelStatus> : activeMember ? (
             <span className="inline-flex items-center gap-1.5">
               <Loader2 className="size-3 animate-spin" />
               {activeMember.name} is replying
@@ -356,7 +379,8 @@ function RoomView({ roomId, agentsById }: { roomId: string; agentsById: Map<stri
             </div>
           ) : null}
           <div className="flex items-end gap-2">
-            <Textarea
+            <SnippetTextarea
+              onInsertSnippet={(value) => { setDraft(value); setMentionQuery(null); }}
               ref={textareaRef}
               value={draft}
               rows={2}
@@ -383,7 +407,7 @@ function RoomListItem({ room, active }: { room: AgentRoom; active: boolean }) {
       className={cn("block rounded-md px-3 py-2 text-sm hover:bg-accent", active && "bg-accent")}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
-        {room.activeAgentId ? <Loader2 className="size-3 animate-spin text-muted-foreground" /> : null}
+        {room.activeAgentId ? <RunningStatus /> : null}
         <span className="text-xs text-muted-foreground">{relativeTime(room.lastMessageAt ?? room.updatedAt)}</span>
       </div>
       <div className="truncate text-xs text-muted-foreground">

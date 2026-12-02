@@ -105,6 +105,8 @@ export const companiesApi = {
         | "name"
         | "description"
         | "status"
+        | "triggersPaused"
+        | "defaultReasoningEffort"
         | "budgetMonthlyCents"
         | "defaultDecisionOwnerUserId"
         | "budgetOwnerUserId"
@@ -112,6 +114,8 @@ export const companiesApi = {
         | "interactionResolverGovernance"
         | "feedbackDataSharingEnabled"
         | "logoAssetId"
+        | "triggersPaused"
+        | "defaultReasoningEffort"
       >
     >,
   ) => api.patch<Company>(`/companies/${companyId}`, data),

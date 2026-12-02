@@ -1,7 +1,7 @@
 import { useMemo, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { SummarySlotIssueRef } from "@paperclipai/shared";
-import { AlertTriangle, ExternalLink, Loader2, MoreHorizontal, PauseCircle, RefreshCw, Wand2 } from "lucide-react";
+import { AlertTriangle, ExternalLink, MoreHorizontal, PauseCircle, RefreshCw, Wand2 } from "lucide-react";
 
 import { MarkdownBody } from "@/components/MarkdownBody";
 import { useSummaryDraftStream } from "@/components/useSummaryDraftStream";
@@ -147,13 +147,9 @@ export function StatusCardTile({
         {lifecycle === "compiling" ? (
           <div className="rounded-md bg-muted px-3 py-2 text-xs text-foreground" role="status" aria-live="polite">
             <div className="flex items-center gap-2">
-              {setupRunning ? (
-                // A live spinner (not a fading pulse) so the in-flight setup
-                // reads as actual progress.
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
-              ) : (
+              {!setupRunning ? (
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-(--rf-held)" />
-              )}
+              ) : null}
               <span>{setupRunning ? "Setting up your card…" : "Setup didn’t finish"}</span>
             </div>
             <p className="mt-1 line-clamp-2 text-muted-foreground">“{card.interestPrompt}”</p>
@@ -187,7 +183,6 @@ export function StatusCardTile({
         {lifecycle === "updating" ? (
           <div className="rounded-md bg-muted px-3 py-2 text-xs text-foreground" role="status" aria-live="polite">
             <div className="flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate" title={draftStream.statusLine ?? undefined}>
                 {draftStream.statusLine
                   ?? (card.pendingChangeCount > 0

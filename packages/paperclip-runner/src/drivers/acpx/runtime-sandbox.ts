@@ -337,6 +337,7 @@ async function closeRecoveryHandles(
 export interface AcpxProviderRuntimePolicy {
   /** Task execution policy, independent of provider permission auto-approval. */
   readOnly: boolean;
+  disableCodexProjectInstructions?: true;
   /** Assigned, verified skill roots. Never taken from ambient provider config. */
   readRoots?: readonly string[];
   systemInstructions?: string;
@@ -356,6 +357,8 @@ export async function prepareAcpxRuntimeSandbox(input: {
     throw new Error("Pi admission requires an explicit task execution policy");
   }
   const policy = await validateProviderPolicy(input.providerPolicy, input.agent);
+  const codexProjectInstructionEnv = input.agent === "codex" && input.providerPolicy?.disableCodexProjectInstructions
+    ? { CODEX_CONFIG: JSON.stringify({ project_doc_max_bytes: 0 }) } : {};
   const expectedRoot = input.binding.runtimeRoot;
   if (resolve(expectedRoot) !== expectedRoot) {
     throw new Error("ACPX runtime root must be an absolute normalized path");
@@ -386,6 +389,7 @@ export async function prepareAcpxRuntimeSandbox(input: {
     const launchEnvironment = {
       ...createSanitizedAcpxSpawnInput(input.environment, input.agent).env,
       ...homes,
+      ...codexProjectInstructionEnv,
       PAPERCLIP_ACPX_PROFILE: input.agent,
       PAPERCLIP_RUNNER_HOME_MODE: "preconfigured",
       ...(input.agent === "claude" ? { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "1" } : {}),
@@ -542,6 +546,7 @@ export async function prepareAcpxRuntimeSandbox(input: {
   // before adding paths that were created and validated above.
   const launchEnvironment: NodeJS.ProcessEnv = {
     ...sanitizedSpawnInput.env,
+    ...codexProjectInstructionEnv,
   };
   Object.assign(launchEnvironment, {
     HOME: homeDirectory,

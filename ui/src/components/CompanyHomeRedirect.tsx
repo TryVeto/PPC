@@ -1,4 +1,5 @@
-import { Navigate } from "@/lib/router";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
+import { Navigate, useLocation } from "@/lib/router";
 import { QueryErrorState } from "@/components/QueryView";
 import { useCompanyHomePath } from "@/hooks/useCompanyHomePath";
 
@@ -10,8 +11,11 @@ import { useCompanyHomePath } from "@/hooks/useCompanyHomePath";
  * `to` is company-relative; the router's `Navigate` applies the prefix.
  */
 export function CompanyHomeRedirect() {
+  const channelsFirst = useChannelsFirstLayout();
+  const { search, hash } = useLocation();
   const { path, loaded, error, retry } = useCompanyHomePath();
+  if (channelsFirst) return <Navigate to={{ pathname: "/channels", search, hash }} replace />;
   if (error) return <QueryErrorState error={error} size="page" action="load your settings" onRetry={retry} />;
   if (!loaded) return null;
-  return <Navigate to={path} replace />;
+  return <Navigate to={{ pathname: path, search, hash }} replace />;
 }

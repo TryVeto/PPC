@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { DefaultModelsSettings } from "@/components/default-models/DefaultModelsSettings";
+import { JobTypeModelsSettings } from "@/components/default-models/JobTypeModelsSettings";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useCompany } from "@/context/CompanyContext";
 import { Link } from "@/lib/router";
@@ -35,6 +36,7 @@ export function AgentDefaultsSettings() {
         </p>
       </div>
       <DefaultModelsSettings key={selectedCompanyId} companyId={selectedCompanyId} />
+      <JobTypeModelsSettings key={selectedCompanyId} companyId={selectedCompanyId} />
     </div>
   );
 }

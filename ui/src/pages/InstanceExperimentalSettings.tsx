@@ -1,3 +1,4 @@
+import { setSessionTabsPreference, useSessionTabsPreference } from "@/lib/session-tabs-preference";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Lock, Play } from "lucide-react";
@@ -8,9 +9,10 @@ import type {
   ManagedSettingMetadata,
   PatchInstanceExperimentalSettings,
 } from "@paperclipai/shared";
-import { experimentalSettingKey } from "@paperclipai/shared";
+import { experimentalSettingKey, INSTANCE_FEATURE_CATALOG } from "@paperclipai/shared";
 import { instanceSettingsApi } from "@/api/instanceSettings";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
+import { useCloudInstance } from "@/hooks/useCloudInstance";
 import { useHiddenSettings } from "@/hooks/useHiddenSettings";
 import { getWorktreeInstanceId, isWorktreeRuntime } from "../lib/worktree-branding";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -18,8 +20,9 @@ import { queryKeys } from "../lib/queryKeys";
 import { ToggleSwitch } from "@/components/ui/toggle-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { SettingsGroup, SettingsPage, SettingsPageHeader } from "@/components/settings/SettingsGroup";
+import { SettingsGroup, SettingsPage, SettingsPageHeader, SettingsRow } from "@/components/settings/SettingsGroup";
 import { ClassicWorkspaceSetting } from "@/components/ClassicWorkspaceSetting";
+import { setChannelsFirstLayout, useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { describeError } from "@/api/errors";
 
 type WorktreeRunExecutionDisplayState =
@@ -94,7 +97,14 @@ function ExperimentalToggleCard({
   ariaLabel: string;
 }) {
   const { hidden: hiddenSettings } = useHiddenSettings();
+  const cloud = useCloudInstance();
   const isManaged = managed?.managed === true;
+  const feature = INSTANCE_FEATURE_CATALOG[settingKey];
+  const defaultValue = cloud?.managed ? feature.cloudDefault : feature.selfHostedDefault;
+  const overridden = !isManaged && checked !== defaultValue;
+  const workInProgress = !defaultValue && ![
+    "enableClassicTaskInterface", "enableLegacyComposerSubmit", "enableGoalsSidebarLink",
+  ].includes(settingKey);
   if (hiddenSettings.has(experimentalSettingKey(settingKey))) return null;
   return (
     <div
@@ -106,20 +116,37 @@ function ExperimentalToggleCard({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-normal text-foreground">{title}</h3>
+            {workInProgress ? <Badge variant="outline" className="text-muted-foreground">Work in progress</Badge> : null}
             {isManaged ? <ManagedByCloudBadge /> : null}
           </div>
+          <p className="text-xs text-muted-foreground">
+            {overridden ? "Overridden for this instance · " : ""}Default {defaultValue ? "on" : "off"}
+          </p>
           <p className="max-w-2xl text-(length:--text-compact) leading-normal text-muted-foreground">{description}</p>
           {footnote ? <p className="max-w-2xl text-xs text-muted-foreground">{footnote}</p> : null}
         </div>
-        <ToggleSwitch
-          checked={checked}
-          onCheckedChange={(next) => {
-            if (isManaged) return;
-            onCheckedChange(next);
-          }}
-          disabled={disabled || isManaged}
-          aria-label={ariaLabel}
-        />
+        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+          {overridden ? (
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0 text-xs text-muted-foreground"
+              disabled={disabled}
+              onClick={() => onCheckedChange(defaultValue)}
+            >
+              Reset to default
+            </Button>
+          ) : null}
+          <ToggleSwitch
+            checked={checked}
+            onCheckedChange={(next) => {
+              if (isManaged) return;
+              onCheckedChange(next);
+            }}
+            disabled={disabled || isManaged}
+            aria-label={ariaLabel}
+          />
+        </div>
       </div>
     </div>
   );
@@ -128,18 +155,55 @@ function ExperimentalToggleCard({
 function FeatureFlagsHeader() {
   return (
     <SettingsPageHeader
-      title="Feature flags"
+      title="Experimental"
       description="Paperclip's own flags: features that are still being tried out before they become the default. Changes save as you flip them."
     />
   );
 }
 
-/** Your own workspace choice; the only flag here that is per person, not per instance. */
+function ChannelsFirstLayoutSetting() {
+  const channelsFirst = useChannelsFirstLayout();
+  return (
+    <SettingsRow label="Channels-first layout" htmlFor="channels-first-layout"
+      description="Open Paperclip in Channels with a compact navigation rail and multi-pane Sessions. This browser only · Default off">
+      <ToggleSwitch id="channels-first-layout" checked={channelsFirst} onCheckedChange={setChannelsFirstLayout} />
+    </SettingsRow>
+  );
+}
+
+function SessionTabsSetting() {
+  const sessionTabs = useSessionTabsPreference();
+  return (
+    <SettingsRow label="Tabs for open channels, tasks and sessions" htmlFor="session-tabs"
+      description="Keep places open above the Channels-first layout. This browser only · Default off">
+      <ToggleSwitch id="session-tabs" checked={sessionTabs} onCheckedChange={setSessionTabsPreference} />
+    </SettingsRow>
+  );
+}
+
 function PersonalWorkspaceGroup() {
   return (
     <SettingsGroup title="Just for you" testId="feature-flags-personal">
       <ClassicWorkspaceSetting key="personal-workspace" />
+      <ChannelsFirstLayoutSetting />
+      <SessionTabsSetting />
     </SettingsGroup>
+  );
+}
+
+export function PersonalExperimentalSettings() {
+  const { setBreadcrumbs } = useBreadcrumbs();
+  useEffect(() => {
+    setBreadcrumbs([{ label: "Settings", href: "/company/settings" }, { label: "Experimental" }]);
+  }, [setBreadcrumbs]);
+  return (
+    <SettingsPage>
+      <SettingsPageHeader title="Experimental" />
+      <SettingsGroup title="Just for you">
+        <ChannelsFirstLayoutSetting />
+        <SessionTabsSetting />
+      </SettingsGroup>
+    </SettingsPage>
   );
 }
 
@@ -152,7 +216,7 @@ export function InstanceExperimentalSettings() {
   useEffect(() => {
     setBreadcrumbs([
       { label: "Settings", href: "/company/settings" },
-      { label: "Feature flags" },
+      { label: "Experimental" },
     ]);
   }, [setBreadcrumbs]);
 
@@ -294,17 +358,17 @@ export function InstanceExperimentalSettings() {
     <SettingsPage>
       <FeatureFlagsHeader />
 
-      {isVisible("enableSliteIntegration") && (
+      {isVisible("enableSliteInstructionSync") && (
         <SettingsGroup title="Custom" testId="feature-flags-custom">
           <ExperimentalToggleCard
-            title="Slite integration"
-            description="Allow direct Slite calls and Slite actions in Composio tool batches."
-            checked={experimentalQuery.data?.enableSliteIntegration === true}
-            onCheckedChange={(checked) => toggleMutation.mutate({ enableSliteIntegration: checked })}
+            title="Slite → Paperclip instruction sync"
+            description="Lets agents run the job that copies agent instructions from Slite into Paperclip. Slite calls work either way."
+            checked={experimentalQuery.data?.enableSliteInstructionSync === true}
+            onCheckedChange={(checked) => toggleMutation.mutate({ enableSliteInstructionSync: checked })}
             disabled={toggleMutation.isPending}
-            settingKey="enableSliteIntegration"
-            managed={managedKeys.enableSliteIntegration}
-            ariaLabel="Toggle Slite integration"
+            settingKey="enableSliteInstructionSync"
+            managed={managedKeys.enableSliteInstructionSync}
+            ariaLabel="Toggle Slite to Paperclip instruction sync"
           />
         </SettingsGroup>
       )}

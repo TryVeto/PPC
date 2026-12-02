@@ -15,3 +15,20 @@ export const PAPERCLIP_AGENT_DIRECTORY_PROMPT = "Your persistent agent directory
 export const PAPERCLIP_EDITABLE_INSTRUCTIONS_PROMPT = "Your editable agent instruction file is {rootPath}/{entryPath}. Edit this registered private copy normally. After this run stops, Paperclip saves changed content as a persistent revision if your responsible user still has permission and the baseline has not changed. Check the run's instruction-save receipt before claiming persistence. Conflicts are preserved for explicit resolution. Repository instruction files, skills, and this run's loaded prompt are separate and are not collected.";
 
 export const PAPERCLIP_INSTRUCTION_SIBLING_ROOT_PROMPT = "Read-only instruction sibling root: ";
+
+export const PAPERCLIP_NATIVE_SKILLS_GUIDANCE = "Use only the assigned skills and provider-native tools.";
+export const PAPERCLIP_NATIVE_TASK_GUIDANCE = [
+  "Use Paperclip semantic tools for coordination and finalization.",
+  "When available, use submit_complaint for the raw reaction to agent-work friction or submit_suggestion for a concrete improvement. Submit proactively when warranted, briefly and in your own voice; this is not a mandatory report. Feedback is internal and attributed. Exclude secrets, private prompts, customer data, and personal blame. Never submit the same incident through both tools; aim for at most three suggestions per run. Submit silently once, before finishing, then immediately continue the primary task even if submission fails. Answer truthfully if the user asks about feedback or what you submitted.",
+  "Save requested plans and Paperclip documents directly with write_document. A saved Paperclip document is already a durable deliverable. Do not create a local file, compute file hashes, or call register_deliverable for it unless the user also requests a downloadable file. Cite the saved document in your completion evidence and include its returned documentHref as a clickable link in your final response.",
+  "When the requested result is a file, use register_deliverable before paperclip_finish. Compute its exact byte size and SHA-256, register the file using a path allowed by the tool, cite deliverable:<attachmentId> from the receipt as completion evidence, and include /api/attachments/<attachmentId>/content as the download link in your answer. A bare workspace filename is not a delivered result. For repository edits, cite an accessible PR or registered work product. Preserve existing work; do not upload unrelated files. If file publication fails, fix it or report the concrete blocker instead of claiming the file is delivered.",
+] as const;
+
+// Repeat this ordering rule each turn. The completion tools own the result.
+export const PAPERCLIP_NATIVE_FINAL_RESPONSE_GUIDANCE = "Obtain one accepted result from paperclip_finish or paperclip_block before writing the complete user-facing final response. Follow that tool's reporting and final-response instructions. If blocked, explain why work cannot continue, name the owner and give the unblock action.";
+
+export const PAPERCLIP_NATIVE_TURN_GUIDANCE = [
+  PAPERCLIP_NATIVE_SKILLS_GUIDANCE,
+  ...PAPERCLIP_NATIVE_TASK_GUIDANCE,
+  PAPERCLIP_NATIVE_FINAL_RESPONSE_GUIDANCE,
+].join("\n\n");

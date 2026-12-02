@@ -20,6 +20,7 @@ import {
   builtInManagedResources,
   companies,
   companyMemberships,
+  companySecrets,
   companySkillVersions,
   companySkills,
   createDb,
@@ -186,6 +187,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     await db.delete(approvals);
     await db.delete(agents);
     await db.delete(budgetPolicies);
+    await db.delete(companySecrets);
     await db.delete(companies);
     // Some tests drop the built-in marker unique index to simulate legacy
     // (pre-migration 0192) duplicates; restore it now that all rows are gone.
@@ -1464,7 +1466,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     const companyId = await seedCompany();
     await db.insert(companyMemberships).values({ companyId, principalId: "alice", principalType: "user", status: "active", membershipRole: "owner" });
     const anthropic = await aiConnectionService(db).save(companyId, "alice", { provider: "anthropic", method: "api_key", name: "Anthropic shared",
-      ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true });
+      ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true }, "fixture-anthropic");
     await companyDefaultModelService(db).configure(companyId, "alice", { category: "light", connectionId: anthropic.connectionId,
       grantId: anthropic.grantId, model: "claude-sonnet-5-5" });
 
@@ -1479,7 +1481,7 @@ describeEmbeddedPostgres("built-in agents", () => {
     const companyId = await seedCompany();
     await db.insert(companyMemberships).values({ companyId, principalId: "alice", principalType: "user", status: "active", membershipRole: "owner" });
     const anthropic = await aiConnectionService(db).save(companyId, "alice", { provider: "anthropic", method: "api_key", name: "Anthropic shared",
-      ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true });
+      ownership: "shared", apiKey: "fixture-anthropic", agentIds: [], allAgents: true }, "fixture-anthropic");
     await companyDefaultModelService(db).configure(companyId, "alice", { category: "light", connectionId: anthropic.connectionId,
       grantId: anthropic.grantId, model: "claude-sonnet-5-5" });
 

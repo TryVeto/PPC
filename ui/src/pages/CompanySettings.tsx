@@ -1,3 +1,5 @@
+import { MODEL_ROUTER_EFFORT_ORDER } from "@paperclipai/shared";
+import { TriggersPausedBanner } from "@/components/settings/TriggersPausedBanner";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { ChangeEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { AgentObservabilitySettingsSection } from "../components/observability/AgentObservabilitySettings";
@@ -10,6 +12,8 @@ import {
 import { useCompany } from "../context/CompanyContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useOptionalToastActions } from "../context/ToastContext";
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+import { bindAccount } from "@/lib/account-scope";
 import { useCloudInstance } from "../hooks/useCloudInstance";
 import { resolveCompanyArchiveDeparture } from "../lib/company-selection";
 import { cloudPortfolioManageUrl } from "../lib/cloudLinks";
@@ -50,6 +54,7 @@ export function CompanySettings() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const toastActions = useOptionalToastActions();
+  const confirmAction = useConfirmAction();
   const cloud = useCloudInstance();
   // Managed instances derive the task ID prefix from the company name, so a
   // rename here also renumbers the existing task IDs.
@@ -106,6 +111,17 @@ export function CompanySettings() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
     }
+  });
+
+  const pauseTriggers = useMutation({
+    mutationFn: (paused: boolean) => companiesApi.update(selectedCompanyId!, { triggersPaused: paused }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.companies.all }),
+  });
+
+  const saveReasoningEffort = useMutation({
+    mutationFn: (effort: (typeof MODEL_ROUTER_EFFORT_ORDER)[number] | null) =>
+      companiesApi.update(selectedCompanyId!, { defaultReasoningEffort: effort }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.companies.all }),
   });
 
   // Members populate the default decision owner and budget owner pickers.
@@ -201,13 +217,32 @@ export function CompanySettings() {
   const archiveMutation = useMutation({
     mutationFn: ({ companyId }: { companyId: string }) =>
       companiesApi.archive(companyId),
-    onSuccess: async (_result, { companyId }) => {
+    onMutate: () => bindAccount(queryClient),
+    onSuccess: async (_result, { companyId }, scope) => {
+      if (!scope?.isCurrentScope()) return;
       // Never stay on the archived company's settings: the only visible
       // change would be the archive button going inert. Leave for wherever
       // still makes sense (another active company, the Cloud portfolio, or
       // the companies list), with a toast naming what happened.
       const archived = companies.find((company) => company.id === companyId);
       const archivedName = archived?.name ?? "Organization";
+      const undo = {
+        label: "Undo",
+        onClick: () => {
+          if (!scope.isCurrentScope()) return;
+          void companiesApi.update(companyId, { status: archived?.status === "paused" ? "paused" : "active" }).then(
+            () => {
+              if (!scope.isCurrentScope()) return;
+              void queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.companies.stats });
+              toastActions?.pushToast({ title: `${archivedName} restored`, tone: "success" });
+            },
+            () => {
+              if (scope.isCurrentScope()) toastActions?.pushToast({ title: "Could not restore organization", tone: "error" });
+            },
+          );
+        },
+      };
       const departure = resolveCompanyArchiveDeparture({
         archivedCompanyId: companyId,
         companies,
@@ -225,6 +260,7 @@ export function CompanySettings() {
           title: `${archivedName} is archived`,
           body: `Switched to ${departure.company.name}.`,
           tone: "info",
+          action: undo,
           dedupeKey: `company-archive-departure:${companyId}`,
         });
         setSelectedCompanyId(departure.company.id);
@@ -234,6 +270,7 @@ export function CompanySettings() {
           title: `${archivedName} is archived`,
           body: "You can unarchive it from this list.",
           tone: "info",
+          action: undo,
           dedupeKey: `company-archive-departure:${companyId}`,
         });
         navigate(`/${archived?.issuePrefix ?? ""}/companies`, { replace: true });
@@ -276,7 +313,52 @@ export function CompanySettings() {
         description="Your organization's name and look, who gets decisions, and how this Paperclip instance behaves."
       />
 
-      <SettingsGroup title="Organization" testId="company-settings-organization-section">
+      <TriggersPausedBanner />
+
+      <SettingsGroup title="Automation" description="Control automatic starts for this company.">
+        <SettingsRow
+          label="Pause all triggers"
+          htmlFor="company-triggers-paused"
+          description="Pause routine schedules, agent heartbeats and event wakeups."
+        >
+          <ToggleSwitch
+            id="company-triggers-paused"
+            checked={selectedCompany.triggersPaused === true}
+            disabled={pauseTriggers.isPending}
+            onCheckedChange={(checked) => pauseTriggers.mutate(checked)}
+          />
+        </SettingsRow>
+        {pauseTriggers.error ? (
+          <p role="alert" className="px-4 py-2 text-xs text-destructive">{describeError(pauseTriggers.error).body}</p>
+        ) : null}
+      </SettingsGroup>
+
+      <SettingsGroup title="Agent runs" description="Choose the defaults agents inherit.">
+        <SettingsRow
+          label="Default reasoning effort"
+          htmlFor="company-reasoning-effort"
+          description="Used for agents that inherit reasoning effort and support this control."
+        >
+          <select
+            id="company-reasoning-effort"
+            className={settingsInputClassName}
+            value={selectedCompany.defaultReasoningEffort ?? ""}
+            disabled={saveReasoningEffort.isPending}
+            onChange={(event) => {
+              const value = MODEL_ROUTER_EFFORT_ORDER.find((entry) => entry === event.target.value);
+              saveReasoningEffort.mutate(value ?? null);
+            }}
+          >
+            <option value="">Adapter default</option>
+            {MODEL_ROUTER_EFFORT_ORDER.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+          </select>
+        </SettingsRow>
+        {saveReasoningEffort.error ? (
+          <p role="alert" className="px-4 py-2 text-xs text-destructive">{describeError(saveReasoningEffort.error).body}</p>
+        ) : null}
+      </SettingsGroup>
+
+      <SettingsGroup title="Organization" description="Manage your company profile." testId="company-settings-organization-section">
         <SettingsRow
           label="Name"
           htmlFor={nameInputId}
@@ -377,7 +459,7 @@ export function CompanySettings() {
         )}
       </SettingsGroup>
 
-      <SettingsGroup title="Hiring" testId="company-settings-team-section">
+      <SettingsGroup title="Hiring" description="Choose how new agents join the company." testId="company-settings-team-section">
         <SettingsRow
           label="Require board approval for new hires"
           description="New agent hires stay pending until the board approves them."
@@ -438,7 +520,7 @@ export function CompanySettings() {
 
       <InstanceGeneralSettings embedded />
 
-      <SettingsGroup title="Danger zone" tone="danger">
+      <SettingsGroup title="Danger zone" description="Manage the company’s availability." tone="danger">
         <SettingsRow
           label="Archive organization"
           description="Hides this organization from the sidebar. You can unarchive it from the organizations list."
@@ -447,12 +529,19 @@ export function CompanySettings() {
             size="sm"
             variant="destructive"
             disabled={archiveMutation.isPending || selectedCompany.status === "archived"}
-            onClick={() => {
+            onClick={async () => {
               if (!selectedCompanyId) return;
-              const confirmed = window.confirm(
-                `Archive organization "${selectedCompany.name}"? It will be hidden from the sidebar.`
-              );
-              if (!confirmed) return;
+              const departure = resolveCompanyArchiveDeparture({
+                archivedCompanyId: selectedCompanyId,
+                companies,
+                cloudPortfolioUrl: cloudPortfolioManageUrl(cloud?.cloudBaseUrl),
+              });
+              if (departure.kind === "cloud_portfolio" && !await confirmAction({
+                title: `Archive ${selectedCompany.name}?`,
+                description: "Paperclip will return to the Cloud portfolio when the organization is archived.",
+                action: "Archive organization",
+                destructive: true,
+              })) return;
               archiveMutation.mutate({ companyId: selectedCompanyId });
             }}
           >

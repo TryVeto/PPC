@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { motionSeconds } from "@/lib/onboarding-motion-tokens";
 
 import { cn } from "../../lib/utils";
 
@@ -46,6 +48,7 @@ const Z_SCALE = 1.1;
 const ORIGIN_DROP = 17;
 
 const Z_SCALE_FROM = 0.55 * Z_SCALE;
+const FLIGHT_DURATION = motionSeconds("--ui-motion-duration-max");
 
 type ZTier = (typeof Z_TIERS)[number];
 
@@ -55,7 +58,6 @@ type ZFlight = {
   driftX: number;
   driftY: number;
   rotate: number;
-  duration: number;
   delay: number;
 };
 
@@ -66,10 +68,7 @@ function randomBetween(min: number, max: number) {
 /**
  * A fresh flight for one glyph.
  *
- * Re-rolled every cycle rather than fixed at mount. Three fixed loops of
- * different lengths do drift apart, but they still repeat exactly, and at this
- * size the eye picks the period up within a few passes — which is the one thing
- * an idle animation must not do.
+ * Re-roll the position and pause each cycle so the glyphs don't move in lockstep.
  */
 function nextFlight(tier: ZTier, index: number, first: boolean): ZFlight {
   // Each mark leaves from a slightly different point rather than all three from
@@ -83,16 +82,11 @@ function nextFlight(tier: ZTier, index: number, first: boolean): ZFlight {
   return {
     launchX,
     launchY,
-    driftX: launchX + randomBetween(9, 18) * tier.reach,
-    driftY: launchY - randomBetween(20, 30) * tier.reach,
+    driftX: launchX + randomBetween(3, 6) * tier.reach,
+    driftY: launchY - randomBetween(7, 10) * tier.reach,
     rotate: randomBetween(-14, 16),
-    duration: randomBetween(1.9, 2.6),
-    // A gap between cycles, so the plume puffs rather than streams. Kept short
-    // enough that all three are never idle together for long: an animation
-    // whose whole point is "still running, just asleep" cannot afford stretches
-    // where there is nothing on screen at all. The first delay is staggered by
-    // tier so they do not launch as one on the step's first frame.
-    delay: first ? index * 0.4 : randomBetween(0.3, 1.1),
+    // Keep the original idle cadence without stretching out each flight.
+    delay: first ? index * 0.4 : randomBetween(2.2, 3.7) - FLIGHT_DURATION,
   };
 }
 
@@ -126,7 +120,7 @@ function SleepyZ({ tier, index }: { tier: ZTier; index: number }) {
         rotate: flight.rotate,
       }}
       transition={{
-        duration: flight.duration,
+        duration: FLIGHT_DURATION,
         delay: flight.delay,
         // Ease-out sine: the mark leaves the shoulder with a little pace and
         // slows as it goes, the way something buoyant does.
@@ -134,7 +128,7 @@ function SleepyZ({ tier, index }: { tier: ZTier; index: number }) {
         // Fades in over the first fifth and out over the last third, holding
         // solid in between. Without the hold the glyph is never fully legible.
         opacity: {
-          duration: flight.duration,
+          duration: FLIGHT_DURATION,
           delay: flight.delay,
           times: [0, 0.2, 0.66, 1],
         },
@@ -159,7 +153,7 @@ function SleepyZ({ tier, index }: { tier: ZTier; index: number }) {
  * shortens durations, which for an endless loop just means it repeats faster.
  */
 export function SleepingZs({ className }: { className?: string }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   if (reducedMotion) return null;
 
   return (

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AttentionFeed, AttentionItem } from "@paperclipai/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const close = vi.fn();
+const approve = vi.fn(async () => ({}));
 const restore = vi.fn(async () => true);
 let mineItems: AttentionItem[] = [];
 
@@ -29,6 +31,7 @@ vi.mock("@/api/issues", () => ({ issuesApi: { inboxMine: async () => ({ userId: 
 vi.mock("@/api/heartbeats", () => ({ heartbeatsApi: { liveRunsForCompany: async () => [] } }));
 vi.mock("@/api/agents", () => ({ agentsApi: { list: async () => [] } }));
 vi.mock("@/api/access", () => ({ accessApi: { listUserDirectory: async () => ({ users: [] }) } }));
+vi.mock("@/api/approvals", () => ({ approvalsApi: { approve } }));
 
 const { InboxThreads } = await import("./InboxThreads");
 
@@ -54,6 +57,11 @@ function ask(id: string, title: string, minutes: number): AttentionItem {
   } as unknown as AttentionItem;
 }
 
+function approval(id: string, title: string, minutes: number): AttentionItem {
+  const base = ask(id, title, minutes);
+  return { ...base, sourceKind: "approval", subject: { ...base.subject, kind: "approval" }, inlineResolvable: true };
+}
+
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let path = "";
@@ -71,12 +79,14 @@ async function render(at = "/PAP/inbox/mine") {
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[at]}>
-          <Probe />
-          <Routes>
-            <Route path="/:companyPrefix/inbox/*" element={<InboxThreads />} />
-          </Routes>
-        </MemoryRouter>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={[at]}>
+            <Probe />
+            <Routes>
+              <Route path="/:companyPrefix/inbox/*" element={<InboxThreads />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
       </QueryClientProvider>,
     );
   });
@@ -91,6 +101,7 @@ async function press(key: string) {
 beforeEach(() => {
   mineItems = [ask("one", "Merge SYM-58?", 1), ask("two", "Pick a launch day", 5), ask("three", "Approve the budget", 9)];
   close.mockClear();
+  approve.mockClear();
 });
 
 afterEach(() => {
@@ -154,7 +165,24 @@ describe("InboxThreads", () => {
     await render();
     expect(host!.textContent).toContain("Nothing needs you");
     await press("Tab");
+    expect(path).toBe("/PAP/inbox/mine");
+    const progress = [...host!.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+      .find((tab) => tab.textContent?.startsWith("In progress"));
+    expect(progress).toBeDefined();
+    await act(async () => { progress!.click(); });
     expect(path).toBe("/PAP/inbox/progress");
     expect(host!.textContent).toContain("Nothing is running.");
+  });
+
+  it("keeps the next approval actionable after approving the current one", async () => {
+    mineItems = [approval("one", "First approval", 1), approval("two", "Second approval", 5)];
+    await render("/PAP/inbox/mine/a-one");
+    const approveButton = () => [...host!.querySelectorAll("button")]
+      .find((button) => button.textContent === "Approve");
+    expect(approveButton()).toBeDefined();
+    await act(async () => { approveButton()!.click(); });
+    await vi.waitFor(() => expect(path).toBe("/PAP/inbox/mine/a-two"));
+    expect(approve).toHaveBeenCalledWith("one-s", undefined);
+    expect(approveButton()?.disabled).toBe(false);
   });
 });

@@ -2,6 +2,23 @@ import { exactCentsSchema, pricingProvenanceSchema } from "../accounting.js";
 import { z } from "zod";
 import { BILLING_TYPES, COST_STATUSES } from "../constants.js";
 
+export const costEventStatusSchema = z.enum([...COST_STATUSES, "pending"]);
+export type CostEventStatus = z.infer<typeof costEventStatusSchema>;
+
+const queryInteger = z.union([z.number(), z.string().regex(/^\d+$/)]).transform(Number).pipe(z.number().int());
+
+export const listCostEventsSchema = z.object({
+  agentId: z.string().guid().optional(),
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  status: costEventStatusSchema.optional(),
+  sort: z.enum(["newest", "cost"]).default("newest"),
+  limit: queryInteger.pipe(z.number().min(1).max(500)).default(100),
+  offset: queryInteger.pipe(z.number().nonnegative()).default(0),
+});
+
+export type ListCostEvents = z.infer<typeof listCostEventsSchema>;
+
 const costEventFields = z.object({
   idempotencyKey: z.string().trim().min(1).max(200).optional().nullable(),
   agentId: z.string().guid(),

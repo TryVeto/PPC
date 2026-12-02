@@ -75,7 +75,7 @@ function PanelMessage({ children, tone = "muted" }: { children: React.ReactNode;
 }
 
 const cardClassName =
-  "flex flex-col gap-1 rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/20 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "clickable-card flex flex-col gap-1 rounded-lg border border-border bg-card p-3 hover:border-foreground/20 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function AgentTaskCard({ task }: { task: Issue }) {
   return (

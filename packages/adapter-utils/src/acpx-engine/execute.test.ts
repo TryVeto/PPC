@@ -704,6 +704,16 @@ describe("shared ACPX engine runtime behavior", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it("applies the Codex project instruction policy before opening a fresh ACP session", async () => {
+    const config = { agent: "codex", model: "gpt-5.6-sol", env: { CODEX_CONFIG: '{"project_doc_max_bytes":8192}' } };
+    const on = await runExecutor(config);
+    const off = await runExecutor({ ...config, disableCodexProjectInstructions: true }, { runtime: { sessionParams: on.result.sessionParams } });
+    const env = (off.sessionInputs[0]?.sessionOptions as { env: Record<string, string> }).env;
+    expect(JSON.parse(env.CODEX_CONFIG!)).toMatchObject({ project_doc_max_bytes: 0 });
+    expect(off.sessionInputs[0]?.resumeSessionId).toBeUndefined();
+    expect(off.result.sessionParams?.configFingerprint).not.toBe(on.result.sessionParams?.configFingerprint);
+  });
+
   it("sets Codex model, effort, and fast mode through CODEX_CONFIG without session config calls", async () => {
     const { configOptions, meta, receipts, result } = await runExecutor({
       agent: "codex",

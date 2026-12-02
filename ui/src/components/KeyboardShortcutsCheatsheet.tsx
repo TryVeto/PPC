@@ -1,5 +1,10 @@
+import { useSessionTabs } from "./session-tabs/SessionTabsContext";
+import { useChannelsFirstLayout } from "@/lib/channels-first-preference";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { HISTORY_SHORTCUTS, NAV_SHORTCUTS, modKeyLabel } from "@/lib/nav-shortcuts";
+import { Link } from "@/lib/router";
+import { HISTORY_SHORTCUTS, NAV_SHORTCUTS, modKeyLabel, newSessionKeys, type NavShortcut } from "@/lib/nav-shortcuts";
+import { GLOBAL_SHORTCUTS, GO_TO_PREFIX, bindingsFor, goToShortcutId, useShortcutOverrides } from "@/lib/shortcut-bindings";
+import { bindingKeycaps, type ShortcutOverrides } from "@/lib/shortcut-overrides";
 
 export interface ShortcutEntry {
   keys: string[];
@@ -14,78 +19,112 @@ export interface ShortcutSection {
   shortcuts: ShortcutEntry[];
 }
 
-export function buildSections(): ShortcutSection[] {
+/** Global shortcuts with fixed keys, shown beside the ones a person can set. */
+export function fixedGlobalShortcuts(): ShortcutEntry[] {
+  return [
+    { keys: newSessionKeys(), label: "New session", combo: true },
+    { keys: ["q"], label: "Quick add a task" },
+    { keys: ["⇧", "q"], label: "Ramble tasks out loud", combo: true },
+    { keys: ["⌥", "Space"], label: "Quick add from anywhere, even mid-typing", combo: true },
+    { keys: ["⌥", "⇧", "R"], label: "Quick Ramble from anywhere", combo: true },
+    { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
+    ...HISTORY_SHORTCUTS.map(({ key, label }) => ({
+      keys: [modKeyLabel(), key],
+      label,
+      combo: true,
+    })),
+  ];
+}
+
+/** A go-to destination's name, following the channels-first layout when it is on. */
+export function goToLabel(shortcut: Pick<NavShortcut, "id" | "label">, channelsFirst = false): string {
+  if (!channelsFirst) return shortcut.label;
+  if (shortcut.id === "home") return "Channels";
+  if (shortcut.id === "overview") return "Inbox";
+  if (shortcut.id === "chats") return "Agent chats";
+  if (shortcut.id === "agents") return "Agents";
+  return shortcut.label;
+}
+
+/** Shortcuts that belong to one page and keep fixed keys. */
+export const PAGE_SHORTCUT_SECTIONS: ShortcutSection[] = [
+  {
+    title: "Inbox",
+    shortcuts: [
+      { keys: ["j"], label: "Move down" },
+      { keys: ["↓"], label: "Move down" },
+      { keys: ["k"], label: "Move up" },
+      { keys: ["↑"], label: "Move up" },
+      { keys: ["←"], label: "Collapse selected group" },
+      { keys: ["→"], label: "Expand selected group" },
+      { keys: ["Enter"], label: "Open selected item" },
+      { keys: ["a"], label: "Archive item" },
+      { keys: ["y"], label: "Archive item" },
+      { keys: ["r"], label: "Mark as read" },
+      { keys: ["U"], label: "Mark as unread" },
+    ],
+  },
+  {
+    title: "Sessions",
+    shortcuts: [
+      { keys: [modKeyLabel(), "T"], label: "New session pane", combo: true },
+      { keys: [modKeyLabel(), "W"], label: "Close focused pane", combo: true },
+    ],
+  },
+  {
+    title: "Task detail",
+    shortcuts: [
+      { keys: ["y"], label: "Quick-archive back to inbox" },
+      { keys: ["g", "i"], label: "Go to inbox" },
+      { keys: ["g", "c"], label: "Focus comment composer" },
+    ],
+  },
+  {
+    title: "Decisions",
+    shortcuts: [
+      { keys: ["j"], label: "Move down" },
+      { keys: ["↓"], label: "Move down" },
+      { keys: ["k"], label: "Move up" },
+      { keys: ["↑"], label: "Move up" },
+      { keys: ["Enter"], label: "Open or close selected decision" },
+      { keys: ["x"], label: "Dismiss selected decision" },
+    ],
+  },
+];
+
+export function buildSections(overrides: ShortcutOverrides, channelsFirst = false, sessionTabs = false): ShortcutSection[] {
   return [
     {
       title: "Global",
       shortcuts: [
         { keys: [modKeyLabel(), "K"], label: "Command menu", combo: true },
-        { keys: ["/"], label: "Search current page or quick search" },
-        { keys: ["q"], label: "Quick add a task (n and c work too)" },
-        { keys: ["⇧", "q"], label: "Ramble tasks out loud", combo: true },
-        { keys: ["⌥", "Space"], label: "Quick add from anywhere, even mid-typing", combo: true },
-        { keys: ["⌥", "⇧", "R"], label: "Quick Ramble from anywhere", combo: true },
-        { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
-        { keys: ["["], label: "Collapse or expand sidebar" },
-        { keys: ["]"], label: "Toggle panel" },
-        ...HISTORY_SHORTCUTS.map(({ key, label }) => ({
-          keys: [modKeyLabel(), key],
-          label,
-          combo: true,
+        ...GLOBAL_SHORTCUTS.flatMap((shortcut) => bindingsFor(shortcut.id, overrides).map((binding) => {
+          const keys = bindingKeycaps(binding);
+          return { keys, label: shortcut.label, combo: keys.length > 1 };
         })),
-        { keys: ["?"], label: "Show keyboard shortcuts" },
+        ...fixedGlobalShortcuts(),
         { keys: [modKeyLabel(), "⇧", "F"], label: "Send feedback", combo: true },
       ],
     },
     {
       title: "Go to",
       shortcuts: NAV_SHORTCUTS.map((shortcut) => ({
-        keys: ["g", shortcut.key],
-        label: shortcut.label,
+        keys: [GO_TO_PREFIX, bindingsFor(goToShortcutId(shortcut.id), overrides)[0] ?? shortcut.key],
+        label: goToLabel(shortcut, channelsFirst),
       })),
     },
-    {
-      title: "Inbox",
+    ...(sessionTabs ? [{
+      title: "Open places",
       shortcuts: [
-        { keys: ["j"], label: "Move down" },
-        { keys: ["↓"], label: "Move down" },
-        { keys: ["k"], label: "Move up" },
-        { keys: ["↑"], label: "Move up" },
-        { keys: ["←"], label: "Collapse selected group" },
-        { keys: ["→"], label: "Expand selected group" },
-        { keys: ["Enter"], label: "Open selected item" },
-        { keys: ["a"], label: "Archive item" },
-        { keys: ["y"], label: "Archive item" },
-        { keys: ["r"], label: "Mark as read" },
-        { keys: ["U"], label: "Mark as unread" },
+        { keys: ["⌘", "T"], label: "New tab", combo: true },
+        { keys: ["⌘", "1–9"], label: "Select a tab", combo: true },
+        { keys: ["Ctrl", "Tab"], label: "Next tab", combo: true },
+        { keys: ["Ctrl", "⇧", "Tab"], label: "Previous tab", combo: true },
+        { keys: ["⌘", "⇧", "T"], label: "Reopen closed tab", combo: true },
+        { keys: ["⌘", "W"], label: "Close the focused pane or tab", combo: true },
       ],
-    },
-    {
-      title: "Sessions",
-      shortcuts: [
-        { keys: [modKeyLabel(), "T"], label: "New session pane", combo: true },
-        { keys: [modKeyLabel(), "W"], label: "Close focused pane", combo: true },
-      ],
-    },
-    {
-      title: "Task detail",
-      shortcuts: [
-        { keys: ["y"], label: "Quick-archive back to inbox" },
-        { keys: ["g", "i"], label: "Go to inbox" },
-        { keys: ["g", "c"], label: "Focus comment composer" },
-      ],
-    },
-    {
-      title: "Decisions",
-      shortcuts: [
-        { keys: ["j"], label: "Move down" },
-        { keys: ["↓"], label: "Move down" },
-        { keys: ["k"], label: "Move up" },
-        { keys: ["↑"], label: "Move up" },
-        { keys: ["Enter"], label: "Open or close selected decision" },
-        { keys: ["x"], label: "Dismiss selected decision" },
-      ],
-    },
+    }] : []),
+    ...PAGE_SHORTCUT_SECTIONS.filter((section) => !sessionTabs || section.title !== "Sessions"),
   ];
 }
 
@@ -97,8 +136,11 @@ export function KeyCap({ children }: { children: string }) {
   );
 }
 
-export function KeyboardShortcutsCheatsheetContent() {
-  const sections = buildSections();
+export function KeyboardShortcutsCheatsheetContent({ onNavigate }: { onNavigate?: () => void } = {}) {
+  const overrides = useShortcutOverrides();
+  const channelsFirst = useChannelsFirstLayout();
+  const sessionTabs = useSessionTabs() !== null;
+  const sections = buildSections(overrides, channelsFirst, sessionTabs);
   return (
     <>
       <div className="divide-y divide-border border-t border-border">
@@ -134,7 +176,10 @@ export function KeyboardShortcutsCheatsheetContent() {
       </div>
       <div className="border-t border-border px-5 py-3">
         <p className="text-xs text-muted-foreground">
-          Press <KeyCap>Esc</KeyCap> to close &middot; Shortcuts are off while you type in a field
+          Press <KeyCap>Esc</KeyCap> to close &middot; Shortcuts are off while you type in a field &middot;{" "}
+          <Link to="/company/settings/shortcuts" onClick={onNavigate} className="underline underline-offset-2 hover:text-foreground">
+            Change shortcuts
+          </Link>
         </p>
       </div>
     </>
@@ -157,7 +202,7 @@ export function KeyboardShortcutsCheatsheet({
         <DialogHeader className="px-5 pt-5 pb-3">
           <DialogTitle className="text-base">Keyboard shortcuts</DialogTitle>
         </DialogHeader>
-        <KeyboardShortcutsCheatsheetContent />
+        <KeyboardShortcutsCheatsheetContent onNavigate={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
