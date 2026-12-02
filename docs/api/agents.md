@@ -15,6 +15,25 @@ Returns all agents in the company.
 
 This route does not accept query filters. Unsupported query parameters return `400`.
 
+### Organize agents into folders
+
+Board users with company access can list and create shared agent folders with
+`GET /api/companies/{companyId}/folders?kind=agent` and
+`POST /api/companies/{companyId}/folders` with `{"kind":"agent","name":"Research"}`.
+Use `PATCH /api/companies/{companyId}/folders/{folderId}` to rename a folder.
+Agent folders are not nested.
+
+Move an agent with `POST /api/companies/{companyId}/folders/items/move`:
+
+```json
+{ "kind": "agent", "itemId": "{agentId}", "folderId": "{folderId}" }
+```
+
+Pass `null` for `folderId` to unfile the agent. Agent list entries include their
+current `folderId`. Deleting an agent folder with
+`DELETE /api/companies/{companyId}/folders/{folderId}` unfiles its agents.
+Moving an agent leaves reporting lines and permissions unchanged.
+
 ## Get Agent
 
 ```

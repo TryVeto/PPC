@@ -1,6 +1,6 @@
-import { and, asc, eq, max, sql } from "drizzle-orm";
+import { and, asc, eq, max, notInArray, sql } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
-import { companySkills, folders, routines } from "@paperclipai/db";
+import { agents, companySkills, folders, routines } from "@paperclipai/db";
 import type {
   CreateFolder,
   Folder,
@@ -156,10 +156,18 @@ export function folderService(db: Db, mutationLockHeld = false) {
       .groupBy(companySkills.folderId);
   }
 
+  async function agentCounts(companyId: string) {
+    return db
+      .select({ folderId: agents.folderId, count: sql<number>`count(*)::int` })
+      .from(agents)
+      .where(and(eq(agents.companyId, companyId), notInArray(agents.status, ["terminated", "pending_approval"])))
+      .groupBy(agents.folderId);
+  }
+
   async function list(companyId: string, kind: FolderKind): Promise<FolderListResult> {
     const [folderRows, countRows] = await Promise.all([
       getRows(companyId, kind),
-      kind === "routine" ? routineCounts(companyId) : skillCounts(companyId),
+      { routine: routineCounts, skill: skillCounts, agent: agentCounts }[kind](companyId),
     ]);
     const views = buildFolderViews(folderRows);
     const countsByFolderId = new Map<string | null, number>();
@@ -199,6 +207,7 @@ export function folderService(db: Db, mutationLockHeld = false) {
 
   async function validateParent(companyId: string, kind: FolderKind, parentId: string | null) {
     if (!parentId) return null;
+    if (kind === "agent") throw unprocessable("Agent folders cannot be nested");
     const parent = await getFolder(companyId, parentId);
     if (!parent || parent.kind !== kind) throw notFound("Parent folder not found");
     if (await isBundledFolder(companyId, parent.id)) throw forbidden("Bundled folders are read-only");
@@ -363,12 +372,24 @@ export function folderService(db: Db, mutationLockHeld = false) {
     return folder;
   }
 
-  async function moveItem(companyId: string, input: MoveFolderItem) {
+  async function moveItem(companyId: string, input: MoveFolderItem): Promise<Required<MoveFolderItem>> {
+    if (input.kind === "agent" && !mutationLockHeld) {
+      return withCompanyFolderLock(companyId, (lockedDb) => folderService(lockedDb, true).moveItem(companyId, input));
+    }
     if (input.folderId) {
       const target = await getFolder(companyId, input.folderId);
       if (!target) throw notFound("Folder not found");
       if (target.kind !== input.kind) throw unprocessable("Folder kind must match item kind");
       if (await isBundledFolder(companyId, target.id)) throw forbidden("Bundled folders are read-only");
+    }
+    if (input.kind === "agent") {
+      const [row] = await db.update(agents)
+        .set({ folderId: input.folderId ?? null })
+        .where(and(eq(agents.companyId, companyId), eq(agents.id, input.itemId),
+          notInArray(agents.status, ["terminated", "pending_approval"])))
+        .returning({ id: agents.id, folderId: agents.folderId });
+      if (!row) throw notFound("Agent not found");
+      return { kind: input.kind, itemId: row.id, folderId: row.folderId };
     }
     if (input.kind === "routine") {
       const row = await db

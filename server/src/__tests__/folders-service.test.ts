@@ -5,6 +5,7 @@ import {
   folderSlugSchema,
 } from "@paperclipai/shared";
 import {
+  agents,
   companies,
   companySkills,
   createDb,
@@ -30,6 +31,7 @@ describeEmbeddedPostgres("folder service", () => {
   }, 20_000);
 
   afterEach(async () => {
+    await db.delete(agents);
     await db.delete(companySkills);
     await db.delete(routines);
     await db.delete(folders);
@@ -111,6 +113,34 @@ describeEmbeddedPostgres("folder service", () => {
     expect(listed.folders).toEqual([
       expect.objectContaining({ id: cleanup.id, name: "Ops", itemCount: 0 }),
       expect.objectContaining({ id: reporting.id, name: "Reporting", itemCount: 1 }),
+    ]);
+  });
+
+  it("only files active-roster agents in folders of their own company and unfiles them on deletion", async () => {
+    const companyId = await seedCompany();
+    const otherCompanyId = await seedCompany();
+    const svc = folderService(db);
+    const team = await svc.create(companyId, { kind: "agent", name: "Research" });
+    const skillFolder = await svc.create(companyId, { kind: "skill", name: "Research" });
+    const [lead] = await db.insert(agents).values({ companyId, name: "Lead" }).returning();
+    const [agent, outside, pending] = await db.insert(agents).values([
+      { companyId, name: "Analyst", reportsTo: lead!.id },
+      { companyId: otherCompanyId, name: "Other Analyst" },
+      { companyId, name: "Pending", status: "pending_approval" },
+    ]).returning();
+
+    const moveToTeam = { kind: "agent", itemId: agent!.id, folderId: team.id } as const;
+    await expect(svc.moveItem(companyId, { ...moveToTeam, itemId: outside!.id })).rejects.toMatchObject({ status: 404 });
+    await expect(svc.moveItem(companyId, { ...moveToTeam, itemId: pending!.id })).rejects.toMatchObject({ status: 404 });
+    await expect(svc.moveItem(companyId, { ...moveToTeam, folderId: skillFolder.id })).rejects.toMatchObject({ status: 422 });
+    await expect(svc.create(companyId, { kind: "agent", name: "Nested", parentId: team.id })).rejects.toMatchObject({ status: 422 });
+    await expect(svc.moveItem(companyId, moveToTeam)).resolves.toEqual(moveToTeam);
+    await expect(svc.list(companyId, "agent")).resolves.toMatchObject({
+      allCount: 2, unfiledCount: 1, folders: [{ id: team.id, itemCount: 1 }],
+    });
+    await svc.deleteFolder(companyId, team.id);
+    await expect(db.select().from(agents).where(eq(agents.id, agent!.id))).resolves.toMatchObject([
+      { folderId: null, reportsTo: lead!.id },
     ]);
   });
 

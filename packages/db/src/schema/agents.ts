@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { companies } from "./companies.js";
 import { environments } from "./environments.js";
+import { folders } from "./folders.js";
 
 export const agents = pgTable(
   "agents",
@@ -35,6 +36,7 @@ export const agents = pgTable(
     harnessVerifiedDigest: text("harness_verified_digest"),
     harnessVerifiedAt: timestamp("harness_verified_at", { withTimezone: true }),
     reportsTo: uuid("reports_to").references((): AnyPgColumn => agents.id),
+    folderId: uuid("folder_id").references(() => folders.id, { onDelete: "set null" }),
     capabilities: text("capabilities"),
     adapterType: text("adapter_type").notNull().default("process"),
     adapterConfig: jsonb("adapter_config").$type<Record<string, unknown>>().notNull().default({}),
