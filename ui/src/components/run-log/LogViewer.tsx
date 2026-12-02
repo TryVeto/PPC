@@ -18,6 +18,7 @@ import { toolsApi } from "../../api/tools";
 import { getUIAdapter, buildTranscript, onAdapterChange } from "../../adapters";
 import { cn } from "../../lib/utils";
 import { ProviderLimitMessage } from "../ProviderLimitMessage";
+import { RunningStatus } from "../StatusBadge";
 import { Button } from "@/components/ui/button";
 import { RunTranscriptView, type TranscriptMode } from "../transcript/RunTranscriptView";
 import { LIVE_TRANSCRIPT_RENDER_LIMIT, MAX_LIVE_EVENTS, MAX_LIVE_LOG_LINES } from "../../lib/live-log-buffer";
@@ -515,15 +516,8 @@ export function LogViewer({ run, adapterType }: { run: HeartbeatRun; adapterType
               Jump to live
             </Button>
           )}
-          {isLive && (
-            <span className="flex items-center gap-1 text-xs text-(--rf-live)">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-pulse absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-(--rf-live)" />
-              </span>
-              Live
-            </span>
-          )}
+          {run.status === "running" && <RunningStatus watching />}
+          {run.status === "queued" && <span className="text-xs text-muted-foreground">Queued</span>}
         </div>
       </div>
       <div className="max-h-(--sz-38rem) overflow-y-auto rounded-2xl border border-border/70 bg-background/40 p-3 sm:p-4">

@@ -3,6 +3,7 @@ import { CalendarDays, ChevronRight, Inbox as InboxIcon, Lock, Mail, MessageSqua
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Kbd } from "@/components/Kbd";
 import { cn } from "@/lib/utils";
+import { Link } from "@/lib/router";
 import {
   DEFAULT_INBOX_FILTER,
   INBOX_FROM_LABELS,
@@ -117,6 +118,7 @@ export function InboxThreadRow({
   thread,
   selected,
   now,
+  href,
   onSelect,
   onOpen,
   rowRef,
@@ -129,19 +131,19 @@ export function InboxThreadRow({
   /** A one-time pointer under the row ("This needs you most. Press Enter…"). */
   hint?: ReactNode;
   now?: number;
+  href: string;
   onSelect: () => void;
   onOpen: () => void;
-  rowRef?: (element: HTMLButtonElement | null) => void;
+  rowRef?: (element: HTMLAnchorElement | null) => void;
 }) {
   const muted = thread.tab === "closed" || thread.tab === "hidden";
   return (
-    <button
+    <Link
       ref={rowRef}
-      type="button"
+      to={href}
       data-inbox-thread={thread.id}
       data-selected={selected || undefined}
       data-ticked={ticked || undefined}
-      tabIndex={selected ? 0 : -1}
       onFocus={onSelect}
       onMouseEnter={onSelect}
       onClick={onOpen}
@@ -178,7 +180,7 @@ export function InboxThreadRow({
           {hint}
         </span>
       ) : null}
-    </button>
+    </Link>
   );
 }
 
@@ -202,6 +204,7 @@ export function InboxThreadList({
   onTab,
   onSelect,
   onOpen,
+  threadHref,
   headRight,
   summary,
   beforeThreads,
@@ -222,7 +225,8 @@ export function InboxThreadList({
   onToggleLater: () => void;
   onTab: (tab: Exclude<InboxThreadTab, "later">) => void;
   onSelect: (index: number) => void;
-  onOpen: (thread: InboxThread) => void;
+  onOpen: () => void;
+  threadHref: (thread: InboxThread) => string;
   headRight?: ReactNode;
   summary?: ReactNode;
   beforeThreads?: ReactNode;
@@ -232,12 +236,12 @@ export function InboxThreadList({
   zero?: ReactNode;
   footer?: ReactNode;
 }) {
-  const rows = useRef<(HTMLButtonElement | null)[]>([]);
+  const rows = useRef<(HTMLAnchorElement | null)[]>([]);
   useEffect(() => {
     // Keyboard selection keeps focus on the selected row once a row has focus.
     const active = document.activeElement;
     const row = rows.current[selected];
-    if (row && active !== row && rows.current.includes(active as HTMLButtonElement)) row.focus();
+    if (row && active !== row && rows.current.includes(active as HTMLAnchorElement)) row.focus();
     row?.scrollIntoView?.({ block: "nearest" });
   }, [selected]);
   return (
@@ -275,9 +279,10 @@ export function InboxThreadList({
               ticked={ticked?.has(thread.id)}
               hint={showHint && index === 0 && tab === "needs" ? <>This needs you most. Press <Kbd keys="Enter" className="ml-0" /> to open it</> : undefined}
               now={now}
+              href={threadHref(thread)}
               rowRef={(element) => { rows.current[index] = element; }}
               onSelect={() => onSelect(index)}
-              onOpen={() => onOpen(thread)}
+              onOpen={onOpen}
             />
           </div>
         ))}
@@ -295,11 +300,11 @@ export function InboxThreadList({
             </button>
             {laterOpen
               ? later.map((thread) => (
-                <button
+                <Link
                   key={thread.id}
-                  type="button"
+                  to={threadHref(thread)}
                   data-inbox-thread={thread.id}
-                  onClick={() => onOpen(thread)}
+                  onClick={onOpen}
                   className="flex items-center gap-3 rounded-lg py-3 pl-[38px] pr-3 text-left text-sm hover:bg-(--rf-raised)"
                 >
                   <InboxThreadSourceTile source={thread.source} />
@@ -309,7 +314,7 @@ export function InboxThreadList({
                     {thread.item?.snoozedUntil ? ` · Back ${new Date(thread.item.snoozedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}
                   </span>
                   <span className="ml-auto text-[13px] text-muted-foreground">{shortAge(thread.at, now)}</span>
-                </button>
+                </Link>
               ))
               : null}
           </>
@@ -339,7 +344,7 @@ function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 function FilterLabel({ children }: { children: ReactNode }) {
-  return <span className="w-[120px] shrink-0 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-(--rf-ink-3)">{children}</span>;
+  return <span className="w-[120px] shrink-0 text-micro font-medium text-muted-foreground">{children}</span>;
 }
 
 function toggle<T>(list: readonly T[], value: T): T[] {

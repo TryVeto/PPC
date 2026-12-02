@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Hexagon, Lock, Plus } from "lucide-react";
 import type { Agent, Project } from "@paperclipai/shared";
-import { Link } from "@/lib/router";
+import { Link, useSearchParams } from "@/lib/router";
 import { useCompany } from "../context/CompanyContext";
 import { useDialogActions } from "../context/DialogContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -62,23 +62,7 @@ const GROUPS = [
   { value: "none", label: "None" },
 ] as const satisfies ReadonlyArray<{ value: ProjectGroupKey; label: string }>;
 
-function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const value = localStorage.getItem(key);
-    return value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function useStoredChoice<T extends string>(key: string, allowed: readonly T[], fallback: T) {
-  const [value, setValue] = useState<T>(() => readStored(key, allowed, fallback));
-  const update = (next: T) => {
-    setValue(next);
-    try { localStorage.setItem(key, next); } catch {}
-  };
-  return [value, update] as const;
-}
+const SORT_KEYS: readonly ProjectSortKey[] = ["name", "status", "lead", "tasks", "spent", "cycle", "updated"];
 
 /** "2026-11-01" for a local year and month; a negative month rolls back a year. */
 function monthStart(year: number, monthIndex: number) {
@@ -156,7 +140,7 @@ function SortHeader({
         type="button"
         onClick={() => onSort(sortKey)}
         className={cn(
-          "inline-flex w-full items-center gap-1 uppercase tracking-wider hover:text-foreground",
+          "inline-flex w-full items-center gap-1 hover:text-foreground",
           align === "end" && "justify-end",
           active && "text-foreground",
         )}
@@ -183,11 +167,21 @@ export function Projects() {
   const pins = usePinnedNavigation(workspace.enabled && workspace.loaded ? workspace.userId : null);
   const { openNewProject } = useDialogActions();
   const { setBreadcrumbs } = useBreadcrumbs();
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useStoredChoice<ProjectFilterKey>("paperclip:projects-filter", ["active", "finished", "all"], "active");
-  const [group, setGroup] = useStoredChoice<ProjectGroupKey>("paperclip:projects-group", ["cycle", "status", "none"], "cycle");
-  const [sortKey, setSortKey] = useState<ProjectSortKey>("status");
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [params, setParams] = useSearchParams();
+  const query = params.get("q") ?? "";
+  const filter = FILTERS.find((option) => option.value === params.get("filter"))?.value ?? "active";
+  const group = GROUPS.find((option) => option.value === params.get("group"))?.value ?? "cycle";
+  const sortKey = SORT_KEYS.find((key) => key === params.get("sort")) ?? "status";
+  const directionParam = params.get("dir");
+  const sortDir: SortDir = directionParam === "asc" || directionParam === "desc" ? directionParam : defaultSortDir(sortKey);
+  const updateParams = (values: Record<string, string>, replace = false) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setParams(next, { replace });
+  };
 
   useEffect(() => {
     setBreadcrumbs([{ label: "Projects" }]);
@@ -248,11 +242,8 @@ export function Projects() {
   const groups = useMemo(() => groupProjectBetRows(visibleRows, group), [group, visibleRows]);
 
   const onSort = (key: ProjectSortKey) => {
-    if (key === sortKey) setSortDir(sortDir === "asc" ? "desc" : "asc");
-    else {
-      setSortKey(key);
-      setSortDir(defaultSortDir(key));
-    }
+    const direction = key === sortKey ? (sortDir === "asc" ? "desc" : "asc") : defaultSortDir(key);
+    updateParams({ sort: key, dir: direction });
   };
 
   if (!selectedCompanyId) {
@@ -314,12 +305,12 @@ export function Projects() {
 
           <div data-canonical-toolbar="projects" role="toolbar" aria-label="Projects controls" className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
-              <ToolbarSearch query={query} onQueryChange={setQuery} label="Search projects" placeholder="Search projects…" />
+              <ToolbarSearch query={query} onQueryChange={(q) => updateParams({ q }, true)} label="Search projects" placeholder="Search projects…" />
             </div>
-            <BetSegmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
+            <BetSegmented label="Show" options={FILTERS} value={filter} onChange={(value) => updateParams({ filter: value })} />
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Group</span>
-              <BetSegmented label="Group by" options={GROUPS} value={group} onChange={setGroup} />
+              <BetSegmented label="Group by" options={GROUPS} value={group} onChange={(value) => updateParams({ group: value })} />
             </div>
           </div>
 

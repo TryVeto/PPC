@@ -157,6 +157,8 @@ export async function loadDuplicateInstructionsBundle(
  * agents list rows. Encapsulates the invoke / pause / resume / terminate /
  * duplicate / reset-session mutations so callers do not diverge in behavior.
  */
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function AgentActionButtons({
   agent,
   companyId,
@@ -223,6 +225,7 @@ export function AgentActionButtons({
   children?: React.ReactNode;
   className?: string;
 }) {
+  const confirmAction = useConfirmAction();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { openNewIssue } = useDialogActions();
@@ -340,14 +343,14 @@ export function AgentActionButtons({
     },
   });
 
-  const handleDuplicateAgent = useCallback(() => {
+  const handleDuplicateAgent = useCallback(async () => {
     if (duplicateAgent.isPending) return;
     const nextName = duplicateAgentName(agent.name);
-    const confirmed = window.confirm(`Duplicate ${agent.name} as ${nextName}?`);
     setMoreOpen(false);
+    const confirmed = await confirmAction({ title: `Duplicate ${agent.name} as ${nextName}?`, action: "Duplicate agent" });
     if (!confirmed || !confirmNavigationStart(duplicateStartedDirtyRef)) return;
     duplicateAgent.mutate();
-  }, [agent.name, duplicateAgent]);
+  }, [agent.name, confirmAction, duplicateAgent]);
 
   const resetTaskSession = useMutation({
     mutationFn: () => agentsApi.resetSession(agent.id, null, resolvedCompanyId ?? undefined),

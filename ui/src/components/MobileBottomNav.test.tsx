@@ -22,20 +22,12 @@ vi.mock("@/hooks/useCoordinatorWorkspaceEnabled", () => ({
   useCoordinatorWorkspaceEnabled: () => ({ enabled: true }),
 }));
 
-vi.mock("@/hooks/useCombinedInboxTasksEnabled", () => ({
-  useCombinedInboxTasksEnabled: () => ({ enabled: false }),
-}));
-
 vi.mock("@/hooks/useCompanyHomePath", () => ({
   useCompanyHomePath: () => ({ path: "/dashboard" }),
 }));
 
 vi.mock("@/hooks/useResponsibilitiesEnabled", () => ({
   useResponsibilitiesEnabled: () => ({ enabled: false }),
-}));
-
-vi.mock("../hooks/useInboxBadge", () => ({
-  useInboxBadge: () => ({ inbox: 96 }),
 }));
 
 vi.mock("@/hooks/useCoordinatorAttentionCount", () => ({
@@ -72,5 +64,6 @@ describe("MobileBottomNav", () => {
     expect(badge?.textContent).toBe("96");
     expect(badge?.className).toContain("left-3");
     expect(badge?.className).not.toContain("-right-2");
+    expect(badge?.closest("a")?.getAttribute("href")).toBe("/PAP/overview#needs-you");
   });
 });

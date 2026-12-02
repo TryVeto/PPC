@@ -215,7 +215,6 @@ export function ArtifactsPanel({ taskId, isAgentWorking, openDocKey, openDocTitl
                         </span>
                         {showGenerating ? (
                           <Badge variant="ghost" className="[&>svg]:size-2.5 text-(length:--text-nano) px-1.5 bg-(--rf-live-bg) text-(--rf-live)">
-                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
                             Generating...
                           </Badge>
                         ) : (
@@ -272,11 +271,11 @@ function DocumentViewer({
   return (
     <div className="flex flex-col h-full">
       <div className="px-4 py-3 border-b border-border flex items-center gap-2">
-        <button onClick={onBack} className="text-muted-foreground hover:text-foreground">
+        <button type="button" aria-label="Back to artifacts" onClick={onBack} className="text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" />
         </button>
         <h3 className="text-sm font-semibold flex-1 truncate">{title}</h3>
-        <button onClick={onBack} className="text-muted-foreground hover:text-foreground">
+        <button type="button" aria-label="Close artifact" onClick={onBack} className="text-muted-foreground hover:text-foreground">
           <X className="h-4 w-4" />
         </button>
       </div>

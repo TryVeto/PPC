@@ -15,16 +15,21 @@ const agent = { id: "agent-1", name: "Chief of Staff", companyId: "company-1" };
 
 describe("agent chat presence", () => {
   it.each([
-    ["idle", true, "Working", "running", true],
-    ["running", false, "Idle", "idle", false],
-    ["idle", false, "Idle", "idle", false],
-    ["error", false, "Error", "error", false],
-    ["paused", false, "Paused", "paused", false],
-  ] as const)("renders %s with working=%s as %s", (status, working, label, color, pulse) => {
-    const markup = renderToStaticMarkup(<AgentChatStatusDot status={status} working={working} />);
+    ["running", "Idle", "idle"],
+    ["idle", "Idle", "idle"],
+    ["error", "Error", "error"],
+    ["paused", "Paused", "paused"],
+  ] as const)("renders an inactive %s agent as %s", (status, label, color) => {
+    const markup = renderToStaticMarkup(<AgentChatStatusDot status={status} working={false} />);
     expect(markup).toContain(`aria-label="${label}"`);
     expect(markup).toContain(`bg-(--status-agent-${color})`);
-    expect(markup.includes("motion-safe:animate-pulse")).toBe(pulse);
+  });
+
+  it("shows a visible, steady running indicator when the agent has live work", () => {
+    const markup = renderToStaticMarkup(<AgentChatStatusDot status="idle" working />);
+    expect(markup).toContain(">Running</span>");
+    expect(markup).toContain("text-(--status-agent-running)");
+    expect(markup).not.toContain("animate-");
   });
 
   function renderHeader(...runs: Array<Pick<LiveRunForIssue, "agentId" | "status" | "issueId" | "startedAt">>) {

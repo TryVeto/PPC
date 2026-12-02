@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flag, Loader2, Pause, Play, Pencil, Trash2 } from "lucide-react";
+import { RunningStatus } from "../StatusBadge";
 import type {
   RunnerGoalAction,
   RunnerGoalActionRequest,
@@ -214,9 +215,7 @@ export function RunnerGoalWidget({ control }: { control: RunnerGoalControl }) {
               </span>
             ) : null}
             {goal?.workingNow ? (
-              <span className="inline-flex items-center gap-1 text-xs text-primary" role="status">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> Working now
-              </span>
+              <RunningStatus />
             ) : null}
             {pendingLabel ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" role="status">

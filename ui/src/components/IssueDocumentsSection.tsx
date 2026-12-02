@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type {
@@ -965,7 +966,7 @@ function AccountIssueDocumentsSection({
     if (!element) return;
     hasScrolledToHashRef.current = true;
     setHighlightDocumentKey(documentKey);
-    element.scrollIntoView({ behavior: "smooth", block: "center" });
+    element.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
     const timer = setTimeout(() => setHighlightDocumentKey((current) => current === documentKey ? null : current), 3000);
     return () => clearTimeout(timer);
   }, [documentSubject.legacyPlanDocument, documentHashTarget, sortedDocuments]);

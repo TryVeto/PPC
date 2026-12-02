@@ -639,9 +639,7 @@ export function ConnectionIntentInteractionBody({
             </Button> : <Dialog open={open} onOpenChange={setOpen}>
               <DialogTrigger asChild>
                 <Button type="button">
-                  {authorizing ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : compact ? null : (
+                  {!compact && !authorizing && (
                     <Plug className="h-4 w-4" />
                   )}
                   {authorizing

@@ -1,4 +1,5 @@
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import {
   useEffect,
   useLayoutEffect,
@@ -95,7 +96,7 @@ export function BoardChat({ embedded = false, onIssue, onSettings }: {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!embedded) setBreadcrumbs([{ label: "Conference Room" }]);
+    if (!embedded) setBreadcrumbs([{ label: "Board chat" }]);
   }, [setBreadcrumbs, embedded]);
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -199,7 +200,7 @@ export function BoardChat({ embedded = false, onIssue, onSettings }: {
   const wasNearBottomRef = useRef(true);
 
   const scrollToLatest = useCallback((behavior: ScrollBehavior = "smooth") => {
-    messagesEndRef.current?.scrollIntoView({ behavior, block: "end" });
+    messagesEndRef.current?.scrollIntoView({ behavior: accessibleScrollBehavior(behavior), block: "end" });
     wasNearBottomRef.current = true;
     setHasNewBelow(false);
   }, []);
@@ -678,8 +679,8 @@ export function BoardChat({ embedded = false, onIssue, onSettings }: {
               aria-hidden
             />
             <div className="min-w-0 flex-1">
-              {onSettings ? <button type="button" className="channel-title-button" onClick={onSettings}>Conference room</button>
-                : <h3 className="text-sm font-semibold">{ceoAgent?.name ?? "Conference Room"}</h3>}
+              {onSettings ? <button type="button" className="channel-title-button" onClick={onSettings}>Board chat</button>
+                : <h3 className="text-sm font-semibold">{ceoAgent?.name ?? "Board chat"}</h3>}
               <p className="text-xs text-muted-foreground">
                 {selectedCompany?.name ?? "Your organization"}
               </p>

@@ -1,4 +1,5 @@
 import { TextAttachmentContext } from "@/context/TextAttachmentContext";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ArtifactUploadContent, type ArtifactUploadEntry } from "@/components/artifacts/ArtifactUploadControls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -191,7 +192,7 @@ function MarkdownWorkProductRow({
   }, [openRequestId]);
   useEffect(() => {
     if (openRequestId === undefined || !expanded) return;
-    headerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    headerRef.current?.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
   }, [expanded, openRequestId]);
   // Deep links land before the user clicks, so the deep-link expansion has to
   // request materialization the same way a manual expand does.
@@ -362,7 +363,7 @@ function DocumentRow({
   }, [onOpen, openRequestId]);
   useEffect(() => {
     if (onOpen || openRequestId === undefined || !expanded) return;
-    headerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    headerRef.current?.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
   }, [expanded, onOpen, openRequestId]);
   const open = onOpen ?? (() => setExpanded((open) => !open));
   const actions = !onOpen ? (

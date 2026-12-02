@@ -254,7 +254,7 @@ export function DonePanel({ work }: { work: CompletedWork }) {
                         key === "time" && "hidden sm:table-cell",
                         key === "cost" && "pr-3 sm:pr-4",
                       )} aria-sort={sort === key ? "descending" : undefined}>
-                        <button type="button" onClick={() => setSort(key)} className={cn("whitespace-nowrap uppercase hover:text-foreground", sort === key && "text-foreground")}>
+                        <button type="button" onClick={() => setSort(key)} className={cn("whitespace-nowrap hover:text-foreground", sort === key && "text-foreground")}>
                           {label}{sort === key ? " ↓" : ""}
                         </button>
                       </th>

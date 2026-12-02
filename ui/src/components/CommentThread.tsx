@@ -1,4 +1,5 @@
 import { AgentIdentity } from "./AgentIdentity";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { ANALYTICS_MASK_CLASS } from "@/lib/analytics/privacy";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { memo, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -206,13 +207,7 @@ function formatTimelineActorName(
   return formatAssigneeUserLabel(actorId, currentUserId) ?? "Board";
 }
 
-function initialsForName(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as initialsForName } from "@/lib/initials";
 
 function formatRunStatusLabel(status: string) {
   switch (status) {
@@ -888,7 +883,7 @@ export function CommentThread({
     if (el) {
       hasScrolledRef.current = true;
       setHighlightCommentId(commentId);
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
       // Clear highlight after animation
       const timer = setTimeout(() => setHighlightCommentId(null), 3000);
       return () => clearTimeout(timer);

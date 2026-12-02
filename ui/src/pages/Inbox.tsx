@@ -1884,8 +1884,9 @@ function StreamlinedInbox({
 
   const approveMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.approve(id),
-    onSuccess: (_approval, id) => {
+    onSuccess: (approval, id) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
       navigate(`/approvals/${id}?resolved=approved`);
     },
@@ -1896,8 +1897,9 @@ function StreamlinedInbox({
 
   const rejectMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.reject(id),
-    onSuccess: () => {
+    onSuccess: (approval) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === approval.id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
     },
     onError: (err) => {
@@ -3118,11 +3120,10 @@ function StreamlinedInbox({
                       data-issue-id={issue.id}
                       data-issue-row-details={issue.id}
                       data-selected={selected ? "true" : undefined}
-                      className={
-                        isArchiving
-                          ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                          : "transition-all duration-200 ease-out"
-                      }
+                      className={cn(
+                        "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                        isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                      )}
                       link={(
                         <Link
                           to={createIssueDetailPath(issuePathId)}
@@ -3335,10 +3336,13 @@ function StreamlinedInbox({
                     if (item.kind === "approval") {
                       const approvalKey = `approval:${item.approval.id}`;
                       const isArchiving = archivingNonIssueIds.has(approvalKey);
+                      const pendingStatus = approveMutation.isPending && approveMutation.variables === item.approval.id
+                        ? "approved"
+                        : rejectMutation.isPending && rejectMutation.variables === item.approval.id ? "rejected" : null;
                       const row = (
                         <ApprovalInboxRow
                           key={approvalKey}
-                          approval={item.approval}
+                          approval={pendingStatus ? { ...item.approval, status: pendingStatus } : item.approval}
                           selected={isSelected}
                           requesterName={agentName(item.approval.requestedByAgentId)}
                           onApprove={() => approveMutation.mutate(item.approval.id)}
@@ -3348,11 +3352,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(approvalKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(approvalKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(approvalKey, isSelected, canArchiveFromTab ? (
@@ -3386,11 +3389,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(runKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(runKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(runKey, isSelected, canArchiveFromTab ? (
@@ -3421,11 +3423,10 @@ function StreamlinedInbox({
                           onMarkRead={() => handleMarkNonIssueRead(joinKey)}
                           onArchive={canArchiveFromTab ? () => handleArchiveNonIssue(joinKey) : undefined}
                           archiveDisabled={isArchiving}
-                          className={
-                            isArchiving
-                              ? "pointer-events-none -translate-x-4 scale-(--s-0_98) opacity-0 transition-all duration-200 ease-out"
-                              : "transition-all duration-200 ease-out"
-                          }
+                          className={cn(
+                            "transition-(--tp-inbox-archive-hover) duration-200 ease-out motion-reduce:transition-none",
+                            isArchiving && "pointer-events-none opacity-0 motion-safe:-translate-x-4 motion-safe:scale-(--s-0_98)",
+                          )}
                         />
                       );
                       elements.push(wrapItem(joinKey, isSelected, canArchiveFromTab ? (

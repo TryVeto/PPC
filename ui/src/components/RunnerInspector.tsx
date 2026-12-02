@@ -644,6 +644,8 @@ function StatCard({ label, value, detail }: { label: string; value: string | num
   );
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function RunnerInspector({
   runId,
   run,
@@ -657,6 +659,7 @@ export function RunnerInspector({
   onOpenChange: (open: boolean) => void;
   onRerunWithTrace?: () => void;
 }) {
+  const confirmAction = useConfirmAction();
   const [inspection, setInspection] = useState<ProviderTraceInspection | null>(null);
   const [events, setEvents] = useState<HeartbeatRunEvent[]>([]);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -894,7 +897,11 @@ export function RunnerInspector({
     if (requestedAccess?.runId !== runId || requestedAccess.allowed !== true) {
       return;
     }
-    if (!window.confirm("This exact provider frame may contain prompts, tool arguments, secrets, or reasoning. Reveal it now?")) return;
+    if (!await confirmAction({
+      title: "Reveal this provider frame?",
+      description: "It may contain prompts, tool arguments, secrets, or reasoning.",
+      action: "Reveal frame",
+    }) || rawTraceAccessRef.current !== requestedAccess) return;
     const requestedRunId = runId;
     const frame = await heartbeatsApi.revealProviderTraceFrame(
       requestedRunId,
@@ -920,7 +927,11 @@ export function RunnerInspector({
     if (requestedAccess?.runId !== runId || requestedAccess.allowed !== true) {
       return;
     }
-    if (!window.confirm("Download the exact raw trace? It may contain sensitive prompts, tool arguments, and provider-only fields.")) return;
+    if (!await confirmAction({
+      title: "Download the exact raw trace?",
+      description: "It may contain sensitive prompts, tool arguments, and provider-only fields.",
+      action: "Download trace",
+    }) || rawTraceAccessRef.current !== requestedAccess) return;
     const blob = await heartbeatsApi.downloadProviderTrace(runId);
     const currentAccess = rawTraceAccessRef.current;
     if (
@@ -939,7 +950,12 @@ export function RunnerInspector({
     if (currentAccess?.runId !== runId || currentAccess.allowed !== true) {
       return;
     }
-    if (!window.confirm("Delete this raw trace immediately? This cannot be undone.")) return;
+    if (!await confirmAction({
+      title: "Delete this raw trace?",
+      description: "Deletion is immediate and cannot be undone.",
+      action: "Delete trace",
+      destructive: true,
+    }) || rawTraceAccessRef.current !== currentAccess) return;
     rawTraceAccessEpochRef.current += 1;
     const deletionAccess: RawTraceAccess = {
       ...currentAccess,

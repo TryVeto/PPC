@@ -90,14 +90,14 @@ export function describeUnavailable(reason: string): { title: string; body: stri
     return {
       icon: <FolderOpen aria-hidden="true" className="h-5 w-5 text-muted-foreground" />,
       title: "No workspace yet",
-      body: "This issue does not have a workspace to browse. Files appear here once a run creates one.",
+      body: "This task does not have a workspace to browse. Files appear here once a run creates one.",
     };
   }
   if (lower.includes("archiv") || lower.includes("cleaned") || lower.includes("unavailable")) {
     return {
       icon: <FolderOpen aria-hidden="true" className="h-5 w-5 text-muted-foreground" />,
       title: "Workspace is no longer available",
-      body: "The isolated worktree for this issue has been cleaned up, so files cannot be previewed.",
+      body: "The isolated worktree for this task has been cleaned up, so files cannot be previewed.",
     };
   }
   return {
@@ -1048,7 +1048,7 @@ export function WorkspaceFileBrowser({
           changedFilesTemporarilyUnavailable
             ? "Paperclip is limiting workspace scans to keep the server responsive. Try again in a moment."
             : listErrorStatus === 404
-            ? "Workspace browsing isn't available for this issue."
+            ? "Workspace browsing isn't available for this task."
             : describeError(listQuery.error, { action: "load workspace files" }).body
         }
         actions={changedFilesTemporarilyUnavailable ? (
@@ -1129,11 +1129,12 @@ export function WorkspaceFileBrowser({
           size="icon-sm"
           onClick={() => void listQuery.refetch()}
           disabled={!queriesEnabled || listQuery.isFetching}
-          aria-label="Refresh workspace files"
+          aria-label={listQuery.isFetching ? "Refreshing workspace files…" : "Refresh workspace files"}
+          aria-busy={listQuery.isFetching}
           title="Refresh workspace files"
           className="h-8 w-8 shrink-0"
         >
-          <RefreshCcw aria-hidden="true" className={cn("h-3.5 w-3.5", listQuery.isFetching && "animate-spin")} />
+          <RefreshCcw aria-hidden="true" className="h-3.5 w-3.5" />
         </Button>
       </div>
 

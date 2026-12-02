@@ -583,19 +583,16 @@ export function ActivityFeed({ className }: ActivityFeedProps) {
     if (agents.length === 0) {
       return {
         text: "No agents set up yet. Add an agent to get started.",
-        showPulse: false,
       };
     }
     const allPaused = agents.every((a) => a.status === "paused");
     if (allPaused) {
       return {
         text: "All agents are paused. Resume agents from the sidebar to see activity.",
-        showPulse: false,
       };
     }
     return {
-      text: "Your agents are running — activity will appear here shortly.",
-      showPulse: true,
+      text: "Activity from your agents will appear here as they work.",
     };
   }, [agents]);
 
@@ -688,12 +685,6 @@ export function ActivityFeed({ className }: ActivityFeedProps) {
         {isEmpty ? (
           <div className="flex min-h-0 flex-1 items-center justify-center p-6 h-full">
             <div className="flex flex-col items-center gap-2 max-w-(--sz-16rem)">
-              {emptyMessage?.showPulse && (
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary/60" />
-                </span>
-              )}
               <p className="text-center text-sm text-muted-foreground">
                 {emptyMessage?.text ?? "Activity from your agents will appear here."}
               </p>

@@ -185,9 +185,12 @@ function MessageRow({ message, agentsById }: { message: AgentRoomMessage; agents
   );
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function RoomView({ roomId, agentsById, embedded, onSettings }: {
   roomId: string; agentsById: Map<string, Agent>; embedded?: boolean; onSettings?: () => void;
 }) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { selectedCompanyId } = useCompany();
@@ -319,7 +322,14 @@ export function RoomView({ roomId, agentsById, embedded, onSettings }: {
           ))}
         </div>
         <Button variant="ghost" size="icon" title="Archive room" disabled={archive.isPending}
-          onClick={() => { if (window.confirm(`Archive ${room.name}?`)) archive.mutate(); }}>
+          onClick={async () => {
+            if (await confirmAction({
+              title: `Archive ${room.name}?`,
+              description: "This stops the room and clears its queue. The room cannot be restored here.",
+              action: "Archive room",
+              destructive: true,
+            })) archive.mutate();
+          }}>
           <Archive className="size-4" />
         </Button>
       </div>

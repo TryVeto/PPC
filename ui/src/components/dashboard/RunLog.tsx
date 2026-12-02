@@ -19,7 +19,6 @@ const RUN_LIMIT = 200;
 const PAGE_SIZE = 12;
 const statusPresentation = {
   succeeded: { label: "success", color: "bg-(--rf-done-bg) text-(--rf-done)" },
-  running: { label: "running", color: "bg-(--rf-live-bg) text-(--rf-live)" },
   queued: { label: "queued", color: "bg-(--rf-held-bg) text-(--rf-held)" },
   scheduled_retry: { label: "retry due", color: "bg-(--rf-held-bg) text-(--rf-held)" },
 };

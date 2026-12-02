@@ -253,6 +253,8 @@ interface PreviewState {
 
 const EMPTY_PREVIEW: PreviewState = { candidates: [], nextToken: null };
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function ImportFromVaultDialog({
   open,
   onOpenChange,
@@ -263,6 +265,7 @@ export function ImportFromVaultDialog({
   onImportComplete,
   onManageVaults,
 }: ImportFromVaultDialogProps) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const toast = useToastActions();
   const linkableVaults = useMemo(() => linkableVaultOptions(providerConfigs), [providerConfigs]);
@@ -561,12 +564,14 @@ export function ImportFromVaultDialog({
     });
   }
 
-  function handleClose(force = false) {
+  async function handleClose(force = false) {
     if (importMutation.isPending) return;
     if (!force && step !== "result" && selection.size > 0 && !importResult) {
-      const ok = window.confirm(
-        `Discard ${selection.size} pending import${selection.size === 1 ? "" : "s"}?`,
-      );
+      const ok = await confirmAction({
+        title: `Discard ${selection.size} pending import${selection.size === 1 ? "" : "s"}?`,
+        action: "Discard selection",
+        destructive: true,
+      });
       if (!ok) return;
     }
     onOpenChange(false);
@@ -850,8 +855,6 @@ function SelectStep(props: SelectStepProps) {
     );
   }
 
-  const showSearchSpinner = previewLoading && Boolean(debouncedQuery);
-
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -884,16 +887,10 @@ function SelectStep(props: SelectStepProps) {
             value={searchInput}
             onChange={(event) => onSearchInput(event.target.value)}
             placeholder={isInfisical ? "Search key names" : "Search by name"}
-            className="pl-9 pr-9"
+            className="pl-9"
             aria-label="Search the vault"
             data-testid="vault-search"
           />
-          {showSearchSpinner && (
-            <Loader2
-              className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
-              aria-hidden
-            />
-          )}
         </div>
         <Button
           type="button"
@@ -902,9 +899,10 @@ function SelectStep(props: SelectStepProps) {
           className="text-muted-foreground"
           onClick={onRefresh}
           disabled={previewLoading || !vaultId}
-          aria-label="Refresh the list"
+          aria-label={previewLoading ? "Refreshing the list…" : "Refresh the list"}
+          aria-busy={previewLoading}
         >
-          <RefreshCw className={cn(previewLoading && "animate-spin")} aria-hidden />
+          <RefreshCw aria-hidden />
         </Button>
       </div>
 
@@ -922,6 +920,9 @@ function SelectStep(props: SelectStepProps) {
         </p>
       )}
 
+      <p role="status" className={previewLoading && candidates.length > 0 ? "text-xs text-muted-foreground" : "sr-only"}>
+        {previewLoading ? (candidates.length > 0 ? "Refreshing vault entries…" : debouncedQuery ? "Searching the vault…" : "Loading vault entries…") : ""}
+      </p>
       {previewError ? (
         <PreviewError
           error={previewError}

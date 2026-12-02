@@ -163,7 +163,7 @@ function touchCenter(a: React.Touch, b: React.Touch, container: HTMLDivElement):
 import { getAdapterLabel } from "../adapters/adapter-display-registry";
 
 const statusDotColor: Record<string, string> = {
-  running: "var(--hex-22d3ee)",
+  running: "var(--status-agent-running)",
   active: "var(--hex-4ade80)",
   paused: "var(--hex-facc15)",
   idle: "var(--hex-facc15)",
@@ -596,7 +596,7 @@ export function OrgChart() {
               <Card
                 key={node.id}
                 data-org-card
-                className="block absolute py-0 hover:border-foreground/20 transition-(--tp-box-shadow-border-color) duration-150 cursor-pointer select-none"
+                className="clickable-card block absolute py-0 hover:border-foreground/20 cursor-pointer select-none"
                 style={{
                   left: node.x,
                   top: node.y,

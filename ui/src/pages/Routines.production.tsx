@@ -160,7 +160,7 @@ export function buildRoutineSections(
     .filter((group) => group.items.length > 0)
     .map((group) => (
       builtInRoutines.length > 0 && groupByValue === "none" && group.key === "__all"
-        ? { ...group, label: "Custom loops" }
+        ? { ...group, label: "Custom routines" }
         : group
     ));
 
@@ -170,7 +170,7 @@ export function buildRoutineSections(
     ...customGroups,
     {
       key: builtInRoutineGroupKey,
-      label: "Built-in loops",
+      label: "Built-in routines",
       items: builtInRoutines,
     },
   ];
@@ -234,7 +234,7 @@ export function Routines() {
   const folderSelection = normalizeFolderSelection(searchParams.get("folder"));
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Loops" }]);
+    setBreadcrumbs([{ label: "Routines" }]);
   }, [setBreadcrumbs]);
 
   const routinesQuery = useQuery({
@@ -312,7 +312,7 @@ export function Routines() {
         } catch (moveError) {
           pushToast({
             title: "Folder created, move failed",
-            body: describeError(moveError, { action: "move the selected loops" }).body,
+            body: describeError(moveError, { action: "move the selected routines" }).body,
             tone: "error",
           });
           return;
@@ -377,7 +377,7 @@ export function Routines() {
     onError: (mutationError) => {
       pushToast({
         title: "Move failed",
-        body: describeError(mutationError, { action: "move the loop" }).body,
+        body: describeError(mutationError, { action: "move the routine" }).body,
         tone: "error",
       });
     },
@@ -405,8 +405,8 @@ export function Routines() {
     },
     onError: (mutationError) => {
       pushToast({
-        title: "Failed to update loop",
-        body: describeError(mutationError, { action: "update the loop" }).body,
+        title: "Failed to update routine",
+        body: describeError(mutationError, { action: "update the routine" }).body,
         tone: "error",
       });
     },
@@ -441,7 +441,7 @@ export function Routines() {
     onError: (mutationError) => {
       pushToast({
         title: "Loop run failed",
-        body: describeError(mutationError, { action: "start the loop run" }).body,
+        body: describeError(mutationError, { action: "start the routine run" }).body,
         tone: "error",
       });
     },
@@ -519,11 +519,11 @@ export function Routines() {
         queryClient.invalidateQueries({ queryKey: queryKeys.routines.list(selectedCompanyId!) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.folders.list(selectedCompanyId!, "routine") }),
       ]);
-      pushToast({ title: "Loops moved", body: `${ids.length} loop${ids.length === 1 ? "" : "s"} filed.`, tone: "success" });
+      pushToast({ title: "Routines moved", body: `${ids.length} routine${ids.length === 1 ? "" : "s"} filed.`, tone: "success" });
     } catch (moveError) {
       pushToast({
-        title: "Failed to move loops",
-        body: describeError(moveError, { action: "move the selected loops" }).body,
+        title: "Failed to move routines",
+        body: describeError(moveError, { action: "move the selected routines" }).body,
         tone: "error",
       });
     }
@@ -537,7 +537,7 @@ export function Routines() {
     if (!enabled && !routine.assigneeAgentId) {
       pushToast({
         title: "Default agent required",
-        body: "Set a default agent before enabling loop automation.",
+        body: "Set a default agent before enabling routine automation.",
         tone: "warn",
       });
       return;
@@ -556,7 +556,7 @@ export function Routines() {
   }
 
   if (!selectedCompanyId) {
-    return <EmptyState placement="upper" icon={Repeat} message="Select a company to view loops." />;
+    return <EmptyState placement="upper" icon={Repeat} message="Select a company to view routines." />;
   }
 
   // Keep loaded routines on screen through a failed refetch; only a real
@@ -568,7 +568,7 @@ export function Routines() {
   const emptyList = activeTab === "routines" && sortedRoutines.length === 0;
   return (
     <div className={cn("space-y-6", emptyList && "empty-state-page")}>
-      <h1 className="sr-only">Loops</h1>
+      <h1 className="sr-only">Routines</h1>
       <TriggersPausedBanner />
       <Link className="inline-flex text-sm text-muted-foreground underline-offset-4 hover:underline" to="/company/settings/triggers">
         View triggers
@@ -592,7 +592,7 @@ export function Routines() {
           value={activeTab}
           onValueChange={handleTabChange}
           items={[
-            { value: "routines", label: "Loops" },
+            { value: "routines", label: "Routines" },
             { value: "runs", label: "Recent runs" },
           ]}
         />
@@ -602,7 +602,7 @@ export function Routines() {
               <FolderChip
                 result={railFolderResult}
                 selection={folderSelection}
-                allLabel="All loops"
+                allLabel="All routines"
                 onClick={() => setMobileFoldersOpen(true)}
               />
             </div>
@@ -637,7 +637,7 @@ export function Routines() {
       {routinesView.kind === "error" ? (
         <QueryErrorState
           error={routinesView.error}
-          action="load loops"
+          action="load routines"
           onRetry={routinesView.retry}
           retrying={routinesView.isFetching}
         />
@@ -654,8 +654,8 @@ export function Routines() {
             <FolderRail
               result={railFolderResult}
               selection={folderSelection}
-              allLabel="All loops"
-              itemLabelPlural="loops"
+              allLabel="All routines"
+              itemLabelPlural="routines"
               loading={foldersLoading}
               onSelect={setFolderSelection}
               onCreate={() => openCreateFolder()}
@@ -670,11 +670,11 @@ export function Routines() {
           <div className={cn("min-w-0 flex-1", emptyList && "flex flex-col")}>
           {routineViewState.groupBy === "folder" && hasRoutineFolders ? (
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              {folderSelection === "all" ? <FolderIconHeader label="All loops" count={sortedRoutines.length} /> : (
+              {folderSelection === "all" ? <FolderIconHeader label="All routines" count={sortedRoutines.length} /> : (
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <FolderSwatch color={activeFolder?.color} />
                   <span className="truncate font-medium">{folderSelection === "unfiled" ? "Unfiled" : activeFolder?.name ?? "Folder"}</span>
-                  <span className="text-muted-foreground">{sortedRoutines.length} loop{sortedRoutines.length === 1 ? "" : "s"}</span>
+                  <span className="text-muted-foreground">{sortedRoutines.length} routine{sortedRoutines.length === 1 ? "" : "s"}</span>
                 </div>
               )}
             </div>
@@ -682,7 +682,7 @@ export function Routines() {
           {routineViewState.groupBy === "folder" && !hasRoutineFolders && !foldersLoading && visibleRoutines.length > 0 ? (
             <AllUnfiledBanner
               storageKey={`paperclip:routines-folder-nudge:${selectedCompanyId ?? "none"}`}
-              itemLabelPlural="loops"
+              itemLabelPlural="routines"
               onCreateFolder={() => openCreateFolder()}
             />
           ) : null}
@@ -701,11 +701,11 @@ export function Routines() {
             />
           ) : null}
           {visibleRoutines.length === 0 && !routineViewState.statuses.length ? (
-            <EmptyState placement="upper" message="No active loops." action="New loop" onAction={openCreateRoutine} />
+            <EmptyState placement="upper" message="No active routines." action="New routine" onAction={openCreateRoutine} />
           ) : sortedRoutines.length === 0 ? (
             <EmptyState placement="upper"
-              message={query.trim() ? "No loops match your search." : routineFilterKeys.some(key => routineViewState[key].length) || folderSelection === "all" ? "No loops match this view." : "This folder is empty."}
-              action={folderSelection !== "all" ? "New loop in this folder" : undefined}
+              message={query.trim() ? "No routines match your search." : routineFilterKeys.some(key => routineViewState[key].length) || folderSelection === "all" ? "No routines match this view." : "This folder is empty."}
+              action={folderSelection !== "all" ? "New routine in this folder" : undefined}
               onAction={openCreateRoutine}
             />
           ) : (
@@ -732,7 +732,7 @@ export function Routines() {
                       />
                     ) : null}
                     <CollapsibleContent>
-                      <RoutineTable columns={routineViewState.columns} label={group.label ?? "Loops"} selectMode={selectMode}>
+                      <RoutineTable columns={routineViewState.columns} label={group.label ?? "Routines"} selectMode={selectMode}>
                       {group.items.map((routine) => (
                         <RoutineTableRow
                           key={routine.id}
@@ -807,7 +807,7 @@ export function Routines() {
       <DeleteFolderDialog
         open={deleteFolderTarget !== null}
         folder={deleteFolderTarget}
-        itemLabelPlural="loops"
+        itemLabelPlural="routines"
         pending={deleteFolder.isPending}
         onOpenChange={(open) => {
           if (!open) setDeleteFolderTarget(null);
@@ -821,8 +821,8 @@ export function Routines() {
         onOpenChange={setMobileFoldersOpen}
         result={railFolderResult}
         selection={folderSelection}
-        allLabel="All loops"
-        itemLabelPlural="Loops"
+        allLabel="All routines"
+        itemLabelPlural="Routines"
         onSelect={setFolderSelection}
         onCreate={() => openCreateFolder()}
       />
@@ -854,7 +854,7 @@ function FolderIconHeader({ label, count }: { label: string; count: number }) {
     <div className="flex min-w-0 items-center gap-2 text-sm">
       <Repeat className="h-3.5 w-3.5 text-muted-foreground" />
       <span className="truncate font-medium">{label}</span>
-      <span className="text-muted-foreground">{count} loop{count === 1 ? "" : "s"}</span>
+      <span className="text-muted-foreground">{count} routine{count === 1 ? "" : "s"}</span>
     </div>
   );
 }

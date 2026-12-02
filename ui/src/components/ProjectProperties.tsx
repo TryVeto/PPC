@@ -213,7 +213,10 @@ function ArchiveDangerZone({
   );
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function ProjectProperties({ project, repositories, onUpdate, onFieldUpdate, getFieldSaveState, onArchive, archivePending }: ProjectPropertiesProps) {
+  const confirmAction = useConfirmAction();
   const { visible: workspaceIsolationControlsVisible } = useWorkspaceIsolationControls();
   const { selectedCompanyId } = useCompany();
   const { data: privacySession } = useQuery({ queryKey: queryKeys.auth.session, queryFn: () => authApi.getSession() });
@@ -427,12 +430,13 @@ export function ProjectProperties({ project, repositories, onUpdate, onFieldUpda
     persistCodebase({ cwd });
   };
 
-  const clearLocalWorkspace = () => {
-    const confirmed = window.confirm(
-      codebase.repoUrl
-        ? "Clear local folder from this workspace?"
-        : "Delete this workspace local folder?",
-    );
+  const clearLocalWorkspace = async () => {
+    const confirmed = await confirmAction({
+      title: codebase.repoUrl ? "Clear local folder from this workspace?" : "Remove this workspace’s local folder?",
+      description: "Paperclip will remove the saved folder path.",
+      action: "Clear folder",
+      destructive: true,
+    });
     if (!confirmed) return;
     persistCodebase({ cwd: null });
   };

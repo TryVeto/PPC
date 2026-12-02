@@ -132,7 +132,7 @@ export function Connections() {
 
   useEffect(() => {
     setBreadcrumbs([
-      { label: "Plugins", href: "/apps" },
+      { label: "Apps", href: "/apps" },
       { label: "Connections" },
     ]);
     return () => setBreadcrumbs([]);
@@ -450,7 +450,7 @@ export function Connections() {
                       onClick={() => navigate(appHref)}
                       className={cn(
                         "cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/30",
-                        attention && "bg-amber-500/[0.06]",
+                        attention && "bg-(--rf-held-bg)",
                       )}
                     >
                       <td className="px-4 py-3">

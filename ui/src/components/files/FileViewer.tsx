@@ -1,5 +1,6 @@
 import { ChannelLoadError, ChannelSkeleton } from "@/components/channel-workspace/ChannelStates";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject, type UIEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -104,7 +105,7 @@ function revealQuote(container: HTMLElement | null, quote: string): boolean {
       const range = document.createRange();
       range.setStart(node, at);
       range.setEnd(node, at + quote.length);
-      node.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" });
+      node.parentElement?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
       const selection = window.getSelection();
       selection?.removeAllRanges();
       selection?.addRange(range);
@@ -116,7 +117,7 @@ function revealQuote(container: HTMLElement | null, quote: string): boolean {
   const blocks = Array.from(container.querySelectorAll<HTMLElement>("p, li, h1, h2, h3, h4, td, th, pre, blockquote"))
     .filter((element) => (element.textContent ?? "").includes(quote))
     .sort((a, b) => (a.textContent ?? "").length - (b.textContent ?? "").length);
-  blocks[0]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  blocks[0]?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
   return blocks.length > 0;
 }
 
@@ -339,7 +340,7 @@ function CsvTable({ rows, notes, anchor, highlighted, onAnchor }: {
     notes.find((note) => note.anchor?.kind === "cell" && note.anchor.row === row && note.anchor.column === column);
   return (
     <div className="flex flex-col gap-3">
-      <span className="font-mono text-xs uppercase tracking-wider text-(--rf-ink-3)">
+      <span className="text-xs text-muted-foreground">
         {body.length} {body.length === 1 ? "row" : "rows"} · {header.length} columns
       </span>
       <div className="overflow-x-auto rounded-xl border border-border">
@@ -550,7 +551,7 @@ export function FileViewer({ file, onClose, embedded = false, active = true, doc
     if (!note.anchor) return;
     setHighlighted(note.id);
     if (note.anchor.kind === "text") revealQuote(content, note.anchor.quote);
-    else document.querySelector(`[data-file-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    else document.querySelector(`[data-file-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center", behavior: accessibleScrollBehavior() });
     window.setTimeout(() => setHighlighted((current) => (current === note.id ? null : current)), 1800);
   }, [content]);
 
@@ -713,7 +714,7 @@ export function FileViewer({ file, onClose, embedded = false, active = true, doc
           <Outline
             headings={headings}
             active={activeHeading}
-            onJump={(heading) => heading.element.scrollIntoView({ block: "start", behavior: "smooth" })}
+            onJump={(heading) => heading.element.scrollIntoView({ block: "start", behavior: accessibleScrollBehavior() })}
           />
           {PINNABLE.has(kind) && !loading && !failed ? (
             <button
@@ -747,7 +748,7 @@ export function FileViewer({ file, onClose, embedded = false, active = true, doc
       </div>
 
       <div className="flex h-10 shrink-0 items-center gap-3 border-t border-border px-5">
-        <span className={cn("text-xs text-(--rf-ink-3)", !embedded && "font-mono uppercase tracking-wider")}>Sent in</span>
+        <span className="text-xs text-muted-foreground">Sent in</span>
         <Link
           to={`/issues/${file.issue.identifier}`}
           className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

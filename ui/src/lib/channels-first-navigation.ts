@@ -27,6 +27,7 @@ export function channelsFirstSection(segments: readonly string[]): ChannelsFirst
 
 export const channelsFirstShortcutPaths: Partial<Record<NavShortcutId, string>> = {
   home: "/channels",
+  inbox: "/inbox/mine",
   overview: "/inbox/mine",
 };
 

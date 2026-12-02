@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Loader2 } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import type { Agent, AttentionItem } from "@paperclipai/shared";
 import { approvalsApi } from "@/api/approvals";
 import { issuesApi } from "@/api/issues";
@@ -176,7 +176,7 @@ function DocumentArtifact({ issueId, documentKey, label, revisionId }: { issueId
   return <>
     {/* Say the title once (IA4): a body that opens with it already shows it. */}
     {doc.data?.body.trimStart().toLocaleLowerCase().startsWith(`# ${(doc.data.title ?? label).toLocaleLowerCase()}`) ? null : <h2 className="mb-4 text-lg font-medium">{doc.data?.title ?? label}</h2>}
-    {doc.isPending ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading {label.toLocaleLowerCase()}…</p>
+    {doc.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading {label.toLocaleLowerCase()}…</p>
       : doc.isError || !doc.data ? <p className="text-sm text-muted-foreground">This document couldn't be loaded. Open it in the task instead.</p>
       : <MarkdownBody>{doc.data.body}</MarkdownBody>}
   </>;
@@ -186,7 +186,7 @@ function ApprovalArtifact({ approvalId, title }: { approvalId: string; title: st
   const approval = useQuery({ queryKey: queryKeys.approvals.detail(approvalId), queryFn: () => approvalsApi.get(approvalId) });
   return <>
     <h2 className="mb-4 text-lg font-medium">{title ?? "Approval"}</h2>
-    {approval.isPending ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading approval…</p>
+    {approval.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading approval…</p>
       : approval.isError || !approval.data ? <p className="text-sm text-muted-foreground">This approval couldn't be loaded. Open it instead.</p>
       : <ApprovalPayloadRenderer type={approval.data.type} payload={approval.data.payload} hidePrimaryTitle />}
   </>;

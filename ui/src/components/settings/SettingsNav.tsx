@@ -311,7 +311,7 @@ export function SettingsNav() {
         <div data-slot="settings-sidebar-sections" className="flex flex-col">
           {visibleGroups.map((group) => (
             <div key={group.label} data-slot="settings-nav-group" className="flex flex-col gap-0.5 border-t border-border py-3 first:border-t-0">
-              <span className="px-3 pb-1.5 text-(length:--text-micro) font-medium uppercase tracking-wide text-muted-foreground">{group.label}</span>
+              <span className="px-3 pb-1.5 text-micro font-medium text-muted-foreground">{group.label}</span>
               {group.items.map((item) => {
                 const Icon = settingsIcons[item.key] ?? (item.key.startsWith("ai-") ? KeyRound : Plug);
                 return (

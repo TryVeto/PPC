@@ -184,7 +184,7 @@ export function ChannelsSidebar({
           {!channelsFirst && <button
             type="button"
             onClick={() => { onNewThread(); onNavigate?.(); }}
-            className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent active:scale-[0.97]"
+            className="button-press flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent"
           >
             <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"><Plus className="size-[13px]" /></span>
             New thread

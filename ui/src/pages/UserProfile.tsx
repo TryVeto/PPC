@@ -33,11 +33,10 @@ import { taskStatusIconProps } from "@/lib/task-status-presentation";
 const NO_COMPANY = "__none__";
 const PROFILE_SETTINGS_PATH = "/company/settings/instance/profile";
 
+import { deriveInitials } from "@/lib/initials";
+
 function initials(name: string | null | undefined) {
-  const value = name?.trim() || "User";
-  const parts = value.split(/\s+/).filter(Boolean);
-  if (parts.length > 1) return `${parts[0]?.[0] ?? ""}${parts[parts.length - 1]?.[0] ?? ""}`.toUpperCase();
-  return value.slice(0, 2).toUpperCase();
+  return deriveInitials(name?.trim() || "User");
 }
 
 function totalTokens(stats: Pick<UserProfileWindowStats, "inputTokens" | "cachedInputTokens" | "outputTokens">) {

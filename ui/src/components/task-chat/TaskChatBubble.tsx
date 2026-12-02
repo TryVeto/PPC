@@ -81,13 +81,7 @@ interface TaskChatBubbleProps {
   attachments?: IssueAttachment[];
 }
 
-function initialsForName(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
+import { deriveInitials as initialsForName } from "@/lib/initials";
 
 export const TaskTranscriptAgents = createContext<ReadonlyMap<string, Agent> | null>(null);
 

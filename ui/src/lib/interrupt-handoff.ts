@@ -35,17 +35,16 @@ export function isOperatorInterruptedRun(
 export function runStatusClassName(status: string): string {
   switch (status) {
     case "succeeded":
-      return "text-green-700 dark:text-green-300";
+      return "text-(--rf-done)";
     case "failed":
     case "error":
-      return "text-red-700 dark:text-red-300";
     case "timed_out":
-      return "text-orange-700 dark:text-orange-300";
+      return "text-(--rf-failed)";
     case "running":
-      return "text-blue-700 dark:text-blue-300";
+      return "text-(--status-agent-running)";
     case "queued":
     case "pending":
-      return "text-amber-700 dark:text-amber-300";
+      return "text-(--rf-held)";
     case "cancelled":
       return "text-muted-foreground";
     default:
@@ -72,7 +71,7 @@ export function resolveRunStatusPresentation(
   if (status === "cancelled" && opts.operatorInterrupted) {
     return {
       label: "interrupted",
-      className: "text-amber-700 dark:text-amber-300",
+      className: "text-(--rf-held)",
       srHint: "interrupted by board comment",
     };
   }

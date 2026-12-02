@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { MarkdownBody } from "./MarkdownBody";
 import { cn } from "../lib/utils";
 import { Loader2, Send, CheckCircle2, ArrowRight } from "lucide-react";
+import { RunningStatus } from "./StatusBadge";
 
 interface OnboardingChatProps {
   taskId: string;
@@ -322,10 +323,7 @@ export function OnboardingChat({
             <div className="flex items-center gap-2">
               {hasActiveRun ? (
                 <>
-                  <span className="relative flex h-2.5 w-2.5 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-(--rf-live) opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-(--rf-live)" />
-                  </span>
+                  {activeRun.status === "running" && <RunningStatus />}
                   {getRunStatusMessage(activeRun.status, agentName, elapsed)}
                 </>
               ) : (
@@ -445,7 +443,7 @@ function WelcomeMessage({
 
       {/* Chips — fade in after message */}
       {showChips && (
-        <div className="flex gap-2 ml-auto justify-end animate-in fade-in duration-500">
+        <div className="flex gap-2 ml-auto justify-end animate-in fade-in duration-300">
           <button
             className="rounded-full border border-border px-3 py-1 text-xs hover:bg-accent/50 transition-colors text-muted-foreground hover:text-foreground"
             onClick={onDiscuss}

@@ -237,7 +237,7 @@ function Comment({
             {channelsFirst && viewerId && viewerId === message.authorUserId ? "You" : message.authorName}
           </span>
           {message.authorAgentId ? (
-            <span className={cn("text-muted-foreground", channelsFirst ? "text-(length:--channels-first-type-micro)" : "font-mono text-[10px] uppercase tracking-[0.08em]")}>Agent</span>
+            <span className={cn("text-muted-foreground", channelsFirst ? "text-(length:--channels-first-type-micro)" : "text-nano")}>Agent</span>
           ) : null}
           <span className={cn("text-muted-foreground", channelsFirst ? "text-(length:--channels-first-type-meta) tabular-nums" : "text-[13px]")} title={formatDateTime(message.createdAt)}>
             {relativeTime(message.createdAt)}
@@ -936,7 +936,7 @@ function ThreadList({
             <p role="alert" className="px-5 py-6 text-sm text-destructive">{listQuery.error.message}</p>
           ) : null}
           {listQuery.isLoading ? channelsFirst ? <ChannelSkeleton /> : (
-            <span className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading…</span>
+            <p role="status" className="px-5 py-6 text-sm text-muted-foreground">Loading threads…</p>
           ) : null}
           {section === "c" ? timeline.map((entry, index) => (
             <Fragment key={entry.kind === "thread" ? entry.thread.id : entry.message.id}>

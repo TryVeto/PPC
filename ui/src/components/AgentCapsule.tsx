@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from "motion/react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+import { motionSeconds } from "@/lib/onboarding-motion-tokens";
 
 /**
  * AgentCapsule — the brand "capsule is the agent" motif (PAP-118).
@@ -76,7 +77,6 @@ export interface AgentCapsuleProps
 }
 
 /** Duration of the strokeDraw perimeter trace; the dashed layer fades after it. */
-const STROKE_DRAW_SECONDS = 0.9;
 const STROKE_DRAW_EASE = [0.16, 1, 0.3, 1] as const;
 
 /** Normalize a (possibly out-of-range) gradient index to 1…AGENT_GRADIENT_COUNT. */
@@ -98,6 +98,7 @@ export function AgentCapsule({
 }: AgentCapsuleProps) {
   const dims = typeof size === "string" ? SIZE_PRESETS[size] : size;
   const reducedMotion = useReducedMotion();
+  const strokeDrawDuration = motionSeconds("--ui-motion-duration-max");
   const drawn = state === "configured" || state === "online";
   const idx = normalizeGradient(gradient);
   const fill = `linear-gradient(to bottom, var(--agent-${idx}a), var(--agent-${idx}b))`;
@@ -130,7 +131,7 @@ export function AgentCapsule({
         // be briefly outline-less midway through its own birth.
         style={
           strokeDraw && state === "configured" && !reducedMotion
-            ? { transitionDelay: `${STROKE_DRAW_SECONDS}s` }
+            ? { transitionDelay: `${strokeDrawDuration}s` }
             : undefined
         }
       />
@@ -159,7 +160,7 @@ export function AgentCapsule({
             transition={
               reducedMotion
                 ? { duration: 0 }
-                : { duration: STROKE_DRAW_SECONDS, ease: STROKE_DRAW_EASE }
+                : { duration: strokeDrawDuration, ease: STROKE_DRAW_EASE }
             }
           />
         </svg>

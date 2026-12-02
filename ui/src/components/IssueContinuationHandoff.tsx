@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { accessibleScrollBehavior } from "@/lib/motion-preferences";
 import type { IssueDocument } from "@paperclipai/shared";
 import { ISSUE_CONTINUATION_SUMMARY_DOCUMENT_KEY } from "@paperclipai/shared";
 import { AgentSetupPrompt } from "@/components/AgentSetupPrompt";
@@ -26,7 +27,7 @@ export function IssueContinuationHandoff({
     if (!document || focusSignal <= 0) return;
     setExpanded(true);
     setHighlighted(true);
-    rootRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    rootRef.current?.scrollIntoView({ behavior: accessibleScrollBehavior(), block: "center" });
     const timer = setTimeout(() => setHighlighted(false), 3000);
     return () => clearTimeout(timer);
   }, [document, focusSignal]);

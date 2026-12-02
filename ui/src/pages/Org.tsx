@@ -66,14 +66,9 @@ function OrgTreeNode({
         ) : (
           <span className="w-4" />
         )}
-        <span
-          className={cn(
-            "h-2 w-2 rounded-full shrink-0",
-            // Gallery feedback r3: route through the canonical agentStatusDot
-            // map (identical hues for existing keys; adds the blue running dot).
-            agentStatusDot[node.status] ?? agentStatusDotDefault,
-          )}
-        />
+        {node.status !== "running" && (
+          <span className={cn("h-2 w-2 rounded-full shrink-0", agentStatusDot[node.status] ?? agentStatusDotDefault)} />
+        )}
         <span className="font-medium flex-1">{node.name}</span>
         <span className="text-xs text-muted-foreground">{node.role}</span>
         <StatusBadge status={node.status} />

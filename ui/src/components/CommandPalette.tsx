@@ -50,7 +50,6 @@ import {
   GitBranch,
   Lightbulb,
   SquarePen,
-  ShieldCheck,
   Sun,
   Target,
   Timer,
@@ -707,7 +706,7 @@ export function CommandPalette() {
       if (showStatus) page("status", "Status", "/status", LayoutGrid, { searchOnly: true });
       if (showCases) page("cases", "Cases", "/cases", Layers, { searchOnly: true });
       if (showWorkspaces) page("workspaces", "Workspaces", "/workspaces", GitBranch, { searchOnly: true });
-      if (showConferenceRoom) page("conference-room", "Conference Room", "/board-chat", MessagesSquare, { searchOnly: true });
+      if (showConferenceRoom) page("conference-room", "Board chat", "/board-chat", MessagesSquare, { keywords: ["conference room"], searchOnly: true });
       page("ideas", "Ideas", "/ideas", Lightbulb, { searchOnly: true });
       page("wiki", "Wiki", "/wiki", Library, { searchOnly: true });
       page("org", "Org chart", "/org", Users, { searchOnly: true });
@@ -724,27 +723,26 @@ export function CommandPalette() {
     if (responsibilitiesEnabled) {
       page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"], searchOnly: channelsFirst });
     }
-    page("inbox", "Inbox", channelsFirst ? "/inbox/mine" : "/decisions", Inbox, {
-      keywords: ["decisions", "approvals", "needs me", "attention", "notifications", ...(channelsFirst ? ["overview"] : [])],
+    page("inbox", channelsFirst ? "Inbox" : "Needs you", channelsFirst ? "/inbox/mine" : resolveNavShortcutPath("inbox"), Inbox, {
+      keywords: ["inbox", "decisions", "approvals", "pending", "review", "attention", "notifications"],
       description: "What's waiting on you: decisions, approvals and questions from agents.",
       keys: navShortcutKeys("inbox"),
     });
-    page("approvals", "Approvals", resolveNavShortcutPath("approvals"), ShieldCheck, { keywords: ["pending", "review", "sign off"], keys: navShortcutKeys("approvals") });
     if (combinedInboxTasksEnabled) {
       page("my-work", "My work", "/issues?view=mine", Inbox, { keywords: ["assigned to me", "mine"] });
     }
-    page("chat", channelsFirst ? "Agent chats" : "Agents", "/chats", MessageCircle, { keywords: ["chat", "messages", "conversations", "dm", "talk"], keys: navShortcutKeys("chats") });
+    page("chat", channelsFirst ? "Agent chats" : "Chat", "/chats", MessageCircle, { keywords: ["chat", "messages", "conversations", "dm", "talk"], keys: navShortcutKeys("chats") });
     page("sessions", "Sessions", "/sessions", MessagesSquare, { keywords: ["threads", "work", "conversations", "craft"], keys: navShortcutKeys("sessions") });
     page("rooms", "Rooms", "/rooms", UsersRound, { keywords: ["group chat", "multi-agent", "channels"], searchOnly: true });
     page("tasks", "Tasks", "/issues", CircleCheck, { keywords: ["issues", "tickets", "todo", "board"], keys: navShortcutKeys("tasks") });
     page("projects", "Projects", "/projects", Hexagon, { keywords: ["bets", "cycles"], keys: navShortcutKeys("projects") });
-    if (!channelsFirst) page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], keys: navShortcutKeys("overview") });
+    page("overview", "Overview", resolveNavShortcutPath("overview"), ChartNoAxesColumn, { keywords: ["summary", "status", "health"], ...(channelsFirst ? { searchOnly: true } : { keys: navShortcutKeys("overview") }) });
     page("goals", "Goals", "/goals", Target, { keywords: ["objectives", "okrs"], searchOnly: true });
     page("agents", channelsFirst ? "Agents" : "All agents", "/agents/all", Bot, { keywords: ["team", "org chart", "employees", "bots"], keys: navShortcutKeys("agents") });
-    page("routines", "Loops", "/routines", Repeat, { keywords: ["routines", "schedules", "recurring", "cron"], keys: navShortcutKeys("loops") });
-    page("artifacts", "Files", "/artifacts", Package, { keywords: ["artifacts", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
+    page("routines", "Routines", "/routines", Repeat, { keywords: ["loops", "schedules", "recurring", "cron"], keys: navShortcutKeys("loops") });
+    page("artifacts", "Artifacts", "/artifacts", Package, { keywords: ["files", "documents", "outputs", "deliverables"], keys: navShortcutKeys("files") });
     page("skills", "Skills", "/skills", Library, { keywords: ["abilities", "playbooks"], searchOnly: true });
-    page("plugins", "Plugins", "/apps", Puzzle, { keywords: ["apps", "integrations", "connections", "tools"], searchOnly: true });
+    page("plugins", "Apps", "/apps", Puzzle, { keywords: ["plugins", "connectors", "integrations", "connections", "tools"], searchOnly: true });
     page("audit", "Audit", "/activity", History, { keywords: ["activity", "log", "history", "events"], searchOnly: true });
     page("runs", "Runs", "/activity/runs", Timer, { context: "Audit", keywords: ["executions", "heartbeats", "jobs"], searchOnly: true });
     page("costs", "Costs", "/activity/costs", DollarSign, { context: "Audit", keywords: ["spend", "money", "usage", "billing", "tokens"], searchOnly: true });
@@ -1025,6 +1023,7 @@ export function CommandPalette() {
     >
       <DialogContent
         showCloseButton={false}
+        disableMotion
         className="gap-0 overflow-hidden rounded-xl border-transparent bg-(--rf-raised) p-0 shadow-(--rf-overlay-shadow) sm:max-w-(--sz-680px) md:top-(--sz-120px) md:translate-y-0"
         data-testid="command-palette"
       >

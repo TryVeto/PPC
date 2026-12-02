@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FlaskConical, Loader2, Plus } from "lucide-react";
+import { FlaskConical, Plus } from "lucide-react";
 
 import { statusCardsApi } from "@/api/statusCards";
 import { describeError } from "@/api/errors";
@@ -11,6 +11,7 @@ import { useNavigate, useParams } from "@/lib/router";
 import { queryKeys } from "@/lib/queryKeys";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { InlineBanner } from "@/components/InlineBanner";
 import { formatCents, formatTokens } from "./format";
@@ -141,8 +142,12 @@ export function StatusCards() {
       {actionError ? <InlineBanner tone="warning" title="Heads up">{actionError}</InlineBanner> : null}
 
       {activeView.kind === "loading" || activeView.kind === "reconnecting" ? (
-        <div className="flex items-center gap-2 py-12 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading cards…
+        <div role="status">
+          <span className="sr-only">Loading cards…</span>
+          <div className="grid gap-4 sm:grid-cols-2" aria-hidden>
+            <Skeleton className="h-32" />
+            <Skeleton className="h-32" />
+          </div>
         </div>
       ) : activeView.kind === "error" ? (
         <QueryErrorState

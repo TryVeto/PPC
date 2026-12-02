@@ -12,6 +12,8 @@ import {
 import { useCompany } from "../context/CompanyContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { useOptionalToastActions } from "../context/ToastContext";
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+import { bindAccount } from "@/lib/account-scope";
 import { useCloudInstance } from "../hooks/useCloudInstance";
 import { resolveCompanyArchiveDeparture } from "../lib/company-selection";
 import { cloudPortfolioManageUrl } from "../lib/cloudLinks";
@@ -52,6 +54,7 @@ export function CompanySettings() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const toastActions = useOptionalToastActions();
+  const confirmAction = useConfirmAction();
   const cloud = useCloudInstance();
   // Managed instances derive the task ID prefix from the company name, so a
   // rename here also renumbers the existing task IDs.
@@ -214,13 +217,32 @@ export function CompanySettings() {
   const archiveMutation = useMutation({
     mutationFn: ({ companyId }: { companyId: string }) =>
       companiesApi.archive(companyId),
-    onSuccess: async (_result, { companyId }) => {
+    onMutate: () => bindAccount(queryClient),
+    onSuccess: async (_result, { companyId }, scope) => {
+      if (!scope?.isCurrentScope()) return;
       // Never stay on the archived company's settings: the only visible
       // change would be the archive button going inert. Leave for wherever
       // still makes sense (another active company, the Cloud portfolio, or
       // the companies list), with a toast naming what happened.
       const archived = companies.find((company) => company.id === companyId);
       const archivedName = archived?.name ?? "Organization";
+      const undo = {
+        label: "Undo",
+        onClick: () => {
+          if (!scope.isCurrentScope()) return;
+          void companiesApi.update(companyId, { status: archived?.status === "paused" ? "paused" : "active" }).then(
+            () => {
+              if (!scope.isCurrentScope()) return;
+              void queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.companies.stats });
+              toastActions?.pushToast({ title: `${archivedName} restored`, tone: "success" });
+            },
+            () => {
+              if (scope.isCurrentScope()) toastActions?.pushToast({ title: "Could not restore organization", tone: "error" });
+            },
+          );
+        },
+      };
       const departure = resolveCompanyArchiveDeparture({
         archivedCompanyId: companyId,
         companies,
@@ -238,6 +260,7 @@ export function CompanySettings() {
           title: `${archivedName} is archived`,
           body: `Switched to ${departure.company.name}.`,
           tone: "info",
+          action: undo,
           dedupeKey: `company-archive-departure:${companyId}`,
         });
         setSelectedCompanyId(departure.company.id);
@@ -247,6 +270,7 @@ export function CompanySettings() {
           title: `${archivedName} is archived`,
           body: "You can unarchive it from this list.",
           tone: "info",
+          action: undo,
           dedupeKey: `company-archive-departure:${companyId}`,
         });
         navigate(`/${archived?.issuePrefix ?? ""}/companies`, { replace: true });
@@ -505,12 +529,19 @@ export function CompanySettings() {
             size="sm"
             variant="destructive"
             disabled={archiveMutation.isPending || selectedCompany.status === "archived"}
-            onClick={() => {
+            onClick={async () => {
               if (!selectedCompanyId) return;
-              const confirmed = window.confirm(
-                `Archive organization "${selectedCompany.name}"? It will be hidden from the sidebar.`
-              );
-              if (!confirmed) return;
+              const departure = resolveCompanyArchiveDeparture({
+                archivedCompanyId: selectedCompanyId,
+                companies,
+                cloudPortfolioUrl: cloudPortfolioManageUrl(cloud?.cloudBaseUrl),
+              });
+              if (departure.kind === "cloud_portfolio" && !await confirmAction({
+                title: `Archive ${selectedCompany.name}?`,
+                description: "Paperclip will return to the Cloud portfolio when the organization is archived.",
+                action: "Archive organization",
+                destructive: true,
+              })) return;
               archiveMutation.mutate({ companyId: selectedCompanyId });
             }}
           >
