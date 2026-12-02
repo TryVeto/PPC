@@ -84,9 +84,8 @@ export interface NewRoutineTarget {
 
 /**
  * A new routine from scratch with the routines module's own calls, as the
- * Routines page makes one: the routine, then its schedule (a routine left
- * without its schedule is archived before the error is shown), then filed
- * under the responsibility.
+ * Routines page makes one. File the routine before enabling its schedule so
+ * a rejected filing cannot leave an unfiled routine running.
  */
 export async function createRoutineUnderResponsibility(
   companyId: string,
@@ -95,6 +94,7 @@ export async function createRoutineUnderResponsibility(
 ) {
   const routine = await routinesApi.create(companyId, { title: input.title, assigneeAgentId: input.assigneeAgentId });
   try {
+    await responsibilitiesApi.link(target.responsibilityId, { routineId: routine.id });
     await routinesApi.createTrigger(routine.id, {
       kind: "schedule",
       label: input.cadenceLabel,
@@ -105,7 +105,6 @@ export async function createRoutineUnderResponsibility(
     await routinesApi.update(routine.id, { status: "archived" }).catch(() => undefined);
     throw error;
   }
-  await responsibilitiesApi.link(target.responsibilityId, { routineId: routine.id });
   return routine;
 }
 
