@@ -1640,8 +1640,9 @@ export function Inbox() {
 
   const approveMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.approve(id),
-    onSuccess: (_approval, id) => {
+    onSuccess: (approval, id) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
       navigate(`/approvals/${id}?resolved=approved`);
     },
@@ -1652,8 +1653,9 @@ export function Inbox() {
 
   const rejectMutation = useMutation({
     mutationFn: (id: string) => approvalsApi.reject(id),
-    onSuccess: () => {
+    onSuccess: (approval) => {
       setActionError(null);
+      queryClient.setQueryData<Approval[]>(queryKeys.approvals.list(approval.companyId), (rows) => rows?.map((row) => row.id === approval.id ? approval : row));
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
     },
     onError: (err) => {
@@ -2929,10 +2931,13 @@ export function Inbox() {
                     if (item.kind === "approval") {
                       const approvalKey = `approval:${item.approval.id}`;
                       const isArchiving = archivingNonIssueIds.has(approvalKey);
+                      const pendingStatus = approveMutation.isPending && approveMutation.variables === item.approval.id
+                        ? "approved"
+                        : rejectMutation.isPending && rejectMutation.variables === item.approval.id ? "rejected" : null;
                       const row = (
                         <ApprovalInboxRow
                           key={approvalKey}
-                          approval={item.approval}
+                          approval={pendingStatus ? { ...item.approval, status: pendingStatus } : item.approval}
                           selected={isSelected}
                           requesterName={agentName(item.approval.requestedByAgentId)}
                           onApprove={() => approveMutation.mutate(item.approval.id)}

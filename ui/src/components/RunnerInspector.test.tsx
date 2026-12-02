@@ -15,6 +15,11 @@ const traceMock = vi.hoisted(() => vi.fn());
 const revealMock = vi.hoisted(() => vi.fn());
 const downloadMock = vi.hoisted(() => vi.fn());
 const deleteMock = vi.hoisted(() => vi.fn());
+const confirmMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/context/ConfirmActionContext", () => ({
+  useConfirmAction: () => confirmMock,
+}));
 
 vi.mock("@/api/access", () => ({
   accessApi: { getCurrentBoardAccess: accessMock },
@@ -212,7 +217,7 @@ describe("RunnerInspector", () => {
       digest: `sha256:${"b".repeat(64)}`,
       rawBase64: btoa(JSON.stringify({ method: "item/completed" })),
     });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmMock.mockResolvedValue(true);
 
     flushSync(() =>
       root.render(
@@ -234,9 +239,9 @@ describe("RunnerInspector", () => {
     flushSync(() => reveal?.click());
     await flush();
 
-    expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining("may contain prompts"),
-    );
+    expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({
+      description: expect.stringContaining("may contain prompts"),
+    }));
     expect(revealMock).toHaveBeenCalledWith("run-1", 1);
   });
 
@@ -255,7 +260,7 @@ describe("RunnerInspector", () => {
       digest: `sha256:${"b".repeat(64)}`,
       rawBase64: btoa(JSON.stringify({ secret: "run-one-secret" })),
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmMock.mockResolvedValue(true);
 
     flushSync(() =>
       root.render(
@@ -305,7 +310,7 @@ describe("RunnerInspector", () => {
       digest: `sha256:${"b".repeat(64)}`,
       rawBase64: btoa(JSON.stringify({ authorization: "Bearer trace-view-Kq72Lx" })),
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmMock.mockResolvedValue(true);
 
     flushSync(() =>
       root.render(
@@ -343,7 +348,7 @@ describe("RunnerInspector", () => {
       digest: `sha256:${"b".repeat(64)}`,
       rawBase64: btoa(JSON.stringify({ secret: "revoked-secret" })),
     });
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmMock.mockResolvedValue(true);
 
     flushSync(() =>
       root.render(
@@ -435,7 +440,7 @@ describe("RunnerInspector", () => {
     revealMock.mockReturnValue(pendingReveal.promise);
     downloadMock.mockReturnValue(pendingDownload.promise);
     deleteMock.mockReturnValue(pendingDelete.promise);
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmMock.mockResolvedValue(true);
     const anchorClick = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
@@ -767,12 +772,13 @@ describe("RunnerInspector disconnect handling", () => {
     traceMock.mockResolvedValue(traceInspection("run-1", "retained-redacted-frame"));
     const pendingDelete = deferred<void>();
     deleteMock.mockReturnValue(pendingDelete.promise);
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    confirmMock.mockResolvedValue(true);
     render(); await flush();
     expect(container.textContent).toContain("Reveal exact frame");
     const traceReads = traceMock.mock.calls.length;
     const eventReads = eventsMock.mock.calls.length;
     flushSync(() => [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Delete trace"))!.click());
+    await flush();
     expect(deleteMock).toHaveBeenCalledWith("run-1");
     probe.mockResolvedValue({ reachable: false, retryAfterMs: null });
     store.reportError(unavailable()); await flush();

@@ -279,7 +279,10 @@ export function runDetailRefetchIntervalMs(status: HeartbeatRun["status"]): 5000
   return false;
 }
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function AgentDetail() {
+  const confirmAction = useConfirmAction();
   const { companyPrefix, agentId, tab: urlTab, runId: urlRunId } = useParams<{
     companyPrefix?: string;
     agentId: string;
@@ -2351,6 +2354,7 @@ export function PromptsTab({
                   size="icon"
                   variant="outline"
                   className="h-7 w-7"
+                  aria-label="Add instruction file"
                   onClick={() => setShowNewFileInput(true)}
                 >
                   +
@@ -2362,6 +2366,7 @@ export function PromptsTab({
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7"
+                  aria-label="Close instruction files"
                   onClick={() => setShowFilePanel(false)}
                 >
                   ✕
@@ -2480,6 +2485,7 @@ export function PromptsTab({
                   size="icon"
                   variant="outline"
                   className="h-7 w-7 shrink-0"
+                  aria-label="Open instruction files"
                   onClick={() => setShowFilePanel(true)}
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
@@ -2513,8 +2519,8 @@ export function PromptsTab({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    if (confirm(`Delete ${selectedOrEntryFile}?`)) {
+                  onClick={async () => {
+                    if (await confirmAction({ title: `Delete ${selectedOrEntryFile}?`, action: "Delete file", destructive: true })) {
                       deleteFile.mutate(selectedOrEntryFile, {
                         onSuccess: () => {
                           setSelectedFile(currentEntryFile);
@@ -3168,11 +3174,13 @@ function RunDetail({ run: initialRun, agentRouteId, adapterType, adapterConfig }
                       type="button"
                       className="text-(length:--text-micro) text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-60"
                       disabled={clearSessionsForTouchedIssues.isPending}
-                      onClick={() => {
+                      onClick={async () => {
                         const issueCount = touchedIssueIds.length;
-                        const confirmed = window.confirm(
-                          `Clear session for ${issueCount} issue${issueCount === 1 ? "" : "s"} touched by this run?`,
-                        );
+                        const confirmed = await confirmAction({
+                          title: `Clear sessions for ${issueCount} issue${issueCount === 1 ? "" : "s"} touched by this run?`,
+                          action: "Clear sessions",
+                          destructive: true,
+                        });
                         if (!confirmed) return;
                         clearSessionsForTouchedIssues.mutate();
                       }}

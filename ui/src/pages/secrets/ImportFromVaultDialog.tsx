@@ -253,6 +253,8 @@ interface PreviewState {
 
 const EMPTY_PREVIEW: PreviewState = { candidates: [], nextToken: null };
 
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function ImportFromVaultDialog({
   open,
   onOpenChange,
@@ -263,6 +265,7 @@ export function ImportFromVaultDialog({
   onImportComplete,
   onManageVaults,
 }: ImportFromVaultDialogProps) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const toast = useToastActions();
   const linkableVaults = useMemo(() => linkableVaultOptions(providerConfigs), [providerConfigs]);
@@ -561,12 +564,14 @@ export function ImportFromVaultDialog({
     });
   }
 
-  function handleClose(force = false) {
+  async function handleClose(force = false) {
     if (importMutation.isPending) return;
     if (!force && step !== "result" && selection.size > 0 && !importResult) {
-      const ok = window.confirm(
-        `Discard ${selection.size} pending import${selection.size === 1 ? "" : "s"}?`,
-      );
+      const ok = await confirmAction({
+        title: `Discard ${selection.size} pending import${selection.size === 1 ? "" : "s"}?`,
+        action: "Discard selection",
+        destructive: true,
+      });
       if (!ok) return;
     }
     onOpenChange(false);

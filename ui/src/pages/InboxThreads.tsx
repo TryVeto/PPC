@@ -17,16 +17,17 @@ import { buildCompanyUserLabelMap } from "@/lib/company-members";
 import { createIssueDetailPath } from "@/lib/issueDetailBreadcrumb";
 import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "@/lib/keyboardShortcuts";
 import { queryKeys } from "@/lib/queryKeys";
-import { useLocation, useNavigate } from "@/lib/router";
+import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import {
-  DEFAULT_INBOX_FILTER,
   applyInboxFilter,
   buildInboxThreads,
   countThreads,
   inboxTabFromPath,
   inboxTabPath,
+  readInboxThreadFilter,
   runningThreads,
   threadsInTab,
+  writeInboxThreadFilter,
   type InboxRunningTask,
   type InboxThread,
   type InboxThreadFilter,
@@ -44,8 +45,8 @@ import { InboxAttentionActions, InboxExternalThread, InboxTaskMessages, InboxTas
  *
  * The keyboard model follows Agentbox (GPL-3.0, Sebastian's earlier app;
  * renderer/src/App.tsx `onKey`, keys.ts, advance.ts): j/k walk the list and,
- * inside a thread, the queue; E done, L later, X hide, Z undo, Tab cycles the
- * tabs, and acting inside a thread advances to the next one.
+ * inside a thread, the queue; E done, L later, X hide, Z undo. Tab follows
+ * the normal focus order. Acting inside a thread advances to the next one.
  */
 
 function pathParts(pathname: string): { tabPath: string | undefined; threadId: string | null } {
@@ -62,6 +63,7 @@ export function InboxThreads() {
   const toasts = useOptionalToastActions();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { tabPath, threadId } = pathParts(location.pathname);
   const tab = inboxTabFromPath(tabPath);
 
@@ -120,7 +122,8 @@ export function InboxThreads() {
   }).filter((thread) => !thread.item || !gone.has(thread.item.id)), [mine.data, archived.data, running, userId, userLabelMap, gone]);
 
   const counts = useMemo(() => countThreads(threads), [threads]);
-  const [filter, setFilter] = useState<InboxThreadFilter>(DEFAULT_INBOX_FILTER);
+  const filter = useMemo(() => readInboxThreadFilter(searchParams), [searchParams]);
+  const setFilter = (next: InboxThreadFilter) => setSearchParams(writeInboxThreadFilter(searchParams, next));
   const tabAll = useMemo(() => threadsInTab(threads, tab), [threads, tab]);
   const list = useMemo(() => applyInboxFilter(tabAll, filter), [tabAll, filter]);
   const later = useMemo(() => threadsInTab(threads, "later"), [threads]);
@@ -137,11 +140,14 @@ export function InboxThreads() {
   const [replySignal, setReplySignal] = useState(0);
   useEffect(() => { setSelected((value) => Math.max(0, Math.min(value, list.length - 1))); }, [list.length]);
 
-  const base = `/inbox/${inboxTabPath(tab)}`;
+  const base = `/inbox/${inboxTabPath(tab)}${location.search}`;
+  const threadHref = useCallback((thread: InboxThread) =>
+    `/inbox/${inboxTabPath(thread.tab === "later" ? "progress" : thread.tab)}/${encodeURIComponent(thread.id)}${location.search}`,
+  [location.search]);
   const openThread = useCallback((thread: InboxThread) => {
     setHint(false);
-    navigate(`/inbox/${inboxTabPath(thread.tab === "later" ? "progress" : thread.tab)}/${encodeURIComponent(thread.id)}`);
-  }, [navigate]);
+    navigate(threadHref(thread));
+  }, [navigate, threadHref]);
   const backToList = useCallback(() => {
     if (current) {
       const at = list.findIndex((thread) => thread.id === current.id);
@@ -151,8 +157,8 @@ export function InboxThreads() {
   }, [base, current, list, navigate]);
   const changeTab = useCallback((next: typeof tab) => {
     setSelected(0);
-    navigate(`/inbox/${inboxTabPath(next)}`);
-  }, [navigate]);
+    navigate(`/inbox/${inboxTabPath(next)}${location.search}`);
+  }, [location.search, navigate]);
 
   /** After an action inside a thread, land on the next thread (Agentbox advance.ts). */
   const advanceFrom = useCallback((thread: InboxThread) => {
@@ -237,15 +243,10 @@ export function InboxThreads() {
       if (key === "j" || key === "ArrowDown") { take(); setSelected((value) => Math.min(rows.length - 1, value + 1)); return; }
       if (key === "k" || key === "ArrowUp") { take(); setSelected((value) => Math.max(0, value - 1)); return; }
       if (key === "Enter" && rows[at]) { take(); openThread(rows[at]!); return; }
-      if (key === "Tab") {
-        take();
-        const order = ["needs", "progress", "closed", "hidden"] as const;
-        changeTab(order[(order.indexOf(tab) + (event.shiftKey ? 3 : 1)) % 4]!);
-      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [backToList, changeTab, closeThread, nav, openNewIssue, openSource, openThread, tab, undo]);
+  }, [backToList, closeThread, nav, openNewIssue, openSource, openThread, undo]);
 
   if (!companyId) return <p className="text-sm text-muted-foreground">Choose a company to see its inbox.</p>;
 
@@ -342,7 +343,8 @@ export function InboxThreads() {
         onToggleLater={() => setLaterOpen((value) => !value)}
         onTab={changeTab}
         onSelect={setSelected}
-        onOpen={openThread}
+        threadHref={threadHref}
+        onOpen={() => setHint(false)}
         headRight={(
           <>
             <button

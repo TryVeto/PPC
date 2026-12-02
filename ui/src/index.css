@@ -56,6 +56,17 @@
 }
 
 @layer components {
+  [data-slot="button"]:is([data-size="xs"], [data-size="sm"], [data-size="icon"], [data-size="icon-xs"], [data-size="icon-sm"]):not(:disabled, [aria-disabled="true"])::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 100%;
+    height: 100%;
+    min-width: var(--control-pointer-target);
+    min-height: var(--control-pointer-target);
+    translate: -50% -50%;
+  }
+
   /* Keep the shortcut in the layout. The immediate control owns its reveal. */
   .kbd-on-hover {
     opacity: 0;
@@ -431,6 +442,7 @@
   --control-size-8: calc(var(--control-spacing) * 8);
   --control-size-9: calc(var(--control-spacing) * 9);
   --control-size-10: calc(var(--control-spacing) * 10);
+  --control-pointer-target: 40px;
   --control-inset-1: var(--control-spacing);
   --control-inset-2: calc(var(--control-spacing) * 2);
   --control-inset-3: calc(var(--control-spacing) * 3);

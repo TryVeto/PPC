@@ -552,6 +552,13 @@ function CompactDecisionActions({
   });
 
   if (actions.length === 0) return null;
+  const resolvingApproval = item.sourceKind === "approval" && (decision.isPending || decision.isSuccess)
+    && (decision.variables === "approve" || decision.variables === "reject");
+  if (resolvingApproval) {
+    return <span role="status" className="text-sm text-muted-foreground">
+      {decision.variables === "approve" ? "Approved" : "Rejected"}
+    </span>;
+  }
 
   return (
     <div className="flex w-full flex-wrap items-center gap-2 @xl:w-auto @xl:justify-end @xl:gap-1" aria-label="Decision actions">
@@ -859,6 +866,11 @@ export function ApprovalResolver({ item, companyId, toggle, onResolved, shareDra
   // Either view sending disables both.
   const working = approve.isPending ? "accept" : reject.isPending ? "reject" : revise.isPending ? "revise" : sharedDraft.working;
   const pending = working !== null;
+  const resolution = working === "accept" || approve.isSuccess ? "Approved"
+    : working === "reject" || reject.isSuccess ? "Rejected" : null;
+  const resolvedStatus = resolution
+    ? <span role="status" className="text-sm text-muted-foreground">{resolution}</span>
+    : null;
 
   if (presentation === "card") {
     const hire = item.subject.metadata?.type === "hire_agent";
@@ -868,14 +880,10 @@ export function ApprovalResolver({ item, companyId, toggle, onResolved, shareDra
       {actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}
       <DecisionCardFooter leading={toggle}>
         {onViewDetails ? <Button size="sm" variant="ghost" onClick={onViewDetails}>{hire ? "View configuration" : "View details"}</Button> : null}
-        <Button size="sm" variant="outline" onClick={() => reject.mutate()} disabled={pending}>
-          {working === "reject" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Reject
-        </Button>
-        <Button size="sm" onClick={() => approve.mutate()} disabled={pending}>
-          {working === "accept" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {hire ? "Approve hire" : "Approve"}
-        </Button>
+        {resolvedStatus ?? <>
+          <Button size="sm" variant="outline" onClick={() => reject.mutate()} disabled={pending}>Reject</Button>
+          <Button size="sm" onClick={() => approve.mutate()} disabled={pending}>{hire ? "Approve hire" : "Approve"}</Button>
+        </>}
       </DecisionCardFooter>
     </>;
   }
@@ -897,20 +905,16 @@ export function ApprovalResolver({ item, companyId, toggle, onResolved, shareDra
       />
       <ResolverFooter toggle={toggle}>
         {/* A config change is decided as proposed: reject with a note and the agent proposes again. */}
-        {configChange ? null : (
+        {configChange || resolvedStatus ? null : (
           <Button size="sm" variant="outline" onClick={() => revise.mutate()} disabled={pending}>
             {working === "revise" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Request revision
           </Button>
         )}
-        <Button size="sm" variant="destructive" onClick={() => reject.mutate()} disabled={pending}>
-          {working === "reject" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Reject
-        </Button>
-        <Button size="sm" onClick={() => approve.mutate()} disabled={pending}>
-          {working === "accept" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Approve
-        </Button>
+        {resolvedStatus ?? <>
+          <Button size="sm" variant="destructive" onClick={() => reject.mutate()} disabled={pending}>Reject</Button>
+          <Button size="sm" onClick={() => approve.mutate()} disabled={pending}>Approve</Button>
+        </>}
       </ResolverFooter>
     </>
   );

@@ -5176,7 +5176,10 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, embedded =
     onMutate: ({ approvalId, action }) => {
       setPendingApprovalAction({ approvalId, action });
     },
-    onSuccess: (_approval, variables) => {
+    onSuccess: (approval, variables) => {
+      queryClient.setQueryData(queryKeys.approvals.detail(approval.id), approval);
+      queryClient.setQueryData<(typeof approval)[]>(queryKeys.issues.approvals(issueId!), (rows) =>
+        rows?.map((row) => row.id === approval.id ? approval : row));
       invalidateIssueDetail();
       queryClient.invalidateQueries({
         queryKey: queryKeys.issues.approvals(issueId!),

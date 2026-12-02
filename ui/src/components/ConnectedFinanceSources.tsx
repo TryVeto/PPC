@@ -446,7 +446,10 @@ export function FinancePanel({
 }
 
 /** Live wiring for the Finance section. */
+import { useConfirmAction } from "@/context/ConfirmActionContext";
+
 export function ConnectedFinanceSources({ companyId }: { companyId: string }) {
+  const confirmAction = useConfirmAction();
   const queryClient = useQueryClient();
   const toasts = useOptionalToastActions();
   const connectionsKey = queryKeys.financeConnections(companyId);
@@ -529,10 +532,15 @@ export function ConnectedFinanceSources({ companyId }: { companyId: string }) {
       onConnect={(provider, secret) => connect.mutate({ provider, secret })}
       onLinkInfisical={(externalRef, provider = "mercury") => linkInfisical.mutate({ externalRef, provider })}
       onSync={provider => sync.mutate(provider)}
-      onDisconnect={provider => {
+      onDisconnect={async (provider) => {
         const what = provider === "simplefin" ? "SimpleFIN (you'll need a new Setup Token to reconnect)"
           : provider === "mercury_personal" ? "Mercury Personal" : "Mercury Work";
-        if (window.confirm(`Disconnect ${what}? This forgets its token and synced data in Paperclip. Nothing changes at the bank.`)) {
+        if (await confirmAction({
+          title: `Disconnect ${what}?`,
+          description: "Paperclip will forget its token and synced data. Nothing changes at the bank.",
+          action: "Disconnect",
+          destructive: true,
+        })) {
           disconnect.mutate(provider);
         }
       }}
