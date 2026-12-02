@@ -215,7 +215,6 @@ export function ArtifactsPanel({ taskId, isAgentWorking, openDocKey, openDocTitl
                         </span>
                         {showGenerating ? (
                           <Badge variant="ghost" className="[&>svg]:size-2.5 text-(length:--text-nano) px-1.5 bg-(--rf-live-bg) text-(--rf-live)">
-                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
                             Generating...
                           </Badge>
                         ) : (

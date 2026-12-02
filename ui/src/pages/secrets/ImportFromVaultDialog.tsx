@@ -850,8 +850,6 @@ function SelectStep(props: SelectStepProps) {
     );
   }
 
-  const showSearchSpinner = previewLoading && Boolean(debouncedQuery);
-
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -884,16 +882,10 @@ function SelectStep(props: SelectStepProps) {
             value={searchInput}
             onChange={(event) => onSearchInput(event.target.value)}
             placeholder={isInfisical ? "Search key names" : "Search by name"}
-            className="pl-9 pr-9"
+            className="pl-9"
             aria-label="Search the vault"
             data-testid="vault-search"
           />
-          {showSearchSpinner && (
-            <Loader2
-              className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
-              aria-hidden
-            />
-          )}
         </div>
         <Button
           type="button"
@@ -902,9 +894,10 @@ function SelectStep(props: SelectStepProps) {
           className="text-muted-foreground"
           onClick={onRefresh}
           disabled={previewLoading || !vaultId}
-          aria-label="Refresh the list"
+          aria-label={previewLoading ? "Refreshing the list…" : "Refresh the list"}
+          aria-busy={previewLoading}
         >
-          <RefreshCw className={cn(previewLoading && "animate-spin")} aria-hidden />
+          <RefreshCw aria-hidden />
         </Button>
       </div>
 
@@ -922,6 +915,9 @@ function SelectStep(props: SelectStepProps) {
         </p>
       )}
 
+      <p role="status" className={previewLoading && candidates.length > 0 ? "text-xs text-muted-foreground" : "sr-only"}>
+        {previewLoading ? (candidates.length > 0 ? "Refreshing vault entries…" : debouncedQuery ? "Searching the vault…" : "Loading vault entries…") : ""}
+      </p>
       {previewError ? (
         <PreviewError
           error={previewError}

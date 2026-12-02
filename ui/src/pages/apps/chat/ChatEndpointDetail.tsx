@@ -1212,8 +1212,7 @@ function Activity({
         )}
         <div className="divide-y divide-border border-y border-border">
           {(query.isLoading || view.kind === "reconnecting" || calls.loading) && (
-            <div className="flex items-center gap-2 py-5 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
+            <div role="status" className="py-5 text-sm text-muted-foreground">
               Loading activity…
             </div>
           )}

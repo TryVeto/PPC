@@ -873,7 +873,7 @@ function ThreadList({
             <p role="alert" className="px-5 py-6 text-sm text-destructive">{listQuery.error.message}</p>
           ) : null}
           {listQuery.isLoading ? (
-            <span className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading…</span>
+            <p role="status" className="px-5 py-6 text-sm text-muted-foreground">Loading threads…</p>
           ) : null}
           {section === "c" ? timeline.map((entry, index) => (
             <Fragment key={entry.kind === "thread" ? entry.thread.id : entry.message.id}>

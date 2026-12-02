@@ -273,7 +273,7 @@ export function Standup() {
       </div>
     </section>}
 
-    {loading ? <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading standups…</div>
+    {loading ? <div role="status" className="py-10 text-sm text-muted-foreground">Loading standups…</div>
       : updatesQuery.error ? <div role="alert" className="flex flex-col items-start gap-2 py-10">
         <p className="text-sm">Couldn’t load standups.</p>
         <Button size="sm" variant="outline" onClick={() => void updatesQuery.refetch()}>Try again</Button>

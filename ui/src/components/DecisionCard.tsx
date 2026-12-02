@@ -224,7 +224,7 @@ const RESULT_ICON: Record<ResultRow["status"], ReactNode> = {
   executed: <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-done)" aria-hidden />,
   failed: <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-failed)" aria-hidden />,
   skipped: <MinusCircle className="mt-0.5 h-4 w-4 shrink-0 text-(--rf-held)" aria-hidden />,
-  claimed: <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />,
+  claimed: <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />,
 };
 
 export function DecisionCard({

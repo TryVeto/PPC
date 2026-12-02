@@ -175,12 +175,13 @@ describe("external-objects helpers", () => {
     expect(externalObjectIconForCategory("failed").displayName ?? "").toMatch(/XCircle|X/);
     expect(externalObjectIconForCategory("auth_required").displayName ?? "").toMatch(/KeyRound|Key/);
     expect(externalObjectIconForCategory("unreachable").displayName ?? "").toMatch(/CloudOff|Cloud/);
-    expect(externalObjectIconForCategory("running").displayName ?? "").toMatch(/Loader2|Loader/);
+    expect(externalObjectIconForCategory("running").displayName ?? "").toBe("CirclePlay");
   });
 
   it("maps provider-controlled icon keys through host-owned icons", () => {
     expect(externalObjectIconForKey("github")?.displayName ?? "").toMatch(/Github/i);
     expect(externalObjectIconForKey("git-pull-request")?.displayName ?? "").toMatch(/GitPullRequest/i);
+    expect(externalObjectIconForKey("loader")).toBe(externalObjectIconForCategory("running"));
     expect(externalObjectIconForKey("unknown-provider-icon")).toBeNull();
   });
 

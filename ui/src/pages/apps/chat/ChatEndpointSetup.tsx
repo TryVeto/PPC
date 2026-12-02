@@ -1584,8 +1584,8 @@ function ProviderConnectStep({
         ) : slackVerificationError ? (
           <p role="alert" className="text-sm text-destructive">Couldn&apos;t check verification. We&apos;ll keep trying; check your connection if this continues.</p>
         ) : (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> {automaticSlack ? "Waiting for your message…" : "Waiting for Slack. We’ll continue automatically."}
+          <p role="status" className="text-sm text-muted-foreground">
+            {automaticSlack ? "Waiting for your message…" : "Waiting for Slack. We’ll continue automatically."}
           </p>
         )}
         <SlackSetupAdvanced label={automaticSlack ? "Didn’t work?" : "Troubleshooting"}>

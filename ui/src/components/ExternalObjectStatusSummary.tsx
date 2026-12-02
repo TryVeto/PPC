@@ -7,7 +7,6 @@ import {
   externalObjectIconForKey,
 } from "../lib/external-objects";
 import { externalObjectStatusBadge, externalObjectStatusBadgeDefault } from "../lib/status-colors";
-import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import { cn } from "../lib/utils";
 
 interface ExternalObjectStatusSummaryProps {
@@ -51,7 +50,6 @@ export function ExternalObjectStatusSummary({
   compact,
   className,
 }: ExternalObjectStatusSummaryProps) {
-  const reducedMotion = usePrefersReducedMotion();
   const tone = dominantExternalObjectTone(summary);
   const total = summary?.total ?? 0;
   if (!summary || total === 0 || !tone) return null;
@@ -62,7 +60,6 @@ export function ExternalObjectStatusSummary({
   const badgeClass = externalObjectStatusBadge[category] ?? externalObjectStatusBadgeDefault;
   const dominantCount = externalObjectDominantCount(summary);
   const title = buildBreakdownTitle(summary);
-  const animateClass = category === "running" && !reducedMotion ? "animate-spin" : "";
 
   return (
     <span
@@ -78,7 +75,7 @@ export function ExternalObjectStatusSummary({
       data-external-status={category}
       data-external-tone={tone}
     >
-      <Icon aria-hidden="true" className={cn("h-3 w-3 shrink-0", animateClass)} />
+      <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
       <span>{dominantCount > 0 ? dominantCount : total}</span>
     </span>
   );

@@ -1129,11 +1129,12 @@ export function WorkspaceFileBrowser({
           size="icon-sm"
           onClick={() => void listQuery.refetch()}
           disabled={!queriesEnabled || listQuery.isFetching}
-          aria-label="Refresh workspace files"
+          aria-label={listQuery.isFetching ? "Refreshing workspace files…" : "Refresh workspace files"}
+          aria-busy={listQuery.isFetching}
           title="Refresh workspace files"
           className="h-8 w-8 shrink-0"
         >
-          <RefreshCcw aria-hidden="true" className={cn("h-3.5 w-3.5", listQuery.isFetching && "animate-spin")} />
+          <RefreshCcw aria-hidden="true" className="h-3.5 w-3.5" />
         </Button>
       </div>
 

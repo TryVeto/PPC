@@ -934,9 +934,8 @@ function ConnectionTabs({ connectionId, active }: { connectionId: string; active
 
 function ToolsLoading({ mcpActions = false }: { mcpActions?: boolean }) {
   return (
-    <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground" role="status">
-      <Loader2 className="h-4 w-4 animate-spin" />
-      {mcpActions ? "Loading MCP actions, this may take a minute." : "Loading tools…"}
+      <div className="py-8 text-sm text-muted-foreground" role="status">
+        {mcpActions ? "Loading MCP actions, this may take a minute." : "Loading tools…"}
     </div>
   );
 }
