@@ -2425,7 +2425,7 @@ function StreamlinedIssuesList({
                         showIdentifier={visibleIssueColumnSet.has("id") && availableIssueColumnSet.has("id")}
                         mobileLeading={
                           hasChildren ? (
-                            <button type="button" data-slot="icon-button" onClick={toggleCollapse}>
+                            <button type="button" data-slot="icon-button" aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"} aria-expanded={isExpanded} onClick={toggleCollapse}>
                               <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
                             </button>
                           ) : (
@@ -2441,6 +2441,8 @@ function StreamlinedIssuesList({
                                 type="button"
                                 data-slot="icon-button"
                                 className="relative z-10 hidden w-4 shrink-0 items-center justify-center sm:inline-flex"
+                                aria-label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
+                                aria-expanded={isExpanded}
                                 onClick={toggleCollapse}
                               >
                                 <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />

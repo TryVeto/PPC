@@ -41,6 +41,7 @@ export function ConfirmActionProvider({ children }: { children: ReactNode }) {
       pending.current = null;
     }
     setPrompt(null);
+    bindAccount(client);
     const unsubscribe = client.getQueryCache().subscribe(() => {
       if (pending.current && !pending.current.scope.isCurrentScope()) finish(false);
     });
