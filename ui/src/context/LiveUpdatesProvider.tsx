@@ -1590,6 +1590,12 @@ function invalidateActivityQueries(
   const subtaskParents = Array.isArray(payload.recentSubtaskParentIds)
     ? payload.recentSubtaskParentIds.filter((id): id is string => typeof id === "string") : undefined;
   queryClient.invalidateQueries({ queryKey: queryKeys.activity(companyId) });
+  if (action === "chat_rail.pins_updated") {
+    if (actorId === (currentActor.userId ?? "local-board")) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chatRail(companyId, currentActor.userId) });
+    }
+    return;
+  }
   if (entityType === "issue" && (action === "issue.read_marked" || action === "issue.read_unmarked")) {
     // Audit views show read receipts, while unread state belongs to one person.
     if (entityId) {
@@ -1683,8 +1689,9 @@ function invalidateActivityQueries(
     if (entityId && action?.startsWith("browser.")) refreshTaskBrowsers(queryClient, entityId);
     const chatListKey = queryKeys.agentChats.list(companyId, currentActor.userId);
     const knownChat = entityId && queryClient.getQueryData<Issue[]>(chatListKey)?.some(chat => chat.id === entityId);
+    const knownRailChat = entityId && queryClient.getQueryData<Issue[]>(queryKeys.agentChats.history(companyId, currentActor.userId))?.some(chat => chat.id === entityId);
     const ownChatDelivery = readString(details?.conversationUserId) === (currentActor.userId ?? "local-board");
-    if (knownChat || ownChatDelivery || action === "issue.conversation_opened" && ownActorActivity) {
+    if (knownChat || knownRailChat || ownChatDelivery || action === "issue.conversation_opened" && ownActorActivity) {
       queryClient.invalidateQueries({ queryKey: chatListKey });
       queryClient.invalidateQueries({ queryKey: ["agent-chat", companyId, currentActor.userId] });
     }
