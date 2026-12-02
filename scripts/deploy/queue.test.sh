@@ -133,6 +133,53 @@ echo "deploy queue retries failed probes and reports long waits"
 )
 echo "deploy queue compiler wait checks passed"
 
+# A source export must resolve the exact Sentry optional peer from its own
+# server directory before it is eligible for cutover.
+(
+  checkout="$scratch/release-source"
+  releases="$scratch/releases"
+  mkdir -p "$checkout"/{packages/paperclip-runner/dist/bin,server/src,scripts,ui/dist} "$releases"
+  cp "$scripts/../../server/src/peer-version-check.ts" "$checkout/server/src/"
+  printf '%s\n' '{"type":"module","peerDependencies":{"@sentry/node":"10.1.2"},"peerDependenciesMeta":{"@sentry/node":{"optional":true}}}' > "$checkout/server/package.json"
+  printf '%s\n' '<!doctype html>' > "$checkout/ui/dist/index.html"
+  touch "$checkout/scripts/ensure-plugin-build-deps.mjs" "$checkout/packages/paperclip-runner/dist/bin/paperclip-runnerd"
+  chmod +x "$checkout/packages/paperclip-runner/dist/bin/paperclip-runnerd"
+  git -C "$checkout" init -q
+  git -C "$checkout" add .
+  git -C "$checkout" -c user.name=Fixture -c user.email=fixture@example.test commit -qm fixture
+  sha=$(git -C "$checkout" rev-parse HEAD)
+  pnpm() { [[ "$1" == install ]]; }
+  wait_for_tsc() { :; }
+  npm() {
+    local prefix=$3 package
+    [[ "$1" == install && "$2" == --prefix && "${!#}" == @sentry/node@10.1.2 ]] || return 97
+    package="$prefix/node_modules/@sentry/node"
+    mkdir -p "$package"
+    printf '{"name":"@sentry/node","version":"%s","main":"index.js"}\n' "${fixture_sentry_version:-10.1.2}" > "$package/package.json"
+    printf '%s\n' 'module.exports = {};' > "$package/index.js"
+  }
+  prepare_release "$sha" "$checkout" "$sha"
+  test -f "$releases/$sha/.deploy-ready"
+  if ! (cd "$releases/$sha/server" && node --input-type=module -e 'await import("@sentry/node")'); then
+    echo "Release was marked ready without the server Sentry SDK" >&2
+    exit 1
+  fi
+  (
+    npm() { echo "A prepared release must reuse its qualified SDK" >&2; return 97; }
+    prepare_release "$sha" "$checkout" "$sha"
+  )
+  git -C "$checkout" -c user.name=Fixture -c user.email=fixture@example.test commit -qm 'wrong SDK fixture' --allow-empty
+  wrong_sha=$(git -C "$checkout" rev-parse HEAD)
+  fixture_sentry_version=10.1.3
+  if prepare_release "$wrong_sha" "$checkout" "$sha" > "$scratch/sentry-wrong-version.log" 2>&1; then
+    echo "Release accepted a mismatched Sentry SDK" >&2
+    exit 1
+  fi
+  test ! -f "$releases/$wrong_sha/.deploy-ready"
+  grep -q 'Invalid Sentry SDK' "$scratch/sentry-wrong-version.log"
+)
+echo "deploy release Sentry dependency checks passed"
+
 # A normal cold start has no listener yet and must never invoke the ERR trap.
 (
   set -E
