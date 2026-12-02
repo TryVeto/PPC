@@ -105,14 +105,6 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
     toggleSidebar,
     isMobile,
   } = useSidebar();
-  // Desktop collapse to the icon rail. The design sandbox keeps its own
-  // sidebar and mobile keeps the drawer, so both always read as expanded.
-  const sidebarRailState = useSidebarRailState();
-  const railCollapsed = sidebarRailState.collapsed && !isMobile && !designSandbox;
-  const sidebarRail = useMemo<SidebarRailValue>(
-    () => ({ ...sidebarRailState, collapsed: railCollapsed }),
-    [sidebarRailState, railCollapsed],
-  );
   const { openOnboarding, openQuickAdd, toggleQuickAdd } = useDialogActions();
   const { panelContent, panelVisible, panelShowsArtifact, togglePanelVisible, setPanelVisible } = usePanel();
   // Optional: Layout also renders in harnesses without a ToastProvider.
@@ -153,6 +145,14 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   // Standup lives at the top of the chat list, so its page keeps that list beside it.
   const isStandupRoute = agentChatEnabled && companyPathSegments[0]?.toLowerCase() === "standup";
   const showsChatList = isAgentChatRoute || isStandupRoute;
+  const inAgents = isAgentChatRoute || companyPathSegments[0]?.toLowerCase() === "agents";
+  // Desktop collapse to the icon rail. Mobile and the design sandbox keep their own nav.
+  const sidebarRailState = useSidebarRailState(inAgents);
+  const railCollapsed = sidebarRailState.collapsed && !isMobile && !designSandbox;
+  const sidebarRail = useMemo<SidebarRailValue>(
+    () => ({ ...sidebarRailState, collapsed: railCollapsed }),
+    [sidebarRailState, railCollapsed],
+  );
   // Sessions keeps its filters and list beside the reading pane, like Chat.
   const isSessionsRoute = companyPathSegments[0]?.toLowerCase() === "sessions";
   const desktopAgentChat = !isMobile && isAgentChatRoute;

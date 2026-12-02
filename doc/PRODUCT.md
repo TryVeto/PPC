@@ -56,6 +56,18 @@ recent choices take precedence over the primary; Chat similarly reopens a valid
 recent conversation before falling back to the primary. Opening Chat does not
 start execution. This preference does not change the org chart or permissions.
 
+In Agent Chat, an eyes reaction confirms Paperclip saved a person's message
+for the agent. The reaction clears when the agent replies or the turn ends.
+Messages waiting for the current reply can be canceled while they are queued.
+If a run ends without an answer, the chat shows a stopped notice with links to
+retry the original request or open the run. Chat synchronization retries in
+the background and shows one notice when failures persist.
+
+The Agents chat list shows live work, idle, error, and paused states alongside
+unread message counts. The open chat names the agent and links to its current
+task when available. On desktop, opening Agents folds the workspace nav into
+its icon rail. Leaving Agents restores the prior nav preference.
+
 ### Agent Execution
 
 Agents have an **Advanced** tab for editing their settings across all configuration tabs

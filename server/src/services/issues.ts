@@ -13828,6 +13828,7 @@ export function issueService(db: Db) {
         completionReply?: boolean;
         sourceTrust?: typeof issueComments.$inferInsert.sourceTrust;
         createdAt?: Date | string | null;
+        agentChatReceipt?: boolean;
         clientRequestId?: string;
         /** Server-only channel timeline projection for a reply. */
         channelReplySharedTo?: string;
@@ -13920,6 +13921,9 @@ export function issueService(db: Db) {
           if (existing.body !== redactedBody) throw conflict("Message request ID was already used for different content");
           return existing;
         }
+      }
+      if (options?.metadata?.agentChatReceipt || options?.metadata?.agentChatStopped) {
+        throw forbidden("Agent Chat turn metadata is server-owned");
       }
       if (options?.metadata?.channelReplySharedTo) {
         throw forbidden("Channel reply sharing is server-owned");
@@ -14088,6 +14092,10 @@ export function issueService(db: Db) {
             actor.onBehalfOfUserId,
           )
         : null;
+      const agentChatReceipt = options?.agentChatReceipt && actor.userId && issue.conversationAgentId
+        ? { agentId: issue.conversationAgentId }
+        : undefined;
+      const channelReplySharedTo = options?.channelReplySharedTo;
       const metadata = issueCommentMetadataSchema
         .nullable()
         .parse(
@@ -14096,8 +14104,13 @@ export function issueService(db: Db) {
                 options?.metadata ?? null,
                 options?.authorizationReason,
               )
-            : options?.channelReplySharedTo
-              ? { version: 1, sections: [], channelReplySharedTo: options.channelReplySharedTo }
+            : agentChatReceipt || channelReplySharedTo
+              ? {
+                  version: 1,
+                  sections: [],
+                  ...(agentChatReceipt ? { agentChatReceipt } : {}),
+                  ...(channelReplySharedTo ? { channelReplySharedTo } : {}),
+                }
               : (options?.metadata ?? null),
         );
       let comment: typeof issueComments.$inferSelect | null = null;
@@ -14205,6 +14218,10 @@ export function issueService(db: Db) {
         }));
       }
       if (!comment) throw new Error("Failed to create issue comment");
+      if (authorType === "agent" && issue.conversationAgentId && actor.agentId === issue.conversationAgentId && createdByRun && !options?.proactiveChatMessage) {
+        const { clearAgentChatReceipts } = await import("./agent-conversations.js");
+        await clearAgentChatReceipts(dbOrTx, issue.companyId, issueId, parseObject(createdByRun.contextSnapshot));
+      }
       if (options?.completionReply && actor.agentId && createdByRunId) await acknowledgeChatCompletionReply(dbOrTx, createdByRunId, comment.id);
 
       const boundAttachments: Array<{

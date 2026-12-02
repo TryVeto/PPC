@@ -158,9 +158,9 @@ describe("SimpleFIN client", () => {
 
   it("explains a used token without echoing it", async () => {
     const { fn } = mockFetch(() => new Response("Forbidden", { status: 403 }));
-    const error = await claimSetupToken(SETUP_TOKEN, fn).catch(e => e as Error);
-    expect(error.message).toMatch(/already be used/);
-    expect(error.message).not.toContain(SETUP_TOKEN);
+    const result = claimSetupToken(SETUP_TOKEN, fn);
+    await expect(result).rejects.toThrow(/already be used/);
+    await expect(result).rejects.not.toThrow(SETUP_TOKEN);
   });
 
   it("reads accounts with basic auth taken out of the URL, masks numbers and ties errors to an institution", async () => {
@@ -204,9 +204,9 @@ describe("SimpleFIN client", () => {
 
   it("says when SimpleFIN no longer accepts the connection", async () => {
     const { fn } = mockFetch(() => new Response("", { status: 403 }));
-    const error = await fetchSimplefin(ACCESS_URL, { since: new Date(), fetchImpl: fn }).catch(e => e as Error);
-    expect(error.message).toMatch(/new Setup Token/);
-    expect(error.message).not.toContain(ACCESS_PASS);
+    const result = fetchSimplefin(ACCESS_URL, { since: new Date(), fetchImpl: fn });
+    await expect(result).rejects.toThrow(/new Setup Token/);
+    await expect(result).rejects.not.toThrow(ACCESS_PASS);
   });
 });
 

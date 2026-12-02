@@ -74,6 +74,46 @@ if drain_is_empty <<< "$restartable" ||
 fi
 echo "deploy queue drain response checks passed"
 
+# Run the actual wait loop. A failed request can still write a valid-looking
+# zero, and a malformed response can contain a valid zero after garbage.
+(
+  listener=123
+  store drain "$listener test-drain"
+  drained=$(jq -c '.startedAt = "test-drain"' <<< "$idle")
+  step=0
+  find_listener() { echo "$listener"; }
+  drain_api() {
+    [[ "$#" == 0 && "${drain_query:-}" == '?upgradeReadiness=1' ]] || return 99
+    case "$step" in
+      0) printf '%s\n' "$drained"; return 22 ;;
+      1|2) printf 'null\n%s\n' "$drained" ;;
+      3|4|5) jq -c '.upgradeReadiness.activeRuns = 1' <<< "$drained" ;;
+      6) printf '%s\n' "$drained" ;;
+      *) return 99 ;;
+    esac
+  }
+  sleep() {
+    case "$step" in
+      0) SECONDS=1200 ;;
+      1) grep -q '20 minutes' "$queue/ALERT"; SECONDS=1205 ;;
+      2) SECONDS=1210 ;;
+      3) SECONDS=4815 ;;
+      4|5) SECONDS=$((SECONDS + 5)) ;;
+      *) exit 1 ;;
+    esac
+    step=$((step + 1))
+  }
+  SECONDS=0
+  wait_for_idle > "$scratch/drain.log"
+  [[ "$step" == 6 ]]
+  [[ "$(grep -Ec '^[0-9TZ:-]+ Live run check .* Retrying' "$scratch/drain.log")" == 3 ]]
+  [[ "$(grep -c '^.* Waiting for ' "$scratch/drain.log")" == 2 ]]
+  [[ "$(grep -c '20 minutes' "$queue/ALERT")" == 1 ]]
+  [[ "$(grep -c '60 minutes' "$queue/ALERT")" == 1 ]]
+  grep -q '60 minutes' < <("$scripts/status.sh")
+)
+echo "deploy queue retries failed probes and reports long waits"
+
 # Use real macOS awk with deterministic pgrep and sleep responses.
 (
   pgrep() {
