@@ -9,6 +9,7 @@ import {
   parseInfisicalRef,
 } from "../secrets/infisical-provider.js";
 import { listSecretProviders } from "../secrets/provider-registry.js";
+import * as sentry from "../sentry.js";
 
 // Invented fixtures only. Nothing here is a real Infisical credential or value.
 const SITE = "https://infisical.test.invalid";
@@ -32,7 +33,7 @@ function json(body: unknown, status = 200) {
 }
 
 function harness(options: { env?: Record<string, string | undefined>; routes?: Handler; expiresIn?: number } = {}) {
-  let clock = 1_000_000;
+  let elapsed = 0;
   const calls: Array<{ url: URL; init: RequestInit }> = [];
   const fetch = vi.fn(async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
@@ -50,7 +51,7 @@ function harness(options: { env?: Record<string, string | undefined>; routes?: H
   const provider = createInfisicalProvider({
     fetch,
     env: options.env ?? ENV,
-    now: () => clock,
+    now: () => Date.now() + elapsed,
   });
   return {
     provider,
@@ -59,7 +60,7 @@ function harness(options: { env?: Record<string, string | undefined>; routes?: H
     logins: () => calls.filter((call) => call.url.pathname.endsWith("/universal-auth/login")).length,
     reads: () => calls.filter((call) => call.url.pathname.startsWith("/api/v3/secrets/raw/")).length,
     advance: (ms: number) => {
-      clock += ms;
+      elapsed += ms;
     },
   };
 }
@@ -120,6 +121,83 @@ describe("infisical provider: auth token", () => {
 });
 
 describe("infisical provider: read by reference", () => {
+  it("shares one read and one delayed retry across concurrent consumers of a cold secret", async () => {
+    vi.useFakeTimers();
+    try {
+      let attempts = 0;
+      const h = harness({
+        routes: () => ++attempts === 1
+          ? new Response(null, { status: 429, headers: { "retry-after": "1" } })
+          : json({ secret: { secretValue: VALUE } }),
+      });
+      const { material, externalRef } = await linkAndMaterial(h.provider, "/finance/MERCURY_API_TOKEN");
+      const result = Promise.allSettled([
+        h.provider.resolveVersion({ material, externalRef }),
+        h.provider.resolveVersion({ material, externalRef }),
+      ]);
+      await vi.advanceTimersByTimeAsync(999);
+      const readsBeforeRetry = h.reads();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toEqual([
+        { status: "fulfilled", value: VALUE },
+        { status: "fulfilled", value: VALUE },
+      ]);
+      expect(readsBeforeRetry).toBe(1);
+      expect(h.reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("surfaces a long throttle without making a second read", async () => {
+    const capture = vi.spyOn(sentry, "captureException");
+    const h = harness({
+      routes: () => new Response(VALUE, { status: 429, headers: { "retry-after": "60" } }),
+    });
+    const { material, externalRef } = await linkAndMaterial(h.provider, "/finance/MERCURY_API_TOKEN");
+    try {
+      const resolve = () => h.provider.resolveVersion({ material, externalRef });
+      await expect(resolve()).rejects.toMatchObject({
+        code: "throttled", operation: "resolveVersion", status: 429,
+      });
+      expect(h.reads()).toBe(1);
+      await expect(resolve()).rejects.toMatchObject({ code: "throttled" });
+      expect(h.reads()).toBe(1);
+      expect(capture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        message: "Infisical rate-limited secret reads",
+        sentryFingerprint: ["secret-provider-throttled", "infisical"],
+      }));
+      const [{ stack }] = capture.mock.calls[0] as [Error];
+      expect(stack).not.toContain(VALUE);
+      expect(stack).not.toContain(externalRef);
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
+  it("does not repopulate a cleared reference with a stale in-flight secret", async () => {
+    const oldRead = Promise.withResolvers<Response>();
+    const reading = Promise.withResolvers<void>();
+    let attempts = 0;
+    const h = harness({
+      routes: () => {
+        if (++attempts > 1) return json({ secret: { secretValue: OTHER_VALUE } });
+        reading.resolve();
+        return oldRead.promise;
+      },
+    });
+    const linked = await linkAndMaterial(h.provider, "/finance/MERCURY_API_TOKEN");
+    const resolve = () => h.provider.resolveVersion({ material: linked.material, externalRef: linked.externalRef });
+    const stale = resolve();
+    await reading.promise;
+    h.provider.clearCache({ externalRef: linked.externalRef });
+    await expect(resolve()).resolves.toBe(OTHER_VALUE);
+    oldRead.resolve(json({ secret: { secretValue: VALUE } }));
+    await expect(stale).resolves.toBe(VALUE);
+    await expect(resolve()).resolves.toBe(OTHER_VALUE);
+    expect(h.reads()).toBe(2);
+  });
+
   it("stores only the reference and reads the value at use time", async () => {
     const h = harness();
     const linked = await linkAndMaterial(h.provider, "/finance/MERCURY_API_TOKEN");

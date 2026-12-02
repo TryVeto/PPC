@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { unprocessable } from "../errors.js";
+import { captureException } from "../sentry.js";
 import type {
   PreparedSecretVersion,
   RemoteSecretListResult,
@@ -30,6 +31,9 @@ const DEFAULT_SITE_URL = "https://app.infisical.com";
 const DEFAULT_ENVIRONMENT = "prod";
 const DEFAULT_SECRET_PATH = "/";
 const REQUEST_TIMEOUT_MS = 15_000;
+const DEFAULT_READ_RETRY_MS = 1_000;
+const MAX_READ_RETRY_MS = 5_000;
+const THROTTLE_REPORT_INTERVAL_MS = 60_000;
 const VALUE_CACHE_TTL_MS = 5 * 60_000;
 /** Refresh the access token this long before Infisical says it expires. */
 const TOKEN_EXPIRY_SKEW_MS = 60_000;
@@ -285,8 +289,16 @@ interface CachedToken {
 }
 
 interface CachedValue {
+  credentialKey: string;
   value: string;
   expiresAt: number;
+}
+
+function readRetryDelayMs(response: Response, now: number): number {
+  const retryAfter = response.headers.get("retry-after")?.trim() ?? "";
+  if (/^\d+$/.test(retryAfter)) return Math.max(DEFAULT_READ_RETRY_MS, Number(retryAfter) * 1_000);
+  const date = Date.parse(retryAfter);
+  return Number.isFinite(date) ? Math.max(DEFAULT_READ_RETRY_MS, date - now) : DEFAULT_READ_RETRY_MS;
 }
 
 export interface InfisicalProviderOptions {
@@ -308,8 +320,21 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
   const valueTtlMs = options.valueTtlMs ?? VALUE_CACHE_TTL_MS;
 
   let token: CachedToken | null = null;
-  let pendingLogin: Promise<string> | null = null;
+  let pendingLogin: { credentialKey: string; result: Promise<string> } | null = null;
   const values = new Map<string, CachedValue>();
+  const pendingReads = new Map<string, { credentialKey: string; result: Promise<string> }>();
+  let readThrottle: { credentialKey: string; until: number } | null = null;
+  let lastReadThrottleReport = -Infinity;
+
+  function invalidateReads(ref?: string) {
+    if (ref) {
+      values.delete(ref);
+      pendingReads.delete(ref);
+    } else {
+      values.clear();
+      pendingReads.clear();
+    }
+  }
 
   function loadConfig() {
     return loadInfisicalEnvConfig(env());
@@ -323,8 +348,8 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
   async function login(config: InfisicalEnvConfig): Promise<string> {
     const key = credentialKey(config);
     if (token && token.key === key && token.expiresAt > now()) return token.accessToken;
-    if (pendingLogin) return pendingLogin;
-    pendingLogin = (async () => {
+    if (pendingLogin?.credentialKey === key) return pendingLogin.result;
+    const result: Promise<string> = (async () => {
       let response: Response;
       try {
         response = await doFetch(`${config.siteUrl}/api/v1/auth/universal-auth/login`, {
@@ -344,19 +369,22 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
       if (!accessToken) throw providerError("auth.login", 502);
       const expiresInSec = typeof body?.expiresIn === "number" && body.expiresIn > 0 ? body.expiresIn : 300;
       const lifetimeMs = expiresInSec * 1000;
-      token = {
-        key,
-        accessToken,
-        expiresAt: now() + Math.max(lifetimeMs - TOKEN_EXPIRY_SKEW_MS, lifetimeMs / 2),
-      };
+      if (pendingLogin?.result === result) {
+        token = {
+          key,
+          accessToken,
+          expiresAt: now() + Math.max(lifetimeMs - TOKEN_EXPIRY_SKEW_MS, lifetimeMs / 2),
+        };
+      }
       return accessToken;
     })().finally(() => {
-      pendingLogin = null;
+      if (pendingLogin?.result === result) pendingLogin = null;
     });
-    return pendingLogin;
+    pendingLogin = { credentialKey: key, result };
+    return result;
   }
 
-  /** Authenticated request; on 401 the token is dropped and the call is retried once. */
+  /** Authenticated request; refresh an expired token once, and retry a briefly throttled secret read once. */
   async function api(
     config: InfisicalEnvConfig,
     operation: string,
@@ -365,8 +393,14 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
   ): Promise<unknown> {
     const url = new URL(`${config.siteUrl}${path}`);
     for (const [name, value] of Object.entries(init.query ?? {})) url.searchParams.set(name, value);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const readCredentials = operation === "resolveVersion" ? credentialKey(config) : null;
+    let refreshedToken = false;
+    let retriedThrottle = false;
+    for (;;) {
       const accessToken = await login(config);
+      if (readThrottle && readThrottle.credentialKey === readCredentials && now() < readThrottle.until) {
+        throw providerError(operation, 429);
+      }
       let response: Response;
       try {
         response = await doFetch(url.toString(), {
@@ -382,16 +416,39 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
       } catch (error) {
         throw providerError(operation, null, error);
       }
-      if (response.status === 401 && attempt === 0) {
-        token = null;
+      if (response.status === 401 && !refreshedToken) {
+        if (token?.accessToken === accessToken) token = null;
+        refreshedToken = true;
         continue;
+      }
+      if (response.status === 429 && readCredentials) {
+        const receivedAt = now();
+        const delayMs = readRetryDelayMs(response, receivedAt);
+        const until = receivedAt + delayMs;
+        if (readThrottle?.credentialKey !== readCredentials || readThrottle.until < until) {
+          readThrottle = { credentialKey: readCredentials, until };
+        }
+        if (receivedAt - lastReadThrottleReport >= THROTTLE_REPORT_INTERVAL_MS) {
+          lastReadThrottleReport = receivedAt;
+          // Capture at the provider boundary so reporting works even if no run
+          // reaches finalization. The exception contains only fixed labels.
+          captureException(Object.assign(new Error("Infisical rate-limited secret reads"), {
+            sentryFingerprint: ["secret-provider-throttled", "infisical"],
+            sentryTags: { secret_provider: "infisical", error_code: "throttled" },
+          }));
+        }
+        if (!retriedThrottle && delayMs <= MAX_READ_RETRY_MS) {
+          retriedThrottle = true;
+          void response.body?.cancel().catch(() => undefined);
+          await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
       }
       if (!response.ok) throw providerError(operation, response.status);
       return response.json().catch(() => {
         throw providerError(operation, 502);
       });
     }
-    throw providerError(operation, 401);
   }
 
   function scopeQuery(ref: Pick<InfisicalSecretRef, "projectId" | "environment" | "secretPath">) {
@@ -400,16 +457,27 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
 
   async function readValue(config: InfisicalEnvConfig, ref: InfisicalSecretRef): Promise<string> {
     const cacheKey = formatInfisicalRef(ref);
+    const credentials = credentialKey(config);
     const cached = values.get(cacheKey);
-    if (cached && cached.expiresAt > now()) return cached.value;
+    if (cached?.credentialKey === credentials && cached.expiresAt > now()) return cached.value;
     values.delete(cacheKey);
-    const body = (await api(config, "resolveVersion", `/api/v3/secrets/raw/${encodeURIComponent(ref.key)}`, {
+    const pending = pendingReads.get(cacheKey);
+    if (pending?.credentialKey === credentials) return pending.result;
+    const result: Promise<string> = api(config, "resolveVersion", `/api/v3/secrets/raw/${encodeURIComponent(ref.key)}`, {
       query: scopeQuery(ref),
-    })) as { secret?: { secretValue?: unknown } } | null;
-    const value = body?.secret?.secretValue;
-    if (typeof value !== "string") throw providerError("resolveVersion", 502);
-    values.set(cacheKey, { value, expiresAt: now() + valueTtlMs });
-    return value;
+    }).then((body) => {
+      const value = (body as { secret?: { secretValue?: unknown } } | null)?.secret?.secretValue;
+      if (typeof value !== "string") throw providerError("resolveVersion", 502);
+      // A rotation or explicit refresh can invalidate an in-flight read.
+      if (pendingReads.get(cacheKey)?.result === result) {
+        values.set(cacheKey, { credentialKey: credentials, value, expiresAt: now() + valueTtlMs });
+      }
+      return value;
+    }).finally(() => {
+      if (pendingReads.get(cacheKey)?.result === result) pendingReads.delete(cacheKey);
+    });
+    pendingReads.set(cacheKey, { credentialKey: credentials, result });
+    return result;
   }
 
   function requireWrites(config: InfisicalEnvConfig) {
@@ -442,7 +510,7 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
         type: "shared",
       },
     });
-    values.delete(formatInfisicalRef(ref));
+    invalidateReads(formatInfisicalRef(ref));
   }
 
   function writtenVersion(ref: InfisicalSecretRef, value: string, source: InfisicalMaterial["source"]): PreparedSecretVersion {
@@ -504,8 +572,9 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
       writesAllowed: config.allowWrite,
     };
     // A health check is also the refresh path: it drops cached values and the token.
-    values.clear();
+    invalidateReads();
     token = null;
+    pendingLogin = null;
     try {
       await login(config);
     } catch (error) {
@@ -648,9 +717,11 @@ export function createInfisicalProvider(options: InfisicalProviderOptions = {}):
     healthCheck,
     clearCache(input) {
       const ref = input?.externalRef?.trim();
-      if (ref) values.delete(ref);
-      else values.clear();
-      if (input?.includeToken ?? !ref) token = null;
+      invalidateReads(ref);
+      if (input?.includeToken ?? !ref) {
+        token = null;
+        pendingLogin = null;
+      }
     },
   };
 }
