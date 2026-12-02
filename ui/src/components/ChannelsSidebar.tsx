@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { StarToggle } from "./StarToggle";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Bookmark, Compass, Hash, Inbox, Plus, SquarePlus } from "lucide-react";
-import type { Agent, Channel, ChannelThreadsInboxCursor } from "@paperclipai/shared";
+import { Bookmark, Compass, Hash, Inbox, Plus, SquarePlus, UsersRound } from "lucide-react";
+import type { Agent, AgentRoom, Channel, ChannelThreadsInboxCursor } from "@paperclipai/shared";
+import { ChannelLoadError, ChannelSkeleton } from "./channel-workspace/ChannelStates";
 import { Kbd } from "@/components/Kbd";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { Button } from "@/components/ui/button";
@@ -137,6 +138,7 @@ export function ChannelsSidebar({
   channelsFirst = false,
   onNavigate,
   viewerId,
+  channelLoading, channelError, retryChannels, rooms, roomsLoading, roomsError, retryRooms, roomId, directRef, conference, conferenceSelected,
 }: {
   companyId: string;
   channels: Channel[];
@@ -150,6 +152,17 @@ export function ChannelsSidebar({
   channelsFirst?: boolean;
   viewerId?: string | null;
   onNavigate?: () => void;
+  channelLoading?: boolean;
+  channelError?: unknown;
+  retryChannels?: () => void;
+  rooms?: AgentRoom[];
+  roomsLoading?: boolean;
+  roomsError?: unknown;
+  retryRooms?: () => void;
+  roomId?: string;
+  directRef?: string;
+  conference?: boolean;
+  conferenceSelected?: boolean;
 }) {
   const navigate = useNavigate();
   const joined = channels.filter((c) => c.joined);
@@ -161,13 +174,14 @@ export function ChannelsSidebar({
       (section === "threads" && !selectedId) || section === "chats" ? "flex w-full" : "hidden",
       ),
     )}>
+      {channelsFirst && <h1 className="channel-sidebar-title">Channels</h1>}
       <nav aria-label="Channel views" className="mb-2 flex shrink-0 gap-1">
-        <Link to="/channels/chats" onClick={onNavigate} aria-current={section !== "threads"} className={rowButton}>Chats</Link>
+        <Link to={channelsFirst ? "/channels" : "/channels/chats"} onClick={onNavigate} aria-current={!roomId && !directRef && !conferenceSelected && section !== "threads"} className={rowButton}>Chats</Link>
         <Link to="/channels/threads" onClick={onNavigate} aria-current={section === "threads"} className={rowButton}>Threads</Link>
       </nav>
       {section === "threads" ? <ThreadsInbox companyId={companyId} selectedId={selectedId} onNavigate={onNavigate} /> : (
         <div className="flex min-h-0 flex-col overflow-y-auto">
-          <button
+          {!channelsFirst && <button
             type="button"
             onClick={() => { onNewThread(); onNavigate?.(); }}
             className="flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-[15px] font-medium hover:bg-accent active:scale-[0.97]"
@@ -175,7 +189,7 @@ export function ChannelsSidebar({
             <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"><Plus className="size-[13px]" /></span>
             New thread
             <Kbd reveal keys="N" />
-          </button>
+          </button>}
           <button type="button" aria-current={section === "unread" || section === "chats"} onClick={() => { navigate("/channels/unread"); onNavigate?.(); }} className={cn(rowButton, "mt-2")}>
             <Inbox className="size-[17px]" />Unread
             {unreadCount > 0 ? <span className="ml-auto text-xs tabular-nums text-muted-foreground">{unreadCount}</span> : null}
@@ -190,6 +204,10 @@ export function ChannelsSidebar({
           <button type="button" aria-current={section === "browse"} onClick={() => { navigate("/channels/browse"); onNavigate?.(); }} className={rowButton}>
             <Compass className="size-[17px]" />Browse channels
           </button>
+          {channelsFirst && channelLoading && <ChannelSkeleton label="Loading channels" />}
+          {channelsFirst && channelError != null && retryChannels && <ChannelLoadError label="channels" error={channelError} retry={retryChannels} />}
+          {channelsFirst && roomsLoading && <ChannelSkeleton label="Loading rooms" />}
+          {channelsFirst && roomsError != null && retryRooms && <ChannelLoadError label="rooms" error={roomsError} retry={retryRooms} />}
           {channelsFirst ? (
             <ChannelRows key={starsKey ?? companyId} starsKey={starsKey} channels={joined}
               currentChannelId={currentChannelId} onNavigate={onNavigate} />
@@ -211,21 +229,32 @@ export function ChannelsSidebar({
               );
             })}
           </div>}
+          {channelsFirst && (rooms?.length || conference) ? <>
+            <h2 className="mt-4 px-2.5 pb-1.5 text-(length:--channels-first-type-micro) font-medium text-muted-foreground">Rooms</h2>
+            {conference && <Link to="/board-chat" className={rowButton} aria-current={conferenceSelected} onClick={onNavigate}>
+              <UsersRound className="size-4 shrink-0" />Conference room
+            </Link>}
+            {rooms?.map((room) => <Link key={room.id} to={`/rooms/${room.id}`} aria-current={room.id === roomId}
+              className={rowButton} onClick={onNavigate}>
+              <UsersRound className="size-4 shrink-0" /><span className="truncate">{room.name}</span>
+            </Link>)}
+          </> : null}
           {agents.length > 0 && (
             <>
               <h2 className="mt-4 px-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Agents</h2>
               {agents.map(agent => {
                 const reason = agentChatUnavailableReason(agent);
                 return (
-                  <Link key={agent.id} to={`/chats/${agentRouteRef(agent)}`} onClick={onNavigate} className={cn(rowButton, "shrink-0")}>
+                  <Link key={agent.id} to={`/chats/${agentRouteRef(agent)}`} onClick={onNavigate} className={cn(rowButton, "shrink-0")}
+                    aria-current={channelsFirst ? directRef === agentRouteRef(agent) || directRef === agent.id : undefined}>
                     <AgentAvatar agent={agent} size={20} />
                     <span className="truncate">{agent.name}</span>
-                    <span
+                    {!channelsFirst && <span
                       role="img"
                       aria-label={reason ? "Unavailable" : "Available"}
                       title={reason ?? "Available"}
                       className={cn("ml-auto size-1.5 shrink-0 rounded-full", reason ? "bg-muted-foreground" : "bg-(--status-task-done)")}
-                    />
+                    />}
                   </Link>
                 );
               })}

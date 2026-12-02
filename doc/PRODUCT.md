@@ -528,6 +528,19 @@ hide that sidebar. The command palette keeps Sessions and the secondary pages
 available. Channel stars in this layout are saved in the current browser for the
 signed-in person and company.
 
+Open channel threads, tasks, sessions, and files beside the conversation. The
+channel URL keeps the open panes and the selected pane, including through
+reload and Back. On a phone, use Back to return to the conversation. Use
+Command+Period (Control+Period elsewhere) to show or hide the work pane.
+
+Channel work comes from tasks linked to the conversation and their direct
+subtasks. The Scheduled view uses scheduled task checks and retries, plus loops
+associated with those tasks. In Make, This task follows the selected task pane.
+Archived shows files from tasks archived in your Inbox. Channel settings show
+the description, the agents available in that conversation, and linked loops.
+Rooms, direct agent chats, and the Conference Room keep their existing URLs and
+appear alongside Channels when the layout is enabled.
+
 ### Slack task progress
 
 Slack threads reuse one editable progress message for each active run. Native

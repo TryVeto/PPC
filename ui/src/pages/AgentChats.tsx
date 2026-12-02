@@ -9,22 +9,23 @@ import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useAgentChatNavigation, useOpenAgentChat } from "@/hooks/useAgentChatNavigation";
 import { useWorkingAgentIds } from "@/hooks/useCompanyLiveRuns";
 import { recordedAgentChatIssueId, useRecentAgentChats } from "@/lib/recent-agent-chats";
-import { Link, useNavigate } from "@/lib/router";
+import { Link, useLocation, useNavigate } from "@/lib/router";
 import { agentRouteRef } from "@/lib/utils";
 
-export function AgentChats() {
+export function AgentChats({ embedded = false }: { embedded?: boolean } = {}) {
   const { setBreadcrumbs } = useBreadcrumbs();
   const { companyId, userId, enabled, loaded, agents, chats, session } = useAgentChatNavigation();
-  useEffect(() => setBreadcrumbs([{ label: "Agents" }]), [setBreadcrumbs]);
+  useEffect(() => { if (!embedded) setBreadcrumbs([{ label: "Agents" }]); }, [setBreadcrumbs, embedded]);
   return <AgentChatsContent key={`${companyId}:${userId}`} companyId={companyId} userId={userId}
-    enabled={enabled} loaded={loaded} agents={agents} chats={chats} session={session} />;
+    enabled={enabled} loaded={loaded} agents={agents} chats={chats} session={session} embedded={embedded} />;
 }
 
-function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, session }: Pick<ReturnType<typeof useAgentChatNavigation>, "companyId" | "userId" | "enabled" | "loaded" | "agents" | "chats" | "session">) {
+function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, session, embedded }: Pick<ReturnType<typeof useAgentChatNavigation>, "companyId" | "userId" | "enabled" | "loaded" | "agents" | "chats" | "session"> & { embedded: boolean }) {
   const workingAgentIds = useWorkingAgentIds(companyId);
   const primary = usePrimaryAgentPresentation(companyId);
   const openChat = useOpenAgentChat(companyId, userId);
   const navigate = useNavigate();
+  const location = useLocation();
   const recentIds = useRecentAgentChats(companyId ?? "", userId);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -58,8 +59,8 @@ function AgentChatsContent({ companyId, userId, enabled, loaded, agents, chats, 
     && agents.isFetched && session.isFetched && !primary?.loading && primaryAgent
     ? `/chats/${encodeURIComponent(agentRouteRef(primaryAgent))}` : undefined);
   useEffect(() => {
-    if (entryPath) navigate(entryPath, { replace: true });
-  }, [navigate, entryPath]);
+    if (entryPath) navigate(embedded ? entryPath + location.search + location.hash : entryPath, { replace: true, state: location.state });
+  }, [navigate, entryPath, embedded, location.search, location.hash, location.state]);
   if (!loaded) return <p role="status" className="text-sm text-muted-foreground">Loading chat…</p>;
   if (!enabled) return <p className="text-sm text-muted-foreground">Agent Chat is off for this instance. An administrator can enable it in <Link className="underline underline-offset-4" to="/company/settings/instance/experimental#experimental-enableAgentChat">Experimental settings</Link>. Your workspace preference does not change Chat availability.</p>;
   if (!companyId) return <p className="text-sm text-muted-foreground">Select a company to start a conversation.</p>;

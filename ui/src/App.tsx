@@ -384,8 +384,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
           <Route path="issues/recent" element={<Navigate to="/issues" replace />} />
         </>
       )}
-      <Route path="chats" element={<AgentChats />} />
-      <Route path="chats/:agentRef" element={<AgentChat />} />
+      <Route path="chats" element={channelsFirst ? <Channels projection="direct" /> : <AgentChats />} />
+      <Route path="chats/:agentRef" element={channelsFirst ? <Channels projection="direct" /> : <AgentChat />} />
       <Route path="sessions/:issueId?" element={<Sessions />} />
       <Route path="issues/:issueId" element={<IssueDetail />} />
       {import.meta.env.DEV ? (
@@ -463,8 +463,9 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
           flag is off. The board-level `artifacts` mount below is the new
           conference-room one; the master-level mount above it still serves
           `/artifacts` in both modes. */}
+      {channelsFirst && <Route path="board-chat" element={<Channels projection="conference" />} />}
       <Route element={<ConferenceRoomChatGate />}>
-        <Route path="board-chat" element={<BoardChat />} />
+        {!channelsFirst && <Route path="board-chat" element={<BoardChat />} />}
         <Route path="artifacts" element={<Artifacts />} />
       </Route>
       {/* Task chat dev harness — dev builds only. */}
@@ -473,8 +474,8 @@ function boardRoutes(streamlinedUiEnabled: boolean, combinedInboxTasksEnabled: b
       ) : null}
       <Route path="decisions" element={<WhatNeedsMe />} />
       <Route path="standup" element={<Standup />} />
-      <Route path="rooms" element={<AgentRooms />} />
-      <Route path="rooms/:roomId" element={<AgentRooms />} />
+      <Route path="rooms" element={channelsFirst ? <Channels projection="rooms" /> : <AgentRooms />} />
+      <Route path="rooms/:roomId" element={channelsFirst ? <Channels projection="rooms" /> : <AgentRooms />} />
       <Route path="channels" element={<Channels />} />
       <Route path="channels/:section" element={<Channels />} />
       <Route path="channels/:section/:id" element={<Channels />} />

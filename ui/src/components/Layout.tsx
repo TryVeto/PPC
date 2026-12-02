@@ -160,10 +160,10 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
   const isSessionsRoute = companyPathSegments[0]?.toLowerCase() === "sessions";
   const channelsFirst = useChannelsFirstLayout() && !designSandbox;
   const section = channelsFirst ? channelsFirstSection(companyPathSegments) : null;
-  const channelsSidebarInPage = section === "channels" && companyPathSegments[0]?.toLowerCase() === "channels";
+  const channelsSidebarInPage = section === "channels" && ["channels", "rooms", "chats", "board-chat"].includes(companyPathSegments[0]?.toLowerCase() ?? "");
   const channelsFirstSidebar = useChannelsFirstSidebar(section);
   const channelsFirstSessions = channelsFirst && isSessionsRoute;
-  const desktopAgentChat = !isMobile && isAgentChatRoute;
+  const desktopAgentChat = !isMobile && isAgentChatRoute && !channelsSidebarInPage;
   const measureChatSpace = desktopAgentChat && panelVisible && panelContent != null && panelShowsArtifact;
   const chatAreaRef = useRef<HTMLDivElement>(null);
   const [chatListTooWide, setChatListTooWide] = useState(false);
@@ -670,7 +670,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
             )}
           >
             <StandaloneBrowserControls mobile={isMobile} />
-            <BreadcrumbBar showPropertiesToggle={isAgentChatRoute} toolbarAction={chatListCollapsed ? <AgentConversationsSidebar compact /> : undefined} />
+            <BreadcrumbBar showPropertiesToggle={isAgentChatRoute && !channelsSidebarInPage} toolbarAction={chatListCollapsed ? <AgentConversationsSidebar compact /> : undefined} />
             {(!channelsFirst || !section) && mobileContextualNav}
           </div>
           <div className={cn(
@@ -706,6 +706,7 @@ export function Layout({ sidebarSections }: { sidebarSections?: ReactNode }) {
               <main
               id="main-content"
               data-session-strip-main={channelsFirstSessions || undefined}
+              data-channel-workspace-main={channelsSidebarInPage || undefined}
               ref={mainContentRef}
               tabIndex={-1}
               // Publish the pinned-composer bottom offset to descendants
