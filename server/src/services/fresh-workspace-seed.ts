@@ -133,7 +133,6 @@ export async function materializeFreshWorkspaceSeed(input: {
         const { code, signal, killed } = error as ExecFileException;
         const elapsedMs = Math.round(performance.now() - cloneStartedAt);
         const exitCode = typeof code === "number" ? code : "none";
-        // A signal alone does not establish that the child reached its deadline.
         throw new Error(`Fresh workspace Git clone failed\nelapsed_ms=${elapsedMs} deadline_ms=${gitOptions.timeout} `
           + `exit_code=${exitCode} signal=${signal ?? "none"} killed=${killed === true}\n${error.message}`, { cause: error });
       }
