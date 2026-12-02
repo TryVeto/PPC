@@ -8,6 +8,7 @@ import type { LiveEvent } from "@paperclipai/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../lib/queryKeys";
 import { isLiveReconciledQuery } from "../lib/live-reconcile";
+import { clearNotifications, getNotifications } from "../lib/notifications";
 
 const { pushToast, companySelection } = vi.hoisted(() => ({
   pushToast: vi.fn(() => "toast-id"),
@@ -137,6 +138,7 @@ describe("LiveUpdatesProvider socket run notification scope", () => {
 
   beforeEach(() => {
     pushToast.mockClear();
+    clearNotifications("company-1");
     companySelection.id = "company-1";
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     queryClient.setQueryData(queryKeys.auth.session, { user: { id: "viewer" }, session: { id: "session", userId: "viewer" } });
@@ -214,6 +216,46 @@ describe("LiveUpdatesProvider socket run notification scope", () => {
       action: { label: "View task", href: "/issues/PAP-1234" },
     }));
   });
+
+  it.each(["visible without focus", "top-level identifier", "core task cache"])(
+    "keeps the open task's reply out of the toast viewport with %s",
+    async (scenario) => {
+      if (scenario !== "visible without focus") {
+        const issue = queryClient.getQueryData(queryKeys.issues.detail("PAP-204"));
+        queryClient.removeQueries({ queryKey: queryKeys.issues.detail("PAP-204") });
+        if (scenario === "core task cache") {
+          queryClient.setQueryData([...queryKeys.issues.detail("PAP-204"), "core"], issue);
+        }
+      } else {
+        vi.mocked(document.hasFocus).mockReturnValue(false);
+      }
+      await receiveStatus({ runId: "setup", agentId: "other-agent", status: "running" });
+      await reactAct(async () => sockets[0]!.onmessage!(new MessageEvent("message", {
+        data: JSON.stringify({
+          id: 99,
+          companyId: "company-1",
+          type: "activity.logged",
+          createdAt: "2026-09-09T18:00:00.000Z",
+          toastEligible: true,
+          payload: {
+            entityType: "issue",
+            entityId: "root",
+            action: "issue.comment_added",
+            actorType: "agent",
+            actorId: "parent-agent",
+            issueTitle: "Open task",
+            ...(scenario !== "core task cache" && { issueIdentifier: "PAP-204" }),
+            notificationDetails: { commentId: "comment-1", bodySnippet: "Reply in the open task" },
+          },
+        }),
+      })));
+
+      expect(pushToast).not.toHaveBeenCalled();
+      expect(getNotifications("company-1")).toEqual([
+        expect.objectContaining({ category: "comment", read: scenario !== "visible without focus" }),
+      ]);
+    },
+  );
 
   it("keeps generic agent errors quiet even with eligibility metadata", async () => {
     await receiveStatus({ runId: "setup", agentId: "other-agent", status: "running" });

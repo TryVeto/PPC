@@ -444,7 +444,10 @@ function resolveVisibleIssueRouteContext(
     if (!conversation) return null;
     issueRef = conversation.id;
   }
-  const issue = queryClient.getQueryData<Issue>(queryKeys.issues.detail(issueRef)) ?? null;
+  const detailKey = queryKeys.issues.detail(issueRef);
+  const issue = queryClient.getQueryData<Issue>(detailKey)
+    ?? queryClient.getQueryData<Issue>([...detailKey, "core"])
+    ?? null;
   const issueRefs = new Set<string>([issueRef]);
   if (issue?.id) issueRefs.add(issue.id);
   if (issue?.identifier) issueRefs.add(issue.identifier);
@@ -557,10 +560,10 @@ function shouldSuppressActivityToastForVisibleIssue(
   );
   if (!context) return false;
 
-  return overlaps(
-    context.subtreeIssueRefs,
-    buildIssueRefsForPayload(entityId, readRecord(payload.details)),
-  );
+  const refs = buildIssueRefsForPayload(entityId, readRecord(payload.details));
+  const identifier = readString(payload.issueIdentifier);
+  if (identifier) refs.add(identifier);
+  return overlaps(context.subtreeIssueRefs, refs);
 }
 
 function shouldSuppressRunStatusToastForVisibleIssue(
@@ -2335,14 +2338,17 @@ function handleLiveEvent(
         currentActor,
       ) : null) ?? buildJoinRequestToast(payload);
     if (toast) {
-      const visible = shouldSuppressActivityToastForVisibleIssue(
+      const page = getPageVisibility();
+      // A side-by-side window can still show the reply without having focus.
+      const suppressToast = shouldSuppressActivityToastForVisibleIssue(
         queryClient,
         pathname,
         payload,
+        { isForegrounded: action === "issue.comment_added" ? page.visible : page.focused },
       );
       const category = activityNotificationCategory(action);
-      if (category) recordNotification(expectedCompanyId, category, toast, { read: visible });
-      if (!visible) gatedPushToast(gate, pushToast, `activity:${action ?? "unknown"}`, toast);
+      if (category) recordNotification(expectedCompanyId, category, toast, { read: suppressToast && page.focused });
+      if (!suppressToast) gatedPushToast(gate, pushToast, `activity:${action ?? "unknown"}`, toast);
     }
   }
 }
