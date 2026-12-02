@@ -596,7 +596,7 @@ export function OrgChart() {
               <Card
                 key={node.id}
                 data-org-card
-                className="block absolute py-0 hover:border-foreground/20 transition-(--tp-box-shadow-border-color) duration-150 cursor-pointer select-none"
+                className="clickable-card block absolute py-0 hover:border-foreground/20 cursor-pointer select-none"
                 style={{
                   left: node.x,
                   top: node.y,

@@ -52,6 +52,34 @@
     .button-press:where(button, [role="button"]):not(:disabled, [aria-disabled="true"], [aria-disabled="true"] *, [draggable="true"], [data-reorderable="true"]):active {
       scale: var(--motion-button-press-scale);
     }
+
+    .clickable-card {
+      transition: background-color var(--motion-duration-fast),
+        border-color var(--motion-duration-fast),
+        opacity var(--motion-duration-fast),
+        translate var(--motion-card-hover) var(--motion-ease-out-expo),
+        box-shadow var(--motion-card-hover) var(--motion-ease-out-expo);
+    }
+
+    @media (hover: hover) {
+      .clickable-card:not(:disabled, [aria-disabled="true"]):hover {
+        translate: 0 calc(-1 * var(--card-hover-lift));
+        @apply shadow-md;
+      }
+
+      /* Keep the resting bottom edge clickable while the card lifts. */
+      .clickable-card:not(:disabled, [aria-disabled="true"]):hover::after {
+        position: absolute;
+        inset-inline: 0;
+        inset-block-start: 100%;
+        block-size: calc(var(--card-hover-lift) + var(--sz-1px));
+        content: "";
+      }
+    }
+  }
+
+  .clickable-card {
+    position: relative;
   }
 }
 
@@ -553,6 +581,9 @@
   --motion-duration-base: 240ms;
   --motion-duration-slow: 360ms;
   --motion-duration-deliberate: 520ms;
+
+  --motion-card-hover: min(var(--motion-duration-fast), 300ms);
+  --card-hover-lift: calc(var(--spacing) / 2);
 
   /* State/component-scoped — grouped for the tweak panel (tunable) */
   --motion-marker-enter: var(--motion-duration-base);
@@ -5947,10 +5978,9 @@ html:has(.design-proposal-theme) .agent-markdown-name-field [data-slot="input"],
 }
 
 :root { --org-card-filtered-opacity: 0.12; }
-.org-chart-agent-card { transition: opacity var(--motion-duration-fast), border-color var(--motion-duration-fast), box-shadow var(--motion-duration-fast); }
 .org-chart-agent-card[data-filter-match="false"], .org-reporting-edge[data-filter-match="false"] { opacity: var(--org-card-filtered-opacity); }
 .org-reporting-edge { transition: opacity var(--motion-duration-fast); }
-@media (prefers-reduced-motion: reduce) { .org-chart-agent-card, .org-reporting-edge { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .org-reporting-edge { transition: none; } }
 
 /* Mobile-only collection and agent layouts; desktop composition is unchanged. */
 @media (width < 48rem) {
