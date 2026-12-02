@@ -67,7 +67,7 @@ export async function assertAgentIssueDelete(db: Db, companyId: string, issueId:
 }
 
 const normalize = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_");
-const financialConnectors = new Set(["stripe", "mercury", "finance", "finances", "paypal", "square", "shopify", "google_ads", "meta_ads", "wallet"]);
+const financialConnectors = new Set(["stripe", "mercury", "finance", "finances", "paypal", "square", "shopify", "google_ads", "meta_ads", "wallet", "1password"]);
 const financialReads = new Set([
   "stripe:list_customers", "stripe:list_products", "stripe:list_prices", "stripe:list_invoices", "stripe:list_payment_intents",
   "stripe:list_subscriptions", "stripe:list_disputes", "stripe:retrieve_balance", "stripe:search_stripe_resources",
