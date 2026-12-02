@@ -951,6 +951,7 @@ export function CommandPalette() {
     >
       <DialogContent
         showCloseButton={false}
+        disableMotion
         className="gap-0 overflow-hidden rounded-xl border-transparent bg-(--rf-raised) p-0 shadow-(--rf-overlay-shadow) sm:max-w-(--sz-680px) md:top-(--sz-120px) md:translate-y-0"
         data-testid="command-palette"
       >

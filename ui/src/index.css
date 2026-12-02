@@ -1770,6 +1770,11 @@ html:has(.paperclip-app-shell[data-keyboard-open="true"] [data-classic-task-shel
   transition: max-width 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+[data-dialog-motion="none"] {
+  animation: none;
+  transition: none;
+}
+
 /* ---------------------------------------------------------------------------
    Motion tokens
    ---------------------------------------------------------------------------
