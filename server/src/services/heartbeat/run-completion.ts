@@ -1563,12 +1563,14 @@ export function createHeartbeatRunCompletion(db: Db, dependencies: HeartbeatRunC
       }
       // Another retry that took over after a failed storage wait keeps the promise.
       await settleStorageWaitMessage(livenessRun, fallbackRetry?.outcome === "scheduled" ? fallbackRetry : storageWait, err);
+      const conversationSettled = fallbackRetry?.outcome !== "scheduled" && storageWait?.outcome !== "scheduled"
+        && await settleConversationTurn(db, livenessRun);
       await releaseIssueExecutionAndPromote(livenessRun, {
         // Native recovery owns the original heartbeat run through
         // exhaustion. Once its durable coordinator has classified a
         // terminal failure, generic issue recovery must not create a
         // replacement retryOfRunId chain for the same provider work.
-        suppressImmediateRecovery: nativeTerminalFailureCode !== null || storageWait?.outcome === "scheduled"
+        suppressImmediateRecovery: conversationSettled || nativeTerminalFailureCode !== null || storageWait?.outcome === "scheduled"
           || storageWait?.outcome === "retry_exhausted" || nativePreDispatchRetry?.outcome === "scheduled",
       });
       await handleIssueReviewPathDisposition(livenessRun);
@@ -1972,8 +1974,12 @@ export function createHeartbeatRunCompletion(db: Db, dependencies: HeartbeatRunC
         }
       }
       await settleStorageWaitMessage(livenessRun, storageWait, outerErr);
+      const conversationSettled = !setupRetryScheduled && await settleConversationTurn(db, livenessRun).catch((error) => {
+        logger.warn({ err: error, runId }, "Could not settle failed conversation setup");
+        return false;
+      });
       await releaseIssueExecutionAndPromote(livenessRun, {
-        suppressImmediateRecovery: storageWaitScheduled || nativePreDispatchRetryScheduled ||
+        suppressImmediateRecovery: conversationSettled || storageWaitScheduled || nativePreDispatchRetryScheduled ||
           readNonEmptyString(
             parseObject(livenessRun.contextSnapshot).goalControlRequestId,
           ) !== null ||

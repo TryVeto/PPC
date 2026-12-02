@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
@@ -86,6 +87,8 @@ function queueActionErrorCode(error: unknown): string | null {
 
 export interface TaskChatQueuedMessagesProps {
   queue: IssueQueuedCommentQueue;
+  conversationMode?: boolean;
+  receiptAgentName?: string;
   onEdit: (commentId: string) => void;
   onReorder: (orderedCommentIds: string[], revision: string) => Promise<void>;
   onSteer: (commentId: string, revision: string) => Promise<void>;
@@ -111,6 +114,8 @@ function SortableQueuedMessage({
   onInterrupt,
   onDiscard,
   onCancelAutoSteer,
+  conversationMode,
+  receiptAgentName,
 }: {
   entry: IssueQueuedCommentEntry;
   queue: IssueQueuedCommentQueue;
@@ -124,6 +129,8 @@ function SortableQueuedMessage({
   onInterrupt?: () => void;
   onDiscard: () => void;
   onCancelAutoSteer: () => void;
+  conversationMode?: boolean;
+  receiptAgentName?: string;
 }) {
   const immutableResponse = entry.source?.kind === "interaction";
   const body = queuedMessageLabel(entry);
@@ -146,6 +153,21 @@ function SortableQueuedMessage({
       : queue.steeringDisposition === "temporarily_unavailable"
         ? "Steering is temporarily unavailable"
         : "Steer this message into the active turn";
+
+  if (conversationMode) {
+    return (
+      <div className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs" data-testid={`task-chat-queued-message-${entry.comment.id}`}>
+        <span className="min-w-0 flex-1 truncate">{label || "Images"}</span>
+        {entry.comment.metadata?.agentChatReceipt && (
+          <span role="img" aria-label={`Received for ${receiptAgentName ?? "Agent"}`} className="rounded-full border border-border bg-muted px-2">
+            👀
+          </span>
+        )}
+        <span className="text-muted-foreground">{queue.targetRunId ? "Queued, after the current reply" : "Queued"}</span>
+        {entry.canDiscard && <Button variant="ghost" size="xs" onClick={onDiscard} disabled={busy}>Cancel</Button>}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -297,6 +319,8 @@ export function TaskChatQueuedMessages({
   onSteer,
   onInterrupt,
   onDiscard,
+  conversationMode,
+  receiptAgentName,
   editingCommentId = null,
   autoSteerDelayMs = null,
   heldClientRequestIds,
@@ -367,6 +391,7 @@ export function TaskChatQueuedMessages({
       : [];
     const cancelledIds = held.length ? new Set([...cancelledAutoSteer, ...held.map(entry => entry.comment.id)]) : cancelledAutoSteer;
     for (const entry of autoSteerEntries) {
+      if (conversationMode) continue;
       if (queuedMessageAutoSteerEligible({ queue, entry, cancelledIds,
         attemptedKeys: attemptedAutoSteer.current, editingCommentId })) {
         const key = queuedMessageAutoSteerKey(entry);
@@ -375,7 +400,7 @@ export function TaskChatQueuedMessages({
       }
     }
     return deadlines;
-  }, [autoSteerEntries, queue, cancelledAutoSteer, editingCommentId, autoSteerDelayMs, autoSteerAttempts, heldClientRequestIds]);
+  }, [conversationMode, autoSteerEntries, queue, cancelledAutoSteer, editingCommentId, autoSteerDelayMs, autoSteerAttempts, heldClientRequestIds]);
 
   // Announce a new countdown once; the ticking text itself is not a live region.
   const announcedCountdowns = useRef(new Set<string>());
@@ -568,6 +593,8 @@ export function TaskChatQueuedMessages({
               <SortableQueuedMessage
                 key={entry.comment.id}
                 entry={entry}
+                conversationMode={conversationMode}
+                receiptAgentName={receiptAgentName}
                 queue={queue}
                 busy={busy}
                 queueMutationDisabled={queueMutationDisabled}

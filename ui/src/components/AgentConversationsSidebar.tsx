@@ -4,6 +4,7 @@ import type { Agent } from "@paperclipai/shared";
 import { AgentConversationSidebar } from "./AgentConversationSidebar";
 import { queryViewKind } from "./QueryView";
 import { useAgentChatNavigation, useOpenAgentChat } from "@/hooks/useAgentChatNavigation";
+import { useWorkingAgentIds } from "@/hooks/useCompanyLiveRuns";
 import { useLocation, useNavigate } from "@/lib/router";
 import { useSidebar } from "@/context/SidebarContext";
 import { agentRouteRef } from "@/lib/utils";
@@ -19,6 +20,7 @@ const EMPTY_AGENTS: Agent[] = [];
 /** Account- and company-scoped data for the secondary chat navigation. */
 export function AgentConversationsSidebar({ compact = false, mobileSwitcher = false }: { compact?: boolean; mobileSwitcher?: boolean } = {}) {
   const { companyId, userId, agents, chats, session } = useAgentChatNavigation();
+  const workingAgentIds = useWorkingAgentIds(companyId);
   const { forAgent } = useWorkStatus();
   const agentChatPins = useAgentChatPins();
   const unreadMessageCounts = useMemo(() => new Map((chats.data ?? [])
@@ -71,8 +73,6 @@ export function AgentConversationsSidebar({ compact = false, mobileSwitcher = fa
   }, [chats.data, activeId]);
   const unreadAgentIds = useMemo(() => (chats.data ?? [])
     .flatMap(chat => chat.isUnreadForMe && chat.conversationAgentId ? [chat.conversationAgentId] : []), [chats.data]);
-  const previews = useMemo(() => Object.fromEntries((chats.data ?? []).filter(chat => chat.conversationState === "active")
-    .map(chat => [chat.conversationAgentId!, "Working…"])), [chats.data]);
   const pinnedAgentIds = useMemo(() => {
     const prefix = `agent-chat:${companyId}:`;
     return agentChatPins.orderedKeys.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
@@ -83,7 +83,7 @@ export function AgentConversationsSidebar({ compact = false, mobileSwitcher = fa
     existingChatAgentIds={existingChatAgentIds}
     activeId={active?.id}
     activeAgent={active}
-    previews={previews}
+    workingAgentIds={workingAgentIds}
     unreadAgentIds={unreadAgentIds}
     unreadMessageCounts={unreadMessageCounts}
     workStatus={forAgent}

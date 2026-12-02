@@ -9,6 +9,7 @@ import { timeAgo } from "@/lib/timeAgo";
 import { useProviderLimitMessage } from "@/hooks/useProviderLimitMessage";
 
 const VARIANT_ICON = {
+  agent_chat_stopped: CircleDot,
   session_start: CircleDot,
   interrupted: OctagonX,
   turn_boundary: Flag,
@@ -43,6 +44,21 @@ export function TaskChatMarker({
       // The parent mutation owns visible error feedback.
       .catch(() => undefined);
   };
+
+  if (item.variant === "agent_chat_stopped") {
+    return (
+      <div className="flex flex-col items-start gap-1 py-1 text-sm text-muted-foreground">
+        <p>{item.label}</p>
+        {item.detail && <p className="break-words whitespace-pre-wrap">{item.detail}</p>}
+        <div className="flex items-center gap-2">
+          {onTryAgain && <Button type="button" variant="outline" size="xs" disabled={tryAgainPending} onClick={handleTryAgain}>
+            {tryAgainPending ? "Retrying…" : "Retry"}
+          </Button>}
+          {item.runHref && <Button asChild variant="ghost" size="xs"><Link to={item.runHref}>Open run</Link></Button>}
+        </div>
+      </div>
+    );
+  }
 
   if (item.credentialAccess) {
     const { agentName, credentialName, deniedUser, settingsHref } = item.credentialAccess;

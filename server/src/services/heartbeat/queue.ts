@@ -55,6 +55,7 @@ import {
 import { hasWorkspaceRestoreFailure } from "@paperclipai/shared";
 import { isVerifiedDependencyInteractionResponse, readQueuedInteractionResponse } from "../queued-interaction-response.js";
 import {
+  canRetrySilentAgentChatTurn,
   isConversation,
   isWaitingConversation,
 } from "../agent-conversations.js";
@@ -2943,7 +2944,8 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       if (opts.requestedByActorType !== "user" || !opts.requestedByActorId ||
           reason !== "retry_failed_run" || source !== "on_demand" || triggerDetail !== "manual" ||
           !failed || failed.companyId !== agent.companyId || failed.agentId !== agentId ||
-          !(await canRetryStoppedRun(db, failed)) ||
+          (!(await canRetryStoppedRun(db, failed)) &&
+            !(await canRetrySilentAgentChatTurn(db, failed, opts.requestedByActorId))) ||
           (failed.nativeIssueId ?? readNonEmptyString(failed.contextSnapshot?.issueId)) !== issueId) {
         throw conflict("The selected failed run cannot be retried for this task.");
       }

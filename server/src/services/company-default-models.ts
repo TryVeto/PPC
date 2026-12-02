@@ -136,5 +136,5 @@ export function companyDefaultModelService(db: Db) {
     return applied ? { ...input, ...applied } : input;
   }
 
-  return { defaults, view, configure, resolve, applyToNewAgent };
+  return { defaults, view, configure, resolve, applyToNewAgent, connections, connectionMethod };
 }

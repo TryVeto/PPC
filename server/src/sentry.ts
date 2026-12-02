@@ -123,11 +123,9 @@ export interface SentryMonitorSchedule {
   maxRuntimeMinutes: number;
 }
 
-interface SentryCheckIn {
-  monitorSlug: string;
-  status: SentryCheckInStatus;
-  duration?: number;
-}
+type SentryCheckIn =
+  | { monitorSlug: string; status: "in_progress" }
+  | { monitorSlug: string; status: "ok" | "error"; duration?: number };
 
 interface SentryMonitorConfig {
   schedule: { type: "interval"; value: number; unit: "minute" };
@@ -397,7 +395,9 @@ export function captureCheckIn(
   if (!sentryHandle?.captureCheckIn) return;
   try {
     sentryHandle.captureCheckIn(
-      { monitorSlug, status, ...(durationSeconds === undefined ? {} : { duration: durationSeconds }) },
+      status === "in_progress"
+        ? { monitorSlug, status }
+        : { monitorSlug, status, ...(durationSeconds === undefined ? {} : { duration: durationSeconds }) },
       {
         schedule: { type: "interval", value: schedule.intervalMinutes, unit: "minute" },
         checkinMargin: schedule.checkinMarginMinutes,

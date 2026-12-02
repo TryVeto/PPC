@@ -33,9 +33,16 @@ block() {
 }
 
 drain_api() {
+  local header
   # Pass the credential on stdin rather than in command arguments or logs.
-  jq -er --arg url "$local_url" '.credentials[$url].token | "Authorization: Bearer \(.)"' "$auth_store" |
-    curl -fsS --max-time 15 -H @- "$@" "$local_url/api/instance/task-drain${drain_query:-}"
+  header=$(jq -er --arg url "$local_url" '
+    .credentials[$url].token | strings | select(length > 0) | "Authorization: Bearer \(.)"
+  ' "$auth_store") || {
+    log "Could not read the local CLI admin credential" >&2
+    return 1
+  }
+  curl -fsS --noproxy '*' --max-time 15 -H @- "$@" \
+    "$local_url/api/instance/task-drain${drain_query:-}" <<< "$header"
 }
 
 find_listener() {
@@ -73,13 +80,15 @@ cleanup() {
   exit "$rc"
 }
 drain_status_valid() {
-  jq -e '
-    type == "object" and (.draining | type == "boolean")
-    and (.activeRuns | type == "number") and (.pendingWakes | type == "number")
-    and (.upgradeReadiness |
-      (.draining | type == "boolean") and (.activeRuns | type == "number")
-      and (.pendingWakes | type == "number") and (.truncated | type == "boolean")
-      and (.handoff.unsavedWakes | type == "number"))
+  jq -es '
+    def count: type == "number" and . >= 0 and . == floor;
+    length == 1 and (.[0] |
+      type == "object" and (.draining | type == "boolean") and (.quiescent | type == "boolean")
+      and (.activeRuns | count) and (.pendingWakes | count)
+      and (.upgradeReadiness |
+        (.draining | type == "boolean") and (.activeRuns | count)
+        and (.pendingWakes | count) and (.truncated | type == "boolean")
+        and (.handoff.unsavedWakes | count)))
   ' >/dev/null 2>&1
 }
 
@@ -104,7 +113,8 @@ drain_needs_recovery() {
 }
 
 wait_for_idle() {
-  local status last= remaining owned errors_since= waiting_since= error_alerted= wait_alerted=
+  local status remaining owned check_error last= last_logged=0
+  local errors_since= waiting_since= error_alerted= wait_alerted=
   drain_pid=$listener
   # Recover a drain from an interrupted worker only on the same server and start time.
   if [[ -s "$queue/drain" ]]; then read -r drain_pid drain_started < "$queue/drain"; fi
@@ -115,46 +125,58 @@ wait_for_idle() {
   fi
   while true; do
     [[ "$(find_listener)" == "$listener" ]] || block "listener changed during drain"
-    if ! status=$(drain_query='?upgradeReadiness=1' drain_api) || ! drain_status_valid <<< "$status"; then
-      log "Live run check failed or returned invalid data. Retrying"
+    check_error=
+    if status=$(drain_query='?upgradeReadiness=1' drain_api); then
+      if ! drain_status_valid <<< "$status"; then check_error="returned invalid data"; fi
+    else
+      check_error="failed (exit $?)"
+    fi
+    if [[ -n "$check_error" ]]; then
+      log "Live run check $check_error. Retrying"
       : "${errors_since:=$SECONDS}"
       if [[ -z "$error_alerted" ]] && (( SECONDS - errors_since >= 1200 )); then
-        alert "PPC live run checks have failed for 20 minutes. Check local health and CLI admin authentication"
+        alert "ALERT PPC live run checks have failed for 20 minutes. Last check $check_error"
         error_alerted=1
       fi
-      sleep 5
-      continue
-    fi
-    errors_since=
-    error_alerted=
-    owned=false
-    if jq -e --arg started "$drain_started" '.draining and .startedAt == $started and (.ownerId == null)' <<< "$status" >/dev/null; then
-      owned=true
-    elif ! jq -e '.draining == false' <<< "$status" >/dev/null; then
-      block "another task drain is active"
-    fi
-    if drain_needs_recovery <<< "$status"; then
-      if [[ "$owned" == true ]]; then
-        release_drain || block "could not release task drain for preparation recovery"
-      fi
-      remaining="Waiting for Paperclip to recover restartable preparations with admission open"
-    elif [[ "$owned" == false ]]; then
-      status=$(drain_api -X POST -H 'Content-Type: application/json' -d '{"ttlMs":86400000}') ||
-        block "could not close new run admission"
-      drain_started=$(jq -er '.startedAt | strings' <<< "$status") || block "task drain returned no start time"
-      store drain "$listener $drain_started"
-      log "Closed run admission on PID $listener"
-      continue
-    elif drain_is_empty <<< "$status"; then
-      log "Task drain has zero active runs and pending wakes"
-      return
     else
-      remaining="Waiting for $(jq -c '{activeRuns: .upgradeReadiness.activeRuns, pendingWakes, unsavedWakes: .upgradeReadiness.handoff.unsavedWakes}' <<< "$status")"
+      if [[ -n "$errors_since" ]]; then
+        log "Live run check recovered after $((SECONDS - errors_since)) seconds"
+      fi
+      errors_since=
+      error_alerted=
+      owned=false
+      if jq -e --arg started "$drain_started" '.draining and .startedAt == $started and (.ownerId == null)' <<< "$status" >/dev/null; then
+        owned=true
+      elif ! jq -e '.draining == false' <<< "$status" >/dev/null; then
+        block "another task drain is active"
+      fi
+      if drain_needs_recovery <<< "$status"; then
+        if [[ "$owned" == true ]]; then
+          release_drain || block "could not release task drain for preparation recovery"
+        fi
+        remaining="Waiting for Paperclip to recover restartable preparations with admission open"
+      elif [[ "$owned" == false ]]; then
+        status=$(drain_api -X POST -H 'Content-Type: application/json' -d '{"ttlMs":86400000}') ||
+          block "could not close new run admission"
+        drain_started=$(jq -er '.startedAt | strings' <<< "$status") || block "task drain returned no start time"
+        store drain "$listener $drain_started"
+        log "Closed run admission on PID $listener"
+        continue
+      elif drain_is_empty <<< "$status"; then
+        log "Task drain has zero active runs and pending wakes"
+        return
+      else
+        remaining="Waiting for $(jq -c '{activeRuns, pendingWakes, persistedRuns: .upgradeReadiness.activeRuns, persistedWakes: .upgradeReadiness.pendingWakes, unsavedWakes: .upgradeReadiness.handoff.unsavedWakes, truncated: .upgradeReadiness.truncated}' <<< "$status")"
+      fi
+      if [[ "$remaining" != "$last" ]] || (( SECONDS - last_logged >= 60 )); then
+        log "$remaining"
+        last=$remaining
+        last_logged=$SECONDS
+      fi
+      : "${waiting_since:=$SECONDS}"
     fi
-    if [[ "$remaining" != "$last" ]]; then log "$remaining"; last=$remaining; fi
-    : "${waiting_since:=$SECONDS}"
-    if [[ -z "$wait_alerted" ]] && (( SECONDS - waiting_since >= 3600 )); then
-      alert "PPC has been waiting an hour for live runs and wake work to drain"
+    if [[ -n "$waiting_since" && -z "$wait_alerted" ]] && (( SECONDS - waiting_since >= 3600 )); then
+      alert "ALERT PPC has waited 60 minutes for live runs and wake work to drain"
       wait_alerted=1
     fi
     sleep 5
