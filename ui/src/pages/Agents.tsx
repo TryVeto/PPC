@@ -380,6 +380,7 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
       : environmentByAgentId.get(agentId) ?? localEnvironmentDescriptor
   );
 
+  const { forAgent } = useWorkStatus();
   const renderAgentRow = (agent: Agent) => {
     const hasInvalidOrgChain = agent.orgChainHealth?.status === "invalid_org_chain";
     const builtInState = builtInByAgentId.get(agent.id);
@@ -411,7 +412,10 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
       <div key={agent.id} className="agent-pin-row agent-roster-pin-row group/agent-pin relative">
       <EntityRow
         title={agent.name}
-        titleAccessory={<PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />}
+        titleAccessory={<>
+          <WorkStatusIndicator status={forAgent(agent)} dot />
+          <PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />
+        </>}
         titleClassName="agent-pin-text flex-1"
         titleTextClassName="truncate"
         subtitleClassName="truncate"
@@ -439,14 +443,15 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
     );
   };
 
-  const { forAgent } = useWorkStatus();
-  const renderAgentStatus = (agent: Agent) => {
+  const renderAgentActivity = (agent: Agent) => {
     const status = forAgent(agent);
     const run = liveRunByAgent.get(agent.id);
-    const indicator = <WorkStatusIndicator status={status} />;
-    return status.working && !status.needsAttention && run
-      ? <Link to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`} aria-label="Open active run">{indicator}</Link>
-      : indicator;
+    if (status.needsAttention) return <WorkStatusIndicator status={status} />;
+    return status.working && run ? (
+      <Link className="text-xs whitespace-nowrap underline" to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`}>
+        Open active run
+      </Link>
+    ) : null;
   };
 
   return (
@@ -475,7 +480,7 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
       {effectiveView === "list" && agents && agents.length > 0 && (
         <AgentBulkRoster key={selectedCompanyId} companyId={selectedCompanyId}
           agents={eligibleAgents}
-          visibleAgents={filtered} renderAgent={renderAgentRow} renderStatus={renderAgentStatus}
+          visibleAgents={filtered} renderAgent={renderAgentRow} renderActivity={renderAgentActivity}
           renderChat={agentChat.enabled ? agent => (
             // Use Radix's standard hover delay, isolated from the app's instant provider.
             <TooltipPrimitive.Provider skipDelayDuration={0}>

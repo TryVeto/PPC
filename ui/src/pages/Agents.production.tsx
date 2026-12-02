@@ -348,6 +348,7 @@ export function Agents() {
       : environmentByAgentId.get(agentId) ?? localEnvironmentDescriptor
   );
 
+  const { forAgent } = useWorkStatus();
   const renderAgentRow = (agent: Agent) => {
     const hasInvalidOrgChain = agent.orgChainHealth?.status === "invalid_org_chain";
     const builtInState = builtInByAgentId.get(agent.id);
@@ -381,7 +382,10 @@ export function Agents() {
       <EntityRow
         key={agent.id}
         title={agent.name}
-        titleAccessory={<PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />}
+        titleAccessory={<>
+          <WorkStatusIndicator status={forAgent(agent)} dot />
+          <PrimaryAgentIndicator agentId={agent.id} companyId={agent.companyId} />
+        </>}
         // Fixed (truncating) title width at xl so the `meta` group starts at a
         // constant x on every row — that's what makes the model + timestamp
         // columns line up vertically. Below xl the meta columns are hidden, so
@@ -412,14 +416,15 @@ export function Agents() {
     );
   };
 
-  const { forAgent } = useWorkStatus();
-  const renderAgentStatus = (agent: Agent) => {
+  const renderAgentActivity = (agent: Agent) => {
     const status = forAgent(agent);
     const run = liveRunByAgent.get(agent.id);
-    const indicator = <WorkStatusIndicator status={status} />;
-    return status.working && !status.needsAttention && run
-      ? <Link to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`} aria-label="Open active run">{indicator}</Link>
-      : indicator;
+    if (status.needsAttention) return <WorkStatusIndicator status={status} />;
+    return status.working && run ? (
+      <Link className="text-xs whitespace-nowrap underline" to={`/agents/${agentRouteRef(agent)}/runs/${run.runId}`}>
+        Open active run
+      </Link>
+    ) : null;
   };
 
   return (
@@ -477,7 +482,7 @@ export function Agents() {
       {effectiveView === "list" && agents && agents.length > 0 && (
         <AgentBulkRoster key={selectedCompanyId} companyId={selectedCompanyId}
           agents={agents}
-          visibleAgents={filtered} renderAgent={renderAgentRow} renderStatus={renderAgentStatus} />
+          visibleAgents={filtered} renderAgent={renderAgentRow} renderActivity={renderAgentActivity} />
       )}
 
 
