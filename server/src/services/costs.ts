@@ -1,6 +1,6 @@
 import { receiptFingerprint } from "./receipt-fingerprint.js";
-import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport } from "@paperclipai/shared";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport, type CostEventPage, type CostEventStatus, type ListCostEvents } from "@paperclipai/shared";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@paperclipai/db";
 import { activityLog, agents, authUsers, companies, companyMemberships, costEvents, heartbeatRuns, issues, projects, goals, aiSubscriptions } from "@paperclipai/db";
@@ -413,6 +413,57 @@ export function costService(db: Db, _budgetHooks: BudgetServiceHooks = {}) {
       }
       return { activeUserCount, rows };
     }),
+
+    listEvents: async (
+      companyId: string,
+      range: CostDateRange | undefined,
+      filters: ListCostEvents,
+      visibility: { issueRead: SQL<boolean>; projectRead: SQL<boolean> },
+    ): Promise<CostEventPage> => {
+      const { from, to } = resolveCostDateRange(range);
+      const status = sql<CostEventStatus>`case when ${heartbeatRuns.costAccountingPending}
+        then 'pending' else ${costEvents.costStatus} end`;
+      const amount = sql<number | null>`case when ${status} not in ('pending', 'unpriced')
+        then ${costEvents.costCents} end`;
+      const conditions = [eq(costEvents.companyId, companyId)];
+      if (from) conditions.push(gte(costEvents.occurredAt, from));
+      if (to) conditions.push(lte(costEvents.occurredAt, to));
+      if (filters.agentId) conditions.push(eq(costEvents.agentId, filters.agentId));
+      if (filters.provider !== undefined) conditions.push(eq(costEvents.provider, filters.provider));
+      if (filters.model !== undefined) conditions.push(eq(costEvents.model, filters.model));
+      if (filters.status) conditions.push(eq(status, filters.status));
+
+      const newest = [desc(costEvents.occurredAt), desc(costEvents.id)];
+      const rows = await db.select({
+        id: costEvents.id,
+        occurredAt: costEvents.occurredAt,
+        agent: { id: agents.id, name: agents.name },
+        issue: { id: issues.id, identifier: issues.identifier, title: issues.title },
+        project: { id: projects.id, name: projects.name },
+        heartbeatRunId: heartbeatRuns.id,
+        runAgentId: heartbeatRuns.agentId,
+        provider: costEvents.provider,
+        model: costEvents.model,
+        inputTokens: ordinaryInputTokens,
+        outputTokens: costEvents.outputTokens,
+        cachedInputTokens: costEvents.cachedInputTokens,
+        costCents: amount.mapWith(costEvents.costCents),
+        status,
+      })
+        .from(costEvents)
+        .leftJoin(agents, and(eq(agents.id, costEvents.agentId), eq(agents.companyId, costEvents.companyId)))
+        .leftJoin(issues, and(eq(issues.id, costEvents.issueId), eq(issues.companyId, costEvents.companyId), visibility.issueRead))
+        .leftJoin(projects, and(eq(projects.id, costEvents.projectId), eq(projects.companyId, costEvents.companyId), visibility.projectRead))
+        .leftJoin(heartbeatRuns, and(eq(heartbeatRuns.id, costEvents.heartbeatRunId), eq(heartbeatRuns.companyId, costEvents.companyId)))
+        .where(and(...conditions))
+        .orderBy(...(filters.sort === "cost" ? [sql`${amount} desc nulls last`, ...newest] : newest))
+        .limit(filters.limit + 1)
+        .offset(filters.offset);
+      return {
+        rows: rows.slice(0, filters.limit).map(row => ({ ...row, occurredAt: row.occurredAt.toISOString() })),
+        nextOffset: rows.length > filters.limit ? filters.offset + filters.limit : null,
+      };
+    },
 
     byAgent: async (companyId: string, range?: CostDateRange) => {
       range = resolveCostDateRange(range);

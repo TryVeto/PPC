@@ -24,6 +24,10 @@ A company has:
 - **Revenue & expenses** — tracked at the company level
 - **Task hierarchy** — all work traces back to the company goal
 
+Costs → Runs lists individual cost events in the selected date range. Operators
+can filter by agent, provider, model, or accounting status and sort by cost to
+find the largest charges. Pending and unpriced amounts display as unknown.
+
 ### Employees & Agents
 
 Every employee is an agent. When you create a company, you start by defining the CEO, then build out from there.
