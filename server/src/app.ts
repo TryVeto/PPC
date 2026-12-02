@@ -10,7 +10,7 @@ import { runnerAttachmentDownloadRoutes } from "./services/native-runtime/runner
 import { nativeRunMcpRoutes } from "./routes/native-run-mcp.js";
 import { connectionEventWakeRoutes } from "./routes/connection-event-wake.js";
 import { registerGitHubReviewProjectionWork } from "./services/chat-channels/github/review-projection-work.js";
-import { finishServiceShutdown } from "./shutdown.js";
+import { finishServiceShutdown, runBoundedShutdownStep } from "./shutdown.js";
 import { promptInjectionPreventionRoutes } from "./routes/prompt-injection-prevention.js";
 import { voiceSessionRoutes, voiceWebhookRoutes } from "./routes/voice-sessions.js";
 import { eq } from "drizzle-orm";
@@ -1544,10 +1544,23 @@ export async function createApp(
   // second caller (for example the `exit` handler) awaits the same completion
   // instead of starting a second teardown.
   let appServicesShutdown: Promise<void> | null = null;
-  const shutdownAppServices = (): Promise<void> => {
+  const shutdownAppServices = ({
+    signal = "SIGTERM",
+    skipDeliveryWork = false,
+  }: { signal?: "SIGINT" | "SIGTERM"; skipDeliveryWork?: boolean } = {}): Promise<void> => {
     if (appServicesShutdown) return appServicesShutdown;
-    appServicesShutdown = finishServiceShutdown(() => scheduler.stop(), async () => {
-      await loader.stopActivationTimeoutRecovery();
+    appServicesShutdown = (async () => {
+      if (setupTokenLoginService) {
+        const loginService = setupTokenLoginService;
+        await runBoundedShutdownStep({
+          step: "setup_token_login_stop", signal, timeoutMs: 5_000, log: logger,
+          run: () => loginService.shutdown(),
+        });
+      }
+      await runBoundedShutdownStep({
+        step: "plugin_workers_stop", signal, timeoutMs: 21_000, log: logger,
+        run: () => loader.shutdownAll(signal),
+      });
       await agentLifecycle.stop();
       unregisterMcpOwners();
       await publicMcpEvents?.stop();
@@ -1555,7 +1568,12 @@ export async function createApp(
       jobCoordinator.stop();
       await finishServiceShutdown(() => resourceLifecycleDelivery.dispose(), async () => {
         importSpoolCleanup.unsubscribe();
-        await deliveryWork.stop();
+        if (!skipDeliveryWork) {
+          await runBoundedShutdownStep({
+            step: "app_delivery_work_stop", signal, timeoutMs: 5_000, log: logger,
+            run: () => deliveryWork.stop(),
+          });
+        }
         devWatcher?.close();
         viteHtmlRenderer?.dispose();
         void viteDevServer?.close().catch(() => undefined);
@@ -1568,23 +1586,17 @@ export async function createApp(
         // End the avatar worker pool, if a request ever started one, so no
         // render outlives the HTTP teardown.
         await agentAvatars.close();
-        // Cancel every live setup-token login session and AWAIT the cancellation,
-        // so each direct child stops and the server releases each lease before the
-        // caller stops the database and the provider. A lease release that
-        // fails stays a durable record for the startup reaper.
-        await setupTokenLoginService?.shutdown();
         if (serverMetrics) stopServerMetrics(serverMetrics);
       });
-    });
+    })();
     return appServicesShutdown;
   };
   app.locals.paperclipShutdown = shutdownAppServices;
 
   // The `exit` event is synchronous. It cannot await the teardown, so it runs
-  // the best-effort cleanup and drops the returned promise. The orderly signal
-  // path awaits `shutdownAppServices` in full before the process exits.
+  // best-effort cleanup. The signal path gives the same hook a bounded wait.
   process.once("exit", () => {
-    void shutdownAppServices();
+    void shutdownAppServices().catch(() => undefined);
   });
   process.once("beforeExit", () => {
     void flushPluginLogBuffer();

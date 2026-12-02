@@ -7,7 +7,6 @@ import {
   Inbox,
   BookOpen,
   CircleCheck,
-  Target,
   House,
   DollarSign,
   History,
@@ -50,6 +49,7 @@ import { heartbeatsApi } from "../api/heartbeats";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { queryKeys } from "../lib/queryKeys";
 import { useCoordinatorAttentionCount } from "../hooks/useCoordinatorAttentionCount";
+import { GoalsNavItem } from "./GoalsNavItem";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 import { cn } from "../lib/utils";
@@ -112,8 +112,6 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
   );
   const showWorkspacesLink = experimentalSettings?.enableIsolatedWorkspaces === true;
   const showStatusCards = experimentalSettings?.enableStatusCards === true;
-  const goalsLinkPending = experimentalSettings === undefined;
-  const showGoalsLink = experimentalSettings?.enableGoalsSidebarLink === true;
   const attentionCount = useCoordinatorAttentionCount(selectedCompanyId);
   const showCases = experimentalSettings?.enableCases === true;
   // Conference Room Chat flag (PAP-136/PAP-137): the Conference Room nav item
@@ -188,7 +186,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           </button>
           {/* Your day: where you start, what needs you, what's on the list. */}
           {homeItem}
-          <SidebarNavItem to="/home#needs-you" label="Needs you" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
+          <SidebarNavItem to="/inbox" label="Inbox" icon={Inbox} badge={attentionCount} badgeLabel="need attention" badgeTone="warning" shortcut={navShortcutKeys("inbox")} />
           {tasksItem}
         </div>
 
@@ -228,15 +226,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
           {showCases ? (
             <SidebarNavItem to="/cases" label="Cases" icon={Layers} textBadge="beta" />
           ) : null}
-          {showGoalsLink ? (
-            <SidebarNavItem to="/goals" label="Goals" icon={Target} />
-          ) : goalsLinkPending ? (
-            <div
-              data-testid="sidebar-goals-placeholder"
-              className="h-8 pointer-coarse:h-7"
-              aria-hidden="true"
-            />
-          ) : null}
+          <GoalsNavItem />
           <RetrosNavItem />
           {showWorkspacesLink ? (
             <SidebarNavItem to="/workspaces" label="Workspaces" icon={GitBranch} />

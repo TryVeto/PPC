@@ -237,6 +237,16 @@ it. Escape keeps the draft as typed. Settings → Snippets lets a board user add
 edit, reorder, and delete their prompts. The prompts follow their account across
 companies and devices. The two starter prompts are seeded once.
 
+### Runner goals
+
+Open **Goals** to find tasks with a runner goal set through `/goal` in task chat.
+**Needs you** includes blocked goals, blocked or in-review tasks, and tasks with
+an open approval or an active confirmation for a person. **Needs attention**
+includes limited goals and active goals that have been idle without an update
+for six hours. **Done** shows the last 14 days of completed goals and completed
+or cancelled tasks. Select a goal to open its task. The **Company goals** tab
+opens the company goal hierarchy.
+
 ### Routine responsibility
 
 The routine Overview shows its responsible user beside Default agent. People with

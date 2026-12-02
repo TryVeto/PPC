@@ -18,6 +18,7 @@ wrapper=
 target=
 restart_pid=
 failure_reported=false
+shutdown_timeout=${PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS:-165}
 
 log() { printf '%s %s\n' "$(timestamp)" "$*"; }
 result() {
@@ -48,7 +49,7 @@ drain_api() {
 find_listener() {
   local pids status=0
   # lsof returns 1 when the port has no listener during an ordinary restart.
-  pids=$(lsof -nP -t -iTCP:3200 -sTCP:LISTEN) || status=$?
+  pids=$(trap - ERR; lsof -nP -t -iTCP:3200 -sTCP:LISTEN) || status=$?
   if (( status > 1 )); then return "$status"; fi
   if [[ -n "$pids" ]]; then sort -u <<< "$pids"; fi
 }
@@ -236,7 +237,7 @@ verify_release() {
 
 identify_server() {
   local cwd
-  listener=$(find_listener) || listener=
+  listener=$(find_listener) || block "could not inspect port 3200"
   wrapper=$(cat "$data/ppc.pid" 2>/dev/null) || wrapper=
   if [[ -z "$listener" ]]; then
     if [[ "$wrapper" =~ ^[1-9][0-9]*$ ]] && kill -0 "$wrapper" 2>/dev/null; then
@@ -276,15 +277,64 @@ arm_restart() {
   done
 }
 
+process_start() {
+  # A zombie has already exited. Start time protects against PID reuse after
+  # the retiring listener has stopped listening and lsof can no longer find it.
+  LC_ALL=C ps -p "$1" -o stat= -o lstart= | awk '$1 !~ /^Z/ { $1=""; sub(/^ +/, ""); print }'
+}
+
+same_process() {
+  local started
+  started=$(process_start "$1") && [[ -n "$started" && "$started" == "$2" ]]
+}
+
+force_shutdown() {
+  local listener_start=$1 wrapper_start=$2 children rc=0 child
+  if same_process "$listener" "$listener_start"; then
+    children=$(pgrep -P "$listener") || rc=$?
+    (( rc <= 1 )) || block "could not list children of retiring PPC listener $listener"
+    for child in $children; do
+      if same_process "$listener" "$listener_start" &&
+         [[ "$(ps -p "$child" -o ppid= | tr -d ' ')" == "$listener" ]]; then
+        kill -KILL "$child" 2>/dev/null || true
+      fi
+    done
+    if same_process "$listener" "$listener_start"; then kill -KILL "$listener" 2>/dev/null || true; fi
+  fi
+  if same_process "$wrapper" "$wrapper_start"; then kill -KILL "$wrapper" 2>/dev/null || true; fi
+}
+
+wait_for_shutdown() {
+  local listener_start=$1 wrapper_start=$2 started=$SECONDS kill_sent_at=
+  log "Waiting for listener $listener and wrapper $wrapper to exit"
+  while same_process "$listener" "$listener_start" || same_process "$wrapper" "$wrapper_start"; do
+    if [[ -n "$kill_sent_at" ]]; then
+      (( SECONDS - kill_sent_at < 5 )) || block "retiring PPC processes did not exit after SIGKILL"
+    elif (( SECONDS - started >= shutdown_timeout )); then
+      log "Shutdown timed out after ${shutdown_timeout}s; sending SIGKILL to remaining PPC processes"
+      alert "Shutdown timed out for listener $listener and wrapper $wrapper; sending SIGKILL"
+      force_shutdown "$listener_start" "$wrapper_start"
+      kill_sent_at=$SECONDS
+    fi
+    sleep 1
+  done
+  log "Listener $listener and wrapper $wrapper exited after $((SECONDS - started)) seconds"
+}
+
 start_release() {
-  local sha=$1 marker
+  local sha=$1 marker listener_start wrapper_start
   restart_pid=$listener
   if [[ -n "$listener" ]]; then
-    [[ "$(find_listener)" == "$listener" ]] || block "listener changed before SIGTERM"
+    listener_start=$(process_start "$listener") && [[ -n "$listener_start" ]] ||
+      block "could not identify retiring PPC listener"
+    wrapper_start=$(process_start "$wrapper") && [[ -n "$wrapper_start" ]] ||
+      block "could not identify retiring PPC wrapper"
+    [[ "$(find_listener)" == "$listener" &&
+       "$(ps -p "$listener" -o ppid= | tr -d ' ')" == "$wrapper" ]] ||
+      block "listener or wrapper changed before SIGTERM"
     log "Sending SIGTERM to PPC listener $listener"
     kill -TERM "$listener" || block "SIGTERM failed for PPC listener $listener"
-    log "Waiting for listener $listener and wrapper $wrapper to exit"
-    while kill -0 "$listener" 2>/dev/null || kill -0 "$wrapper" 2>/dev/null; do sleep 1; done
+    wait_for_shutdown "$listener_start" "$wrapper_start"
     release_drain || block "could not clear saved drain state"
   fi
   marker=$(mktemp "$data/.deploy-source.XXXXXX") || block "could not prepare release pointer"
@@ -390,6 +440,8 @@ main() {
   trap 'block "deployer interrupted"' HUP INT TERM
   trap 'block "unexpected command failure at line $LINENO"' ERR
 
+  [[ "$shutdown_timeout" =~ ^[1-9][0-9]{0,4}$ ]] ||
+    block "PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS must be a positive integer of at most five digits"
   launcher=$(command -v ppc) || block "ppc launcher is missing"
   mkdir -p "$releases"
   log "Deployer started (PID $$)"

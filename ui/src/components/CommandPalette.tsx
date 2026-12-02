@@ -755,7 +755,7 @@ export function CommandPalette() {
     if (responsibilitiesEnabled) {
       page("responsibilities", "Responsibilities", "/responsibilities", Compass, { keywords: ["dashboard", "responsibilities", "owners"], searchOnly: channelsFirst });
     }
-    page("inbox", channelsFirst ? "Inbox" : "Needs you", channelsFirst ? "/inbox/mine" : resolveNavShortcutPath("inbox"), Inbox, {
+    page("inbox", "Inbox", channelsFirst ? "/inbox/mine" : resolveNavShortcutPath("inbox"), Inbox, {
       keywords: ["inbox", "decisions", "approvals", "pending", "review", "attention", "notifications"],
       description: "What's waiting on you: decisions, approvals and questions from agents.",
       keys: navShortcutKeys("inbox"),
