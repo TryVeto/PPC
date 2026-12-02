@@ -1,3 +1,5 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { ChannelSkeleton } from "@/components/channel-workspace/ChannelStates";
 import { useRecordRecentlyViewed } from "@/hooks/useRecentlyViewed";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -151,8 +153,8 @@ export function AgentChat({ embeddedRef, onIssue, onAgent }: {
       </p>
     );
   const failed = [agentsView, chatView, ...(rosterAgent ? [] : [historyView])].find((view) => view.kind === "error");
-  if (failed)
-    return (
+  if (failed) {
+    const fallback = (
       <QueryErrorState
         size="page"
         error={failed.error}
@@ -161,8 +163,11 @@ export function AgentChat({ embeddedRef, onIssue, onAgent }: {
         retrying={failed.isFetching}
       />
     );
-  if (!agent)
-    return <p className="text-sm text-destructive">Agent not found.</p>;
+    return failed !== agentsView && failed.error instanceof ApiError && failed.error.status === 404
+      ? <SessionTabUnavailable label="Agent chat" fallback={fallback} /> : fallback;
+  }
+  if (!agent) return <SessionTabUnavailable label="Agent chat"
+    fallback={<p className="text-sm text-destructive">Agent not found.</p>} />;
   if (chat.isPending)
     return embeddedRef !== undefined ? <ChannelSkeleton /> : (
       <p className="text-sm text-muted-foreground">Loading conversation…</p>

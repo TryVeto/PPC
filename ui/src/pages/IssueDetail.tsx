@@ -1,3 +1,5 @@
+import { matchSessionStripPath } from "@/lib/session-strip-url";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { OpenChannelPaneContext } from "@/components/channel-workspace/ChannelPaneContext";
 import { agentChatUnavailableReason } from "../lib/agent-chat-availability";
 import { accessibleScrollBehavior } from "@/lib/motion-preferences";
@@ -7668,7 +7670,9 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
   }, [activePauseHold, issue]);
 
   if (paneActive !== undefined && (outsidePaneCompany || (accessError instanceof ApiError && accessError.status === 404))) {
-    return <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">{paneKind === "task" ? "Task unavailable" : "Session unavailable"}</p>;
+    const fallback = <p role="status" className="p-4 text-(length:--channels-first-type-body) text-(--channels-first-secondary)">{paneKind === "task" ? "Task unavailable" : "Session unavailable"}</p>;
+    return paneActive && matchSessionStripPath(routeLocation.pathname)?.ref?.toLowerCase() === issueId?.toLowerCase()
+      ? <SessionTabUnavailable fallback={fallback} /> : fallback;
   }
 
   // The loaded task stays on screen while a refetch fails (the connection
@@ -7682,7 +7686,7 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
   if (!issue || (issueView.kind === "error" && isPlaceholderData && !coreIssueQuery.data)) {
     const pageError = accessError ?? error ?? coreIssueQuery.error;
     if (pageError) {
-      return (
+      const errorView = (
         <QueryErrorState
           size={paneActive === undefined ? "page" : "panel"}
           error={pageError}
@@ -7691,6 +7695,8 @@ export function TaskDetailSurface({ conversation, tasksTab, issueRef, paneActive
           retrying={issueView.isFetching || coreIssueView.isFetching}
         />
       );
+      return paneActive === undefined && pageError instanceof ApiError && pageError.status === 404
+        ? <SessionTabUnavailable fallback={errorView} /> : errorView;
     }
   }
   if (!issue) return null;

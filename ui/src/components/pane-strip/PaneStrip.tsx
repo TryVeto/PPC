@@ -198,7 +198,7 @@ export function PaneStrip({ panes, activeId, mobile, hidden, focusRequest = 0, o
     observer.observe(scroller);
     observer.observe(pane);
     if ((restoreFocus.current || previousActive.current !== activeId || previousFocusRequest.current !== focusRequest)
-      && !pane.contains(document.activeElement)) {
+      && !pane.contains(document.activeElement) && !document.activeElement?.closest("[data-session-tabs]")) {
       pane.focus({ preventScroll: true });
     }
     restoreFocus.current = false;

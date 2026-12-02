@@ -1,3 +1,4 @@
+import { setSessionTabsPreference, useSessionTabsPreference } from "@/lib/session-tabs-preference";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Lock, Play } from "lucide-react";
@@ -170,11 +171,22 @@ function ChannelsFirstLayoutSetting() {
   );
 }
 
+function SessionTabsSetting() {
+  const sessionTabs = useSessionTabsPreference();
+  return (
+    <SettingsRow label="Tabs for open channels, tasks and sessions" htmlFor="session-tabs"
+      description="Keep places open above the Channels-first layout. This browser only · Default off">
+      <ToggleSwitch id="session-tabs" checked={sessionTabs} onCheckedChange={setSessionTabsPreference} />
+    </SettingsRow>
+  );
+}
+
 function PersonalWorkspaceGroup() {
   return (
     <SettingsGroup title="Just for you" testId="feature-flags-personal">
       <ClassicWorkspaceSetting key="personal-workspace" />
       <ChannelsFirstLayoutSetting />
+      <SessionTabsSetting />
     </SettingsGroup>
   );
 }
@@ -189,6 +201,7 @@ export function PersonalExperimentalSettings() {
       <SettingsPageHeader title="Experimental" />
       <SettingsGroup title="Just for you">
         <ChannelsFirstLayoutSetting />
+        <SessionTabsSetting />
       </SettingsGroup>
     </SettingsPage>
   );

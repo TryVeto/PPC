@@ -1,3 +1,5 @@
+import { ApiError } from "@/api/api-error";
+import { SessionTabUnavailable } from "@/components/session-tabs/SessionTabUnavailable";
 import { lazy, Suspense, useContext } from "react";
 import { agentRoomsApi } from "@/api/agentRooms";
 import { useConferenceRoomChatEnabled } from "@/hooks/useConferenceRoomChatEnabled";
@@ -434,7 +436,11 @@ function ThreadView({
   };
 
   if (channelsFirst && threadQuery.isPending) return <ChannelSkeleton />;
-  if (channelsFirst && threadQuery.isError && !thread) return <ChannelLoadError label="this thread" error={threadQuery.error} retry={() => void threadQuery.refetch()} />;
+  if (channelsFirst && threadQuery.isError && !thread) {
+    const fallback = <ChannelLoadError label="this thread" error={threadQuery.error} retry={() => void threadQuery.refetch()} />;
+    return !close && threadQuery.error instanceof ApiError && threadQuery.error.status === 404
+      ? <SessionTabUnavailable label="Channel thread" fallback={fallback} /> : fallback;
+  }
   if (threadQuery.isLoading) {
     return <main className="flex flex-1 items-center justify-center"><Loader2 className="size-4 animate-spin text-muted-foreground" /></main>;
   }
@@ -1309,8 +1315,11 @@ export function Channels({ projection }: { projection?: ChannelProjection } = {}
       <ThreadList key={currentChannel.id} companyId={selectedCompanyId} section="c" channel={currentChannel} agentsById={agentsById} channelsFirst={channelsFirst} viewerId={userId} onSettings={openSettings} onJoin={(c) => toggleJoin.mutate(c)} />
     ) : channelsFirst ? (
       !id ? <p className="channel-notice">Channel unavailable</p> : channelsQuery.isPending || channelsQuery.isSuccess && missingChannel.isPending ? <ChannelSkeleton /> :
-        <ChannelLoadError label={`channel ${search.get("name") || id || ""}`} error={channelsQuery.error ?? missingChannel.error}
-          retry={() => { if (channelsQuery.isError) void channelsQuery.refetch(); else void missingChannel.refetch(); }} />
+        (missingChannel.error instanceof ApiError && missingChannel.error.status === 404 && !channelsQuery.error
+          ? <SessionTabUnavailable fallback={<ChannelLoadError label={`channel ${search.get("name") || id}`}
+              error={missingChannel.error} retry={() => void missingChannel.refetch()} />} />
+          : <ChannelLoadError label={`channel ${search.get("name") || id || ""}`} error={channelsQuery.error ?? missingChannel.error}
+              retry={() => { if (channelsQuery.isError) void channelsQuery.refetch(); else void missingChannel.refetch(); }} />)
     ) : channelsQuery.isLoading ? (
       <main className="flex flex-1 items-center justify-center"><Loader2 className="size-4 animate-spin text-muted-foreground" /></main>
     ) : (
