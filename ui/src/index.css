@@ -83,6 +83,50 @@
   }
 }
 
+/* Drawer supplies inline transform while swiping; CSS transitions settle the
+   panel from that position when the user releases it. */
+.sheet-panel {
+  --sheet-offset-x: 0%;
+  --sheet-offset-y: 0%;
+  transition: transform var(--motion-sheet-enter) var(--motion-ease-sheet);
+}
+.sheet-panel[data-side="left"] { --sheet-offset-x: -100%; }
+.sheet-panel[data-side="right"] { --sheet-offset-x: 100%; }
+.sheet-panel[data-side="top"] { --sheet-offset-y: -100%; }
+.sheet-panel[data-side="bottom"] { --sheet-offset-y: 100%; }
+
+.sheet-backdrop {
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity var(--motion-sheet-enter) var(--motion-ease-sheet);
+}
+
+.sheet-panel:is([data-starting-style], [data-ending-style]) {
+  transform: translate3d(var(--sheet-offset-x), var(--sheet-offset-y), 0);
+}
+.sheet-backdrop:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+:is(.sheet-panel, .sheet-backdrop)[data-ending-style] {
+  transition-duration: var(--motion-sheet-exit);
+}
+:is(.sheet-panel, .sheet-backdrop)[data-swiping] { transition-property: none; }
+
+/* Also animate sheets whose controlled root first mounts already open. */
+@starting-style {
+  .sheet-panel[data-open] {
+    transform: translate3d(var(--sheet-offset-x), var(--sheet-offset-y), 0);
+  }
+  .sheet-backdrop[data-open] { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-panel {
+    /* Override Drawer's inline transform while preserving gesture dismissal. */
+    transform: none !important;
+    transition-property: none;
+  }
+  .sheet-backdrop { transition-property: none; }
+  .sheet-backdrop[data-open]:not([data-ending-style]) { opacity: 1; }
+}
+
 /* offline-recovery:start */
 .paperclip-offline {
   --offline-background: #171716;

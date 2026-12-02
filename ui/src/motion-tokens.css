@@ -6,6 +6,9 @@
   --motion-duration-instant: 80ms;
   --motion-duration-fast: 160ms;
   --motion-shortcut-hint: 100ms;
+  --motion-sheet-enter: 280ms;
+  --motion-sheet-exit: 220ms;
+  --motion-ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --onboarding-motion-step: 280ms;
   --onboarding-motion-capsule: 1000ms;
   --onboarding-motion-preview: 450ms;
