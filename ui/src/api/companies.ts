@@ -105,6 +105,8 @@ export const companiesApi = {
         | "name"
         | "description"
         | "status"
+        | "triggersPaused"
+        | "defaultReasoningEffort"
         | "budgetMonthlyCents"
         | "defaultDecisionOwnerUserId"
         | "budgetOwnerUserId"
