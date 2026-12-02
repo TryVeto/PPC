@@ -34,6 +34,19 @@ describe("agent configuration YAML", () => {
     expect(agentConfigurationPatch(parseAgentConfigurationYaml(`# comment\n${text}`), configuration)).toEqual({});
   });
 
+  it("sends agent type changes although the spec omits the primary default", () => {
+    const doc = parseAgentConfigurationYaml(serializeAgentConfiguration(configuration));
+    doc.spec.agentType = "primary";
+    expect(agentConfigurationPatch(doc, configuration)).toEqual({});
+    doc.spec.agentType = "subagent";
+    expect(agentConfigurationPatch(doc, configuration)).toEqual({ agentType: "subagent" });
+    const subagent: AgentConfigurationSource = { ...configuration, agentType: "subagent" };
+    const subagentDoc = parseAgentConfigurationYaml(serializeAgentConfiguration(subagent));
+    expect(agentConfigurationPatch(subagentDoc, subagent)).toEqual({});
+    subagentDoc.spec.agentType = "primary";
+    expect(agentConfigurationPatch(subagentDoc, subagent)).toEqual({ agentType: "primary" });
+  });
+
   it.each([
     ["unknown version", (text: string) => text.replace("paperclip/v1", "paperclip/v2")],
     ["unknown field", (text: string) => `${text}  typo: true\n`],
