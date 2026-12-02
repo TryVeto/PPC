@@ -6055,7 +6055,15 @@ export function agentRoutes(
       details: summarizeAgentUpdateDetails(patchData),
     });
 
-    res.json({ ...redactAgentRowForResponse(agent), ...redactAgentConfiguration(agent), ...(configurationWarnings.length ? { configurationWarnings } : {}) });
+    res.json({
+      ...redactAgentRowForResponse(agent),
+      ...redactAgentConfiguration(agent),
+      ...(configurationWarnings.length ? {
+        configurationWarnings: configurationWarnings.map(warning => warning.code === "runner_option_ignored"
+          ? { ...warning, message: `${agent.name}: ${warning.message}` }
+          : warning),
+      } : {}),
+    });
   });
 
   router.post("/agents/:id/lifecycle/retry", async (req, res) => {
