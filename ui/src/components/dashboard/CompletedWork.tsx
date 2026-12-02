@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, DollarSign } from "lucide-react";
 import type { CompactIssue } from "@paperclipai/shared";
 import { costsApi } from "@/api/costs";
@@ -103,7 +103,7 @@ export function useCompletedWork({ companyId, range, filter }: CompletedWorkProp
     end: new Date(bounds.start.getTime() - 1),
   }, filter).medianDurationMs, [tasks, bounds, filter]);
 
-  return { doneQuery, costsQuery, summary, previousMedian, range, filter };
+  return { companyId, doneQuery, costsQuery, summary, previousMedian, range, filter };
 }
 
 type CompletedWork = ReturnType<typeof useCompletedWork>;
@@ -196,16 +196,18 @@ export function DonePanel({ work }: { work: CompletedWork }) {
       .slice(currentPage * DONE_ROW_LIMIT, (currentPage + 1) * DONE_ROW_LIMIT),
     [summary.current, currentPage],
   );
-  const costQueries = useQueries({
-    queries: latest.map((task) => ({
-      queryKey: queryKeys.issues.costSummary(task.id),
-      queryFn: () => issuesApi.getCostSummary(task.id),
-      staleTime: 60_000,
-      refetchInterval: 60_000,
-    })),
+  // One batched read for the page of rows shown, instead of one request per task.
+  const latestIds = useMemo(() => latest.map((task) => task.id), [latest]);
+  const costQuery = useQuery({
+    queryKey: [...queryKeys.costs(work.companyId), "by-issue", latestIds],
+    queryFn: ({ signal }) => costsApi.byIssue(work.companyId, latestIds, signal),
+    enabled: latestIds.length > 0,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
   });
-  const costsById = new Map(latest.map((task, index) => {
-    const cost = costQueries[index]?.data;
+  const costByIssueId = new Map((costQuery.data ?? []).map((summary) => [summary.issueId, summary]));
+  const costsById = new Map(latest.map((task) => {
+    const cost = costByIssueId.get(task.id);
     return [task.id, { ...taskCost(cost), runCount: cost?.runCount }] as const;
   }));
   const costCentsById = new Map<string, number>();

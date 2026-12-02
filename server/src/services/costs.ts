@@ -1,7 +1,6 @@
 import { receiptFingerprint } from "./receipt-fingerprint.js";
-import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport, type CostEventPage, type CostEventStatus, type ListCostEvents } from "@paperclipai/shared";
+import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport, type CostEventPage, type CostEventStatus, type ListCostEvents, type IssueCostSummary } from "@paperclipai/shared";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@paperclipai/db";
 import { activityLog, agents, authUsers, companies, companyMemberships, costEvents, heartbeatRuns, issues, projects, goals, aiSubscriptions } from "@paperclipai/db";
 import { notFound, unprocessable, conflict } from "../errors.js";
@@ -174,6 +173,89 @@ export async function createCostEventInTransaction(db: Db, companyId: string, da
 }
 
 export function costService(db: Db, _budgetHooks: BudgetServiceHooks = {}) {
+  // The route authorizes each root. Keep the root ID throughout the traversal so
+  // a descendant contributes independently to each requested tree containing it.
+  async function issueTreeSummaries(
+    companyId: string,
+    issueIds: readonly string[],
+    { excludeRoot = false } = {},
+  ): Promise<IssueCostSummary[]> {
+    if (issueIds.length === 0) return [];
+    const root = excludeRoot ? issues.parentId : issues.id;
+    const tree = sql`
+      WITH RECURSIVE issue_tree(root_id, id) AS (
+        SELECT ${root}, ${issues.id}
+        FROM ${issues}
+        WHERE ${issues.companyId} = ${companyId} AND ${inArray(root, [...issueIds])}
+          AND ${issues.hiddenAt} IS NULL AND ${issues.harnessKind} IS NULL
+        UNION
+        SELECT issue_tree.root_id, ${issues.id}
+        FROM ${issues}
+        JOIN issue_tree ON ${issues.parentId} = issue_tree.id
+        WHERE ${issues.companyId} = ${companyId}
+          AND ${issues.hiddenAt} IS NULL AND ${issues.harnessKind} IS NULL
+      )
+    `;
+    const [costRows, runRows] = await Promise.all([
+      db.execute<{
+        rootId: string; issueCount: number; costCentsExact: string; unpricedEventCount: number;
+        inputTokens: number; cachedInputTokens: number; outputTokens: number;
+      }>(sql`
+        ${tree}
+        SELECT issue_tree.root_id AS "rootId",
+          count(DISTINCT issue_tree.id)::int AS "issueCount",
+          coalesce(sum(${costEvents.costCents}), 0)::text AS "costCentsExact",
+          count(*) filter (where ${costEvents.costStatus} = 'unpriced' and ${costEvents.billingType} <> 'subscription_included')::int AS "unpricedEventCount",
+          ${sumAsNumber(ordinaryInputTokens)} AS "inputTokens",
+          ${sumAsNumber(costEvents.cachedInputTokens)} AS "cachedInputTokens",
+          ${sumAsNumber(costEvents.outputTokens)} AS "outputTokens"
+        FROM issue_tree
+        LEFT JOIN ${costEvents} ON ${costEvents.companyId} = ${companyId} AND ${costEvents.issueId} = issue_tree.id
+        GROUP BY issue_tree.root_id
+      `),
+      db.execute<{ rootId: string; runCount: number; runtimeMs: number }>(sql`
+        ${tree}, issue_tree_runs AS (
+          SELECT issue_tree.root_id, ${heartbeatRuns.id} AS run_id
+          FROM issue_tree
+          JOIN ${heartbeatRuns} ON ${heartbeatRuns.contextSnapshot} ->> 'issueId' = issue_tree.id::text
+          WHERE ${heartbeatRuns.companyId} = ${companyId} AND ${heartbeatRuns.startedAt} IS NOT NULL
+          UNION
+          SELECT issue_tree.root_id, ${activityLog.runId} AS run_id
+          FROM issue_tree
+          JOIN ${activityLog} ON ${activityLog.entityId} = issue_tree.id::text
+          WHERE ${activityLog.companyId} = ${companyId} AND ${activityLog.entityType} = 'issue'
+            AND ${activityLog.runId} IS NOT NULL
+        )
+        SELECT issue_tree_runs.root_id AS "rootId",
+          count(*)::int AS "runCount",
+          coalesce(sum(extract(epoch from (coalesce(${heartbeatRuns.finishedAt}, now()) - ${heartbeatRuns.startedAt})) * 1000), 0)::double precision AS "runtimeMs"
+        FROM issue_tree_runs
+        JOIN ${heartbeatRuns} ON ${heartbeatRuns.id} = issue_tree_runs.run_id
+        WHERE ${heartbeatRuns.companyId} = ${companyId} AND ${heartbeatRuns.startedAt} IS NOT NULL
+        GROUP BY issue_tree_runs.root_id
+      `),
+    ]);
+    const costs = new Map(costRows.map((row) => [row.rootId, row]));
+    const runs = new Map(runRows.map((row) => [row.rootId, row]));
+    return issueIds.map((issueId) => {
+      const cost = costs.get(issueId);
+      const run = runs.get(issueId);
+      return {
+        issueId,
+        issueCount: Number(cost?.issueCount ?? 0),
+        includeDescendants: true,
+        costCents: Number(cost?.costCentsExact ?? 0),
+        costCentsExact: normalizeCents(cost?.costCentsExact ?? 0),
+        unpricedEventCount: Number(cost?.unpricedEventCount ?? 0),
+        inputTokens: Number(cost?.inputTokens ?? 0),
+        cachedInputTokens: Number(cost?.cachedInputTokens ?? 0),
+        outputTokens: Number(cost?.outputTokens ?? 0),
+        runCount: Number(run?.runCount ?? 0),
+        runtimeMs: Number(run?.runtimeMs ?? 0),
+      };
+    });
+  }
+
   return {
     createEvent: async (companyId: string, data: Omit<typeof costEvents.$inferInsert, "companyId" | "receiptHash" | "costCents"> & { costCents: MoneyInput }, actor?: Pick<LogActivityInput, "actorType" | "actorId" | "agentId">) => {
       if (data.idempotencyKey?.startsWith("heartbeat:")) throw unprocessable("The heartbeat idempotency namespace is reserved for run receipts");
@@ -234,150 +316,10 @@ export function costService(db: Db, _budgetHooks: BudgetServiceHooks = {}) {
       };
     }),
 
-    issueTreeSummary: async (
-      companyId: string,
-      issueId: string,
-      options: { excludeRoot?: boolean } = {},
-    ) => {
-      // Callers must resolve and authorize a visible root issue before invoking this.
-      // The route does that so zero counts are not mistaken for a missing root.
-      const childIssues = alias(issues, "child");
+    issueTreeSummaries,
 
-      // The seed of the recursive CTE: when excludeRoot is true, start from
-      // the direct children so the root issue itself is not counted.
-      const cteSeed = options.excludeRoot
-        ? sql`
-            SELECT ${issues.id}
-            FROM ${issues}
-            WHERE ${issues.companyId} = ${companyId}
-              AND ${issues.parentId} = ${issueId}
-              AND ${issues.hiddenAt} IS NULL
-              AND ${issues.harnessKind} IS NULL
-          `
-        : sql`
-            SELECT ${issues.id}
-            FROM ${issues}
-            WHERE ${issues.companyId} = ${companyId}
-              AND ${issues.id} = ${issueId}
-              AND ${issues.hiddenAt} IS NULL
-              AND ${issues.harnessKind} IS NULL
-          `;
-
-      const cteSeedText = options.excludeRoot
-        ? sql`
-            SELECT (${issues.id})::text AS id
-            FROM ${issues}
-            WHERE ${issues.companyId} = ${companyId}
-              AND ${issues.parentId} = ${issueId}
-              AND ${issues.hiddenAt} IS NULL
-              AND ${issues.harnessKind} IS NULL
-          `
-        : sql`
-            SELECT (${issues.id})::text AS id
-            FROM ${issues}
-            WHERE ${issues.companyId} = ${companyId}
-              AND ${issues.id} = ${issueId}
-              AND ${issues.hiddenAt} IS NULL
-              AND ${issues.harnessKind} IS NULL
-          `;
-
-      const issueTreeCondition = sql<boolean>`
-        ${issues.id} IN (
-          WITH RECURSIVE issue_tree(id) AS (
-            ${cteSeed}
-            UNION ALL
-            SELECT ${childIssues.id}
-            FROM ${issues} ${childIssues}
-            JOIN issue_tree ON ${childIssues.parentId} = issue_tree.id
-            WHERE ${childIssues.companyId} = ${companyId}
-              AND ${childIssues.hiddenAt} IS NULL
-              AND ${childIssues.harnessKind} IS NULL
-          )
-          SELECT id FROM issue_tree
-        )
-      `;
-
-      const runSummarySql = sql`
-        WITH RECURSIVE issue_tree(id) AS (
-          ${cteSeedText}
-          UNION ALL
-          SELECT (${childIssues.id})::text
-          FROM ${issues} ${childIssues}
-          JOIN issue_tree ON (${childIssues.parentId})::text = issue_tree.id
-          WHERE ${childIssues.companyId} = ${companyId}
-            AND ${childIssues.hiddenAt} IS NULL
-            AND ${childIssues.harnessKind} IS NULL
-        )
-        SELECT
-          count(distinct ${heartbeatRuns.id})::int AS "runCount",
-          coalesce(sum(extract(epoch from (coalesce(${heartbeatRuns.finishedAt}, now()) - ${heartbeatRuns.startedAt})) * 1000), 0)::double precision AS "runtimeMs"
-        FROM ${heartbeatRuns}
-        WHERE ${heartbeatRuns.companyId} = ${companyId}
-          AND ${heartbeatRuns.startedAt} IS NOT NULL
-          AND (
-            ${heartbeatRuns.contextSnapshot} ->> 'issueId' IN (SELECT id FROM issue_tree)
-            OR EXISTS (
-              SELECT 1
-              FROM ${activityLog}
-              JOIN issue_tree ON ${activityLog.entityId} = issue_tree.id
-              WHERE ${activityLog.companyId} = ${companyId}
-                AND ${activityLog.entityType} = 'issue'
-                AND ${activityLog.runId} = ${heartbeatRuns.id}
-            )
-          )
-      `;
-
-      // Run cost-event aggregation and run-duration aggregation in parallel.
-      // They're separate queries because cost_events fan out per-event and
-      // joining heartbeat_runs through them would double-count run durations.
-      const [costRowResult, runRowResult] = await Promise.all([
-        db
-          .select({
-            issueCount: sql<number>`count(distinct ${issues.id})::int`,
-            costCents: sumAsNumber(costEvents.costCents),
-            costCentsExact: sql<string>`coalesce(sum(${costEvents.costCents}), 0)::text`,
-            unpricedEventCount: sql<number>`count(*) filter (where ${costEvents.costStatus} = 'unpriced' and ${costEvents.billingType} <> 'subscription_included')::int`,
-            inputTokens: sumAsNumber(ordinaryInputTokens),
-            cachedInputTokens: sumAsNumber(costEvents.cachedInputTokens),
-            outputTokens: sumAsNumber(costEvents.outputTokens),
-          })
-          .from(issues)
-          .leftJoin(
-            costEvents,
-            and(
-              eq(costEvents.companyId, companyId),
-              eq(costEvents.issueId, issues.id),
-            ),
-          )
-          .where(
-            and(
-              eq(issues.companyId, companyId),
-              visibleIssueCondition(),
-              issueTreeCondition,
-            ),
-          ),
-        db.execute(runSummarySql),
-      ]);
-
-      const costRow = costRowResult[0];
-      const runRow = Array.isArray(runRowResult)
-        ? (runRowResult[0] as { runCount?: number | string | null; runtimeMs?: number | string | null } | undefined)
-        : undefined;
-
-      return {
-        issueId,
-        issueCount: Number(costRow?.issueCount ?? 0),
-        includeDescendants: true,
-        costCents: Number(costRow?.costCents ?? 0),
-        costCentsExact: normalizeCents(costRow?.costCentsExact ?? 0),
-        unpricedEventCount: Number(costRow?.unpricedEventCount ?? 0),
-        inputTokens: Number(costRow?.inputTokens ?? 0),
-        cachedInputTokens: Number(costRow?.cachedInputTokens ?? 0),
-        outputTokens: Number(costRow?.outputTokens ?? 0),
-        runCount: Number(runRow?.runCount ?? 0),
-        runtimeMs: Number(runRow?.runtimeMs ?? 0),
-      };
-    },
+    issueTreeSummary: async (companyId: string, issueId: string, options: { excludeRoot?: boolean } = {}) =>
+      (await issueTreeSummaries(companyId, [issueId], options))[0]!,
 
     byUser: (companyId: string, range?: CostDateRange): Promise<CostByUserReport> => withAccountingReadSnapshot(db, companyId, async tx => {
       // Keep membership, identity and spend in one non-blocking read snapshot.

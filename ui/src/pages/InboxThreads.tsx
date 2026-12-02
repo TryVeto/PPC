@@ -76,7 +76,9 @@ export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolea
   useEffect(() => { setBreadcrumbs([{ label: "Inbox" }]); }, [setBreadcrumbs]);
 
   const mine = useAttentionViewFeed(companyId, "mine");
-  const archived = useAttentionViewFeed(companyId, "archived");
+  // Needs can show its incoming threads before it has the history for the other tabs.
+  const wantsArchive = !!threadId || tab !== "needs" || mine.isFetched;
+  const archived = useAttentionViewFeed(companyId, "archived", { enabled: wantsArchive });
   const showPending = channelsFirst && tab === "needs" && !threadId;
   const queue = useApprovalQueue(showPending ? companyId : null);
   const mineTasks = useQuery({
@@ -362,7 +364,7 @@ export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolea
     );
   }
 
-  const loading = mine.isLoading && !mine.data;
+  const loading = (mine.isLoading && !mine.data) || (tab !== "needs" && archived.isLoading);
   return (
     <div className="mx-auto flex w-full max-w-(--inbox-max-w,100%) flex-col px-4 pb-10 pt-7 sm:px-7">
       <InboxThreadList

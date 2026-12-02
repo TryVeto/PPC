@@ -1,5 +1,6 @@
 import type {
   CostSummary,
+  IssueCostSummary,
   CostDataQualityReport,
   CostEventPage,
   ListCostEvents,
@@ -41,6 +42,8 @@ export const costsApi = {
     api.post<{ accounted: boolean }>(`/companies/${companyId}/costs/retry-accounting`, { runId }),
   summary: (companyId: string, from?: string, to?: string) =>
     api.get<CostSummary>(`/companies/${companyId}/costs/summary${dateParams(from, to)}`),
+  byIssue: (companyId: string, issueIds: readonly string[], signal?: AbortSignal) =>
+    api.get<IssueCostSummary[]>(`/companies/${companyId}/costs/by-issue?${new URLSearchParams({ ids: issueIds.join(",") })}`, { signal }),
   byUser: (companyId: string, from?: string, to?: string) =>
     api.get<CostByUserReport>(`/companies/${companyId}/costs/by-user${dateParams(from, to)}`),
   byAgent: (companyId: string, from?: string, to?: string) =>

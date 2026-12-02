@@ -50,6 +50,7 @@ const mockCostService = vi.hoisted(() => ({
   byAgentModel: vi.fn().mockResolvedValue([]),
   byProvider: vi.fn().mockResolvedValue([]),
   byBiller: vi.fn().mockResolvedValue([]),
+  issueTreeSummaries: vi.fn().mockResolvedValue([]),
   issueTreeSummary: vi.fn().mockResolvedValue({
     issueId: "issue-1",
     issueCount: 1,
@@ -127,8 +128,8 @@ function createAppWithActor(actor: Express.Request["actor"], db = {} as Db) {
 }
 
 describe("cost routes", () => {
-  function createApp() {
-    return createAppWithActor({ type: "board", userId: "board-user", source: "local_implicit" });
+  function createApp(db?: Db) {
+    return createAppWithActor({ type: "board", userId: "board-user", source: "local_implicit" }, db);
   }
 
   function loadCostParsers() {
@@ -227,6 +228,27 @@ describe("cost routes", () => {
       estimatedDebitCents: 0,
       eventCount: 0,
     });
+  });
+
+  it("batches only task roots the viewer can read", async () => {
+    const [readable, privateChat, denied] = [randomUUID(), randomUUID(), randomUUID()];
+    const companyId = randomUUID();
+    const rows = [
+      { id: readable, companyId, originKind: "manual" },
+      { id: privateChat, companyId, originKind: "responsibility_dashboard", originId: "another-user" },
+      { id: denied, companyId, originKind: "manual" },
+    ];
+    const where = vi.fn().mockResolvedValue(rows);
+    const db = { select: vi.fn().mockReturnValue({ from: () => ({ where }) }) } as unknown as Db;
+    mockAccessService.decide.mockImplementation(async ({ resource }) => ({ allowed: resource.issueId !== denied }));
+    const response = await request(createApp(db)).get(`/api/companies/${companyId}/costs/by-issue`)
+      .query({ ids: [readable, readable, privateChat, denied].join(",") });
+
+    expect(response.status).toBe(200);
+    expect(mockCostService.issueTreeSummaries).toHaveBeenCalledExactlyOnceWith(companyId, [readable]);
+    expect(mockAccessService.decide).toHaveBeenCalledTimes(2);
+    expect((await request(createApp(db)).get(`/api/companies/${companyId}/costs/by-issue`).query({ ids: "invalid" })).status).toBe(400);
+    expect(where).toHaveBeenCalledTimes(1);
   });
 
   it("returns issue subtree cost summaries for issue refs", async () => {
@@ -742,6 +764,14 @@ describeEmbeddedPostgres("cost and finance aggregate overflow handling", () => {
     ]);
 
     const summary = await costs.issueTreeSummary(companyId, rootIssueId);
+    const batch = await costs.issueTreeSummaries(companyId, [rootIssueId, childIssueId, siblingIssueId]);
+    expect(batch).toEqual([
+      summary,
+      await costs.issueTreeSummary(companyId, childIssueId),
+      await costs.issueTreeSummary(companyId, siblingIssueId),
+    ]);
+    expect(batch[1]).toMatchObject({ issueCount: 2, costCents: 500 });
+    expect(batch[2]).toMatchObject({ issueCount: 1, costCents: 400 });
 
     expect(summary).toEqual({
       issueId: rootIssueId,

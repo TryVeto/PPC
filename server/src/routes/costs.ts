@@ -11,7 +11,9 @@ import { billingReconciliationService } from "../services/billing-reconciliation
 import { adjustCostSchema, importBillingInvoiceSchema, repairAccountingSchema, retryAccountingSchema } from "@paperclipai/shared";
 import { Router } from "express";
 import { z } from "zod";
-import type { Db } from "@paperclipai/db";
+import { issues as issueRows, type Db } from "@paperclipai/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { dashboardConversationReadable } from "../services/responsibility-privacy.js";
 import {
   createCostEventSchema,
   createFinanceEventSchema,
@@ -163,7 +165,7 @@ export function costRoutes(
     return false;
   }
 
-  async function assertIssueCostReadAllowed(req: Parameters<typeof assertCompanyAccess>[0], res: any, issue: {
+  async function canReadIssueCost(req: Parameters<typeof assertCompanyAccess>[0], issue: {
     id: string;
     companyId: string;
     projectId: string | null;
@@ -186,9 +188,7 @@ export function costRoutes(
         status: issue.status,
       },
     });
-    if (decision.allowed) return true;
-    res.status(403).json({ error: "Issue costs are outside this actor's authorization boundary" });
-    return false;
+    return decision.allowed;
   }
 
   router.post("/companies/:companyId/cost-events", validate(createCostEventSchema), async (req, res) => {
@@ -250,10 +250,29 @@ export function costRoutes(
     const rawId = req.params.id as string;
     const issue = await getAccessibleResource(req, res, resolveIssueByRef(rawId), "Issue not found");
     if (!issue) return;
-    if (!(await assertIssueCostReadAllowed(req, res, issue))) return;
+    if (!(await canReadIssueCost(req, issue))) {
+      res.status(403).json({ error: "Issue costs are outside this actor's authorization boundary" });
+      return;
+    }
     const excludeRoot = req.query.excludeRoot === "true" || req.query.excludeRoot === "1";
     const summary = await costs.issueTreeSummary(issue.companyId, issue.id, { excludeRoot });
     res.json(summary);
+  });
+
+  router.get("/companies/:companyId/costs/by-issue", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertBoard(req);
+    assertCompanyAccess(req, companyId);
+    const parsed = z.array(z.uuid()).min(1).max(50).safeParse(
+      typeof req.query.ids === "string" ? req.query.ids.split(",") : [],
+    );
+    if (!parsed.success) throw badRequest("Expected 1 to 50 task UUIDs");
+    const ids = [...new Set(parsed.data.map((id) => id.toLowerCase()))];
+    const rows = await db.select().from(issueRows).where(and(eq(issueRows.companyId, companyId), inArray(issueRows.id, ids)));
+    const readable = await Promise.all(rows.map(async (issue) =>
+      dashboardConversationReadable(req.actor, issue) && await canReadIssueCost(req, issue) ? issue.id : null,
+    ));
+    res.json(await costs.issueTreeSummaries(companyId, readable.filter((id): id is string => id !== null)));
   });
 
   router.get("/companies/:companyId/costs/by-user", async (req, res) => {

@@ -14,10 +14,10 @@ vi.mock("@/lib/router", () => ({
   useSearchParams: () => [new URLSearchParams()],
 }));
 vi.mock("@/api/costs", () => ({
-  costsApi: { summary: vi.fn(), byAgent: vi.fn(), byProject: vi.fn() },
+  costsApi: { summary: vi.fn(), byAgent: vi.fn(), byProject: vi.fn(), byIssue: vi.fn() },
 }));
 vi.mock("@/api/issues", () => ({
-  issuesApi: { listCompact: vi.fn(), getCostSummary: vi.fn() },
+  issuesApi: { listCompact: vi.fn() },
 }));
 
 let root: Root | undefined;
@@ -40,7 +40,7 @@ function renderWork(tasks: CompactIssue[], getCost: (id: string) => IssueCostSum
     pendingRunCount: 0, unpricedEventCount: 0, budgetCents: 0, utilizationPercent: 0,
   };
   vi.mocked(issuesApi.listCompact).mockResolvedValue(tasks);
-  vi.mocked(issuesApi.getCostSummary).mockImplementation(async (id) => getCost(id));
+  vi.mocked(costsApi.byIssue).mockImplementation(async (_companyId, ids) => ids.map(getCost));
   vi.mocked(costsApi.summary).mockResolvedValue(summary);
   vi.mocked(costsApi.byAgent).mockResolvedValue([]);
   vi.mocked(costsApi.byProject).mockResolvedValue([]);

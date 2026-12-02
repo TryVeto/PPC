@@ -148,7 +148,7 @@ function CompanyDashboard({ companyId }: { companyId: string }) {
             <RunLog companyId={companyId} runs={runLog} issueById={issueById} agentNames={agentNames} />
           </div>
           <div className="order-first flex min-w-0 flex-col gap-4 @4xl:order-none">
-            <NowPanel liveRuns={liveRuns} issueById={issueById} history={runLog.data} />
+            <NowPanel companyId={companyId} liveRuns={liveRuns} issueById={issueById} history={runLog.data} />
             <AccountsPanel companyId={companyId} />
           </div>
         </div>

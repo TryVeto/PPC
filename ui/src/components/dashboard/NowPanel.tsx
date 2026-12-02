@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CompactIssue, HeartbeatRun } from "@paperclipai/shared";
+import { costsApi } from "@/api/costs";
 import { heartbeatsApi } from "@/api/heartbeats";
 import { issuesApi } from "@/api/issues";
 import { RunningStatus } from "../StatusBadge";
@@ -63,7 +64,8 @@ export function LiveIndicator({ query }: { query: LiveRunsQuery }) {
   );
 }
 
-export function NowPanel({ liveRuns, issueById, history }: {
+export function NowPanel({ companyId, liveRuns, issueById, history }: {
+  companyId: string;
   liveRuns: LiveRunsQuery;
   issueById: ReadonlyMap<string, CompactIssue>;
   history: HeartbeatRun[] | undefined;
@@ -78,15 +80,15 @@ export function NowPanel({ liveRuns, issueById, history }: {
     () => [...new Set(shown.flatMap((run) => run.issueId ? [run.issueId] : []))],
     [shown],
   );
-  const costs = useQueries({
-    queries: issueIds.map((id) => ({
-      queryKey: queryKeys.issues.costSummary(id),
-      queryFn: () => issuesApi.getCostSummary(id),
-      staleTime: 15_000,
-      refetchInterval: 15_000,
-    })),
+  // One batched read for every task shown, instead of one request per task.
+  const costs = useQuery({
+    queryKey: [...queryKeys.costs(companyId), "by-issue", issueIds],
+    queryFn: ({ signal }) => costsApi.byIssue(companyId, issueIds, signal),
+    enabled: issueIds.length > 0,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
   });
-  const costsById = new Map(issueIds.map((id, index) => [id, costs[index]?.data]));
+  const costsById = new Map((costs.data ?? []).map((summary) => [summary.issueId, summary]));
 
   return (
     <Panel title="Now" className="bg-card" right={working.length > WORKING_LIMIT && (

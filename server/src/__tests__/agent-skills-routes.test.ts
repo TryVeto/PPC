@@ -417,6 +417,22 @@ describe("agent skill routes", () => {
     );
   }, 10_000);
 
+  it("reads assigned skill keys without inspecting the adapter runtime", async () => {
+    const key = "github/fixture/assigned";
+    mockAgentService.getById.mockResolvedValue({
+      ...makeAgent("claude_local"),
+      adapterConfig: { paperclipSkillSync: { desiredSkills: [key] } },
+    });
+
+    const res = await requestApp(await createApp(), (baseUrl) => request(baseUrl)
+      .get("/api/agents/11111111-1111-4111-8111-111111111111/skills?companyId=company-1&view=assigned"));
+
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toEqual({ desiredSkills: [key] });
+    expect(mockCompanySkillService.listRuntimeSkillEntries).not.toHaveBeenCalled();
+    expect(mockAdapter.listSkills).not.toHaveBeenCalled();
+  }, 10_000);
+
   it("round-trips latest assignments without inventing beta version pins", async () => {
     const existing = "github/fixture/existing";
     const added = "github/fixture/added";
