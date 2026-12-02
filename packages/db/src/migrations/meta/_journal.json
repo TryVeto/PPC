@@ -3655,6 +3655,13 @@
       "when": 1796163169599,
       "tag": "0523_retros",
       "breakpoints": true
+    },
+    {
+      "idx": 524,
+      "version": "7",
+      "when": 1796170391445,
+      "tag": "0524_plugin_marketplaces",
+      "breakpoints": true
     }
   ]
 }
