@@ -108,6 +108,7 @@ import {
   setDefaultCloudTrialInferenceController,
 } from "./services/cloud-trial-inference.js";
 import { companyRoutes } from "./routes/companies.js";
+import { pluginMarketplaceRoutes } from "./routes/plugin-marketplace.js";
 import { companySkillRoutes } from "./routes/company-skills.js";
 import { companySkillPolicyRoutes } from "./routes/company-skill-policy.js";
 import { inboxAgentPolicyRoutes } from "./routes/inbox-agent-policy.js";
@@ -797,6 +798,7 @@ export async function createApp(
   api.use("/companies", companyRoutes(db, opts.storageService));
   api.use(llmRoutes(db));
   api.use(folderRoutes(db));
+  api.use("/companies/:companyId/plugin-marketplace", pluginMarketplaceRoutes(db));
   api.use(companySkillRoutes(db, { pluginWorkerManager: workerManager }));
   api.use(companySkillPolicyRoutes(db));
   api.use(inboxAgentPolicyRoutes(db));

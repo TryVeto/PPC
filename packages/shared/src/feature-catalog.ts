@@ -284,6 +284,13 @@ export const INSTANCE_FEATURE_CATALOG: Record<InstanceFeatureKey, FeatureCatalog
     cloudDefault: false,
     selfHostedDefault: false,
   },
+  enablePluginMarketplace: {
+    title: "Plugin Marketplace",
+    description: "Browse Claude and Codex marketplaces and install packs of skills and MCP servers.",
+    tier: "managed",
+    cloudDefault: false,
+    selfHostedDefault: false,
+  },
   enableExternalObjects: {
     title: "External Objects",
     description:

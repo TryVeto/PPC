@@ -62,17 +62,16 @@ import {
 } from "../services/skills-catalog.js";
 import { badRequest, conflict, forbidden, unauthorized, notFound, HttpError } from "../errors.js";
 import { assertAuthenticated, assertCompanyAccess, getActorInfo } from "./authz.js";
+import { companySkillMutationAuthorizer } from "./company-skill-mutation-authz.js";
 import { getTelemetryClient } from "../telemetry.js";
 import {
   companySkillPolicyService,
   normalizeSkillPolicySourceType,
-  type SkillPolicyPrincipal,
 } from "../services/company-skill-policy.js";
 import { authorizationDeniedDetails, type AuthorizationActor } from "../services/authorization.js";
 import {
   normalizeSkillPolicySourceLocator,
   type SkillPolicyAction,
-  type SkillPolicyDecision,
   type SkillPolicyEvaluationResource,
 } from "@paperclipai/shared";
 
@@ -84,12 +83,6 @@ type SkillTelemetryInput = {
   metadata: Record<string, unknown> | null;
 };
 
-type SkillPolicyDenialResponse = {
-  code: "skill_policy_denied";
-  reason: SkillPolicyDecision["reason"];
-  remediation?: string;
-};
-
 type SkillTestRunAssignmentAuthorizationScope = {
   issueId?: string | null;
   projectId?: string | null;
@@ -97,11 +90,6 @@ type SkillTestRunAssignmentAuthorizationScope = {
   assigneeAgentId?: string | null;
   assigneeUserId?: string | null;
 };
-
-type SkillPolicyResourceInput =
-  | SkillPolicyEvaluationResource
-  | Promise<SkillPolicyEvaluationResource>
-  | (() => SkillPolicyEvaluationResource | Promise<SkillPolicyEvaluationResource>);
 
 export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: PluginWorkerManager } = {}) {
   const router = Router();
@@ -127,6 +115,7 @@ export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: Plug
   const issues = issueService(db);
   const heartbeat = heartbeatService(db, { pluginWorkerManager: options.pluginWorkerManager });
   const skillPolicies = companySkillPolicyService(db);
+  const assertCanMutateCompanySkills = companySkillMutationAuthorizer(db);
 
   function asString(value: unknown): string | null {
     if (typeof value !== "string") return null;
@@ -169,16 +158,6 @@ export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: Plug
     return [];
   }
 
-  function toSkillPolicyDenialResponse(
-    decision: Pick<SkillPolicyDecision, "reason" | "remediation">,
-  ): SkillPolicyDenialResponse {
-    return {
-      code: "skill_policy_denied",
-      reason: decision.reason,
-      ...(typeof decision.remediation === "string" ? { remediation: decision.remediation } : {}),
-    };
-  }
-
   function skillActor(req: Request) {
     if (req.actor.type === "agent") {
       return { type: "agent" as const, agentId: req.actor.agentId ?? null };
@@ -187,16 +166,6 @@ export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: Plug
       return { type: "user" as const, userId: req.actor.userId ?? null };
     }
     return { type: "system" as const };
-  }
-
-  async function skillPolicyPrincipal(req: Request, companyId: string, database: Db = db): Promise<SkillPolicyPrincipal> {
-    if (req.actor.type === "agent" && req.actor.agentId) {
-      return companySkillPolicyService(database).resolveAgentPrincipal(companyId, req.actor.agentId);
-    }
-    if (req.actor.type === "board") {
-      return { type: "board", id: req.actor.userId ?? "board", role: "board" };
-    }
-    throw unauthorized("Authentication required");
   }
 
   async function skillPolicyResource(input: {
@@ -227,51 +196,6 @@ export function companySkillRoutes(db: Db, options: { pluginWorkerManager?: Plug
       ),
       sourceLocator: normalizeSkillPolicySourceLocator(resolvedSource),
     };
-  }
-
-  async function assertCanMutateCompanySkills(
-    req: Request,
-    companyId: string,
-    action: SkillPolicyAction,
-    resource: SkillPolicyResourceInput = {},
-    database: Db = db,
-  ) {
-    if (req.actor.type === "none") {
-      throw unauthorized("Authentication required");
-    }
-    if (req.actor.type === "agent" && req.actor.companyId !== companyId) {
-      throw forbidden("Agent key cannot access another company", { code: "skill_company_boundary_denied" });
-    }
-    assertCompanyAccess(req, companyId);
-    const platformDecision = await accessService(database).decide({
-      actor: req.actor,
-      action: "skill_config:update",
-      resource: { type: "company", companyId },
-    });
-    // Legacy missing-grant and suggest-change-consent denials are not platform
-    // invariants for skills. The company skill policy is the governance layer;
-    // authentication, company boundaries, and safety checks still fail closed.
-    if (
-      !platformDecision.allowed
-      && !["deny_no_grant", "deny_missing_consent", "deny_missing_grant"].includes(platformDecision.reason)
-    ) {
-      throw forbidden(platformDecision.explanation, {
-        code: platformDecision.reason === "deny_company_boundary"
-          ? "skill_company_boundary_denied"
-          : "skill_actor_restricted",
-        reason: "platform_invariant",
-      });
-    }
-    const resolvedResource = typeof resource === "function" ? await resource() : await resource;
-    const policyDecision = await companySkillPolicyService(database).evaluate({
-      companyId,
-      principal: await skillPolicyPrincipal(req, companyId, database),
-      action,
-      resource: resolvedResource,
-    });
-    if (!policyDecision.allowed) {
-      throw forbidden("Skill action denied by company policy", toSkillPolicyDenialResponse(policyDecision));
-    }
   }
 
   function publishCommittedActivity(publication: ActivityPublication) {

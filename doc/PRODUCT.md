@@ -347,6 +347,27 @@ agent assignments; skills used by agents must be detached before deletion.
 
 An explicit restricted policy may deny selected operations or switch to a default-deny preset with explicit allow rules. Core exposes a stable versioned policy API so EE and other administrative clients configure and simulate the same evaluator used by skill mutation routes. Core Skill Studio only needs to perform normal skill work, explain an explicit denial, and point administrators to EE when its richer policy UI is available; it must not recreate a partial enterprise permission editor.
 
+### Plugin Marketplace
+
+Enable **Plugin Marketplace** in instance experimental settings, then open
+**Skills → Marketplace**. Companies start with the official Claude and Codex
+sources and can add public GitHub repositories by branch, tag, or commit.
+Loading or refreshing a source resolves its ref to a commit. Installed packs
+retain their original plugin revision when a source refreshes.
+
+Open a pack to review its skills, MCP servers, and skipped components. Install
+imports the GitHub skill packages and creates disabled drafts for supported
+remote MCP endpoints. Board users finish setup in Connections, where they can
+supply credentials and choose agent access. Local commands and remote entries
+that require manual setup link to Connections as **Needs connecting**.
+Marketplace imports skip npm sources and omit plugin hooks, commands, and
+scripts.
+
+Use **Assign all pack skills** to add the skills to selected agents. Uninstall
+archives the pack's connections and removes skills created by that pack once
+they are detached and unused by runs. It keeps pre-existing library skills and
+skills that another installed pack still uses.
+
 ## Principles
 
 1. **Unopinionated about how you run your agents.** Your agents could be OpenClaw bots, Python scripts, Node scripts, Claude Code sessions, Codex instances — we don't care. Paperclip defines the control plane for communication and provides utility infrastructure for heartbeats. It does not mandate an agent runtime.

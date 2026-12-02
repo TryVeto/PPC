@@ -494,6 +494,17 @@ export function InstanceExperimentalSettings() {
         />
 
         <ExperimentalToggleCard
+          title="Enable Plugin Marketplace"
+          description="Browse Claude and Codex marketplaces and install packs of skills and MCP servers."
+          checked={experimentalQuery.data?.enablePluginMarketplace === true}
+          onCheckedChange={(checked) => toggleMutation.mutate({ enablePluginMarketplace: checked })}
+          disabled={toggleMutation.isPending}
+          settingKey="enablePluginMarketplace"
+          managed={managedKeys.enablePluginMarketplace}
+          ariaLabel="Toggle Plugin Marketplace experimental setting"
+        />
+
+        <ExperimentalToggleCard
           title="Enable External Objects"
           description="Detect external URLs in issues and show resolved status for pull requests, tickets, and other referenced work objects."
           checked={enableExternalObjects}
