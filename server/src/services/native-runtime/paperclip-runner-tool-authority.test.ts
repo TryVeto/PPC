@@ -1,3 +1,4 @@
+import { nativeRuntimeContextFixture } from "./runtime-context.test-fixture.js";
 import * as connectorRuntime from "../connector-runtime.js";
 import * as cloudIdentity from "../cloud-runtime-identity.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ import {
   authUsers,
   approvals,
   companies,
+  companySkills,
   companyMemberships,
   createDb,
   documents,
@@ -202,6 +204,21 @@ describe("PaperclipRunnerToolAuthority", () => {
     const on = new PaperclipRunnerToolAuthority(db, { companyId, agentId, issueId, runId, responsibilitiesEnabled: true });
     expect(on.definitions()).toHaveLength(off.definitions().length + tools.length);
     expect(on.definitions().map(tool => tool.name)).toEqual(expect.arrayContaining(tools));
+  });
+
+  it("lists accessible assigned versions that were not staged", async () => {
+    const key = "company/deferred-skill";
+    const versionId = randomUUID();
+    const [skill] = await db.insert(companySkills).values({ companyId, key, slug: "deferred-skill", name: "Deferred skill", markdown: "# Skill" }).returning();
+    await db.update(heartbeatRuns).set({ contextSnapshot: { issueId, skillVersions: { [key]: versionId, "company/deleted": randomUUID() } } }).where(eq(heartbeatRuns.id, runId));
+    try {
+      const authority = new PaperclipRunnerToolAuthority(db, { companyId, agentId, issueId, runId, runtimeContext: nativeRuntimeContextFixture() });
+      await expect(authority.execute({ tool: "list_assigned_skills", callId: randomUUID(), arguments: {} }))
+        .resolves.toEqual([{ key, name: expect.stringMatching(/^deferred-skill--/), versionId, digest: null, staged: false }]);
+    } finally {
+      await db.update(heartbeatRuns).set({ contextSnapshot: { issueId } }).where(eq(heartbeatRuns.id, runId));
+      await db.delete(companySkills).where(eq(companySkills.id, skill!.id));
+    }
   });
 
   it("advertises only real bindings and reads the bound task", async () => {
