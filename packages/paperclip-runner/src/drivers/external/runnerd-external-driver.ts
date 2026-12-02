@@ -273,16 +273,29 @@ class RunnerdExternalSession implements HarnessSession {
     if (checkpoint && (!checkpointMatchesProvider(checkpoint, this.codec)
       || checkpoint.runId !== o.identity.runId || checkpoint.sessionId !== o.identity.normalizedSessionId
       || checkpoint.turnId !== o.identity.turnId)) throw new Error("dot_runner_checkpoint_authority_mismatch");
+    const prepareId = `${this.codec.commandPrefix}_prepare`;
+    const retainedPrepare = core.getCommand(prepareId);
+    const binding = o.execution.provider.binding;
+    if (retainedPrepare) {
+      const provider = runtimeRequestPayload(retainedPrepare.payload.provider);
+      if (retainedPrepare.type !== "run.prepare" || provider?.kind !== this.codec.provider
+        || provider.companyId !== binding.companyId || provider.agentId !== binding.agentId
+        || provider.bindingId !== binding.bindingId || provider.bindingGeneration !== binding.bindingGeneration) {
+        throw new Error("runner_state_identity_mismatch: external_prepare_binding_mismatch");
+      }
+    }
     this.#detachPort = await o.port.attach(async operation => {
       await this.#command("external_provider.operation", { ...operation }, `${this.codec.commandPrefix}_operation_${operation.requestId}`);
     }, () => this.interrupt(), !!checkpoint);
-    await this.#command("run.prepare", {
-      provider: { kind: this.codec.provider, ...o.execution.provider.binding,
+    // A restart can change generated instructions or tool definitions. The
+    // original command and receipt still own preparation of this exact turn.
+    await this.#command("run.prepare", retainedPrepare?.payload ?? {
+      provider: { kind: this.codec.provider, ...binding,
         instructions: `${nativeSystemInstructions(o.execution)}\n\nAccept the assignment before calling tools. Invoke paperclip_finish or paperclip_block, then submit the same structured result with ${this.codec.completionGuidance}. Keep request IDs stable across retries.` },
       authorizedTools: authorizedToolSetForProvider(undefined, [...o.dynamicTools ?? [], ...codexSemanticToolSpecs()]),
       completionContract: { revision: o.execution.completionContract.contract.revision,
         criterionIds: o.execution.completionContract.contract.criteria.map(c => c.id) },
-    }, `${this.codec.commandPrefix}_prepare`);
+    }, prepareId);
     await this.#command("session.open", {}, `${this.codec.commandPrefix}_open`);
     await core.recoverPendingSemanticInputs();
     signal?.throwIfAborted();
