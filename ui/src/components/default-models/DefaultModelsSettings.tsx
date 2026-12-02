@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import {
   CURRENT_AGENT_MODELS,
+  currentAgentModelEfforts,
   type CompanyDefaultModel,
   type CompanyDefaultModelsView,
   type DefaultModelCategory,
@@ -36,14 +37,23 @@ function DefaultModelRow({ row, connections, agents, canManage, saving, onSave }
 }) {
   const [connection, setConnection] = useState(choiceKey(row));
   const [model, setModel] = useState(row.model);
-  useEffect(() => { setConnection(choiceKey(row)); setModel(row.model); }, [row.connectionId, row.grantId, row.model]);
+  const [effort, setEffort] = useState(row.effort ?? "");
+  useEffect(() => {
+    setConnection(choiceKey(row));
+    setModel(row.model);
+    setEffort(row.effort ?? "");
+  }, [row.connectionId, row.grantId, row.model, row.effort]);
   const selected = connections.find((candidate) => choiceKey(candidate) === connection);
   const models = selected?.models ?? [];
   useEffect(() => {
-    if (selected && !selected.models.includes(model)) setModel(selected.models[0] ?? "");
+    if (selected && !selected.models.includes(model)) {
+      setModel(selected.models[0] ?? "");
+      setEffort("");
+    }
   }, [selected, model]);
+  const efforts = currentAgentModelEfforts(selected ? model : row.model);
   const users = agents.filter((agent) => agent.category === row.category);
-  const dirty = connection !== choiceKey(row) || model !== row.model;
+  const dirty = connection !== choiceKey(row) || model !== row.model || effort !== (row.effort ?? "");
   const id = `default-model-${row.category}`;
   return (
     <li className="space-y-2 px-3 py-3" aria-labelledby={`${id}-title`}>
@@ -73,17 +83,36 @@ function DefaultModelRow({ row, connections, agents, canManage, saving, onSave }
           className="h-8 min-w-40 rounded-md border border-border bg-background px-2 text-sm"
           value={selected ? model : row.model}
           disabled={!canManage || saving || !selected}
-          onChange={(event) => setModel(event.target.value)}
+          onChange={(event) => {
+            setModel(event.target.value);
+            setEffort("");
+          }}
         >
           {(selected ? models : [row.model]).map((candidate) => (
             <option key={candidate} value={candidate}>{modelLabel(candidate)}</option>
           ))}
         </select>
+        <div className="flex items-center gap-2">
+          <label className="text-xs text-muted-foreground" htmlFor={`${id}-effort`}>Thinking</label>
+          <select
+            id={`${id}-effort`}
+            aria-label={`${ROWS[row.category].title} thinking`}
+            className="h-10 rounded-md border border-border bg-background px-2 text-sm"
+            value={effort}
+            disabled={!canManage || saving || !selected || !efforts.length}
+            onChange={(event) => setEffort(event.target.value)}
+          >
+            <option value="">{efforts.length ? "Auto" : "Not supported"}</option>
+            {efforts.map((value) => (
+              <option key={value} value={value}>{value === "xhigh" ? "X-High" : value[0].toUpperCase() + value.slice(1)}</option>
+            ))}
+          </select>
+        </div>
         {canManage ? (
           <Button
             size="sm"
-            disabled={!dirty || !selected || !model || saving}
-            onClick={() => selected && onSave({ category: row.category, connectionId: selected.connectionId, grantId: selected.grantId, model })}
+            disabled={!dirty || !selected || !models.includes(model) || saving}
+            onClick={() => selected && onSave({ category: row.category, connectionId: selected.connectionId, grantId: selected.grantId, model, effort: effort || null })}
           >
             {saving ? "Saving…" : "Save"}
           </Button>
@@ -118,7 +147,7 @@ export function DefaultModelsSettingsView({ view, savingCategory, error, onSave 
       <div className="space-y-1">
         <h2 id="default-models-title" className="text-sm font-medium">Default models</h2>
         <p className="text-xs text-muted-foreground">
-          What new agents run on, so small jobs don't land on a big model. Existing agents keep their model. Only current models are offered.
+          Choose what new agents run on and how much they think. Existing agents keep their settings.
         </p>
       </div>
       {view.canManage && view.connections.length === 0 ? (

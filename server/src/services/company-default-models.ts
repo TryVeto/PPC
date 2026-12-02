@@ -41,8 +41,8 @@ export function companyDefaultModelService(db: Db) {
     return DEFAULT_MODEL_CATEGORIES.map((category) => {
       const row = saved.find((candidate) => candidate.category === category);
       return row
-        ? { category, connectionId: row.connectionId, grantId: row.grantId, aiProvider: row.provider as AiProvider, model: row.model, configured: true }
-        : { category, connectionId: null, grantId: null, aiProvider: null, model: DEFAULT_MODEL_FALLBACKS[category], configured: false };
+        ? { category, connectionId: row.connectionId, grantId: row.grantId, aiProvider: row.provider as AiProvider, model: row.model, effort: row.effort, configured: true }
+        : { category, connectionId: null, grantId: null, aiProvider: null, model: DEFAULT_MODEL_FALLBACKS[category], effort: null, configured: false };
     });
   }
 
@@ -93,12 +93,12 @@ export function companyDefaultModelService(db: Db) {
       throw unprocessable(`${model.label} does not run on ${choice.name}`, { code: "incompatible_connection" });
     }
     const values = { companyId, category: data.category, provider: choice.aiProvider, connectionId: choice.connectionId,
-      grantId: choice.grantId, model: model.id, updatedByUserId: userId, updatedAt: new Date() };
+      grantId: choice.grantId, model: model.id, effort: data.effort ?? null, updatedByUserId: userId, updatedAt: new Date() };
     await db.insert(companyDefaultModels).values(values)
       .onConflictDoUpdate({ target: [companyDefaultModels.companyId, companyDefaultModels.category], set: values });
     await logActivity(db, { companyId, actorType: "user", actorId: userId, action: "default_model.configured",
       entityType: "company", entityId: companyId,
-      details: { category: data.category, model: model.id, connectionId: choice.connectionId } });
+      details: { category: data.category, model: model.id, connectionId: choice.connectionId, effort: values.effort } });
     return (await defaults(companyId)).find((row) => row.category === data.category)!;
   }
 
@@ -113,7 +113,7 @@ export function companyDefaultModelService(db: Db) {
     // A deleted connection leaves no binding; the hire path re-validates access either way.
     const method = await connectionMethod(companyId, row.connectionId);
     return {
-      category, model: row.model,
+      category, model: row.model, effort: row.effort,
       binding: method ? { provider: row.provider as AiProvider, method, mode: "shared", connectionId: row.connectionId, grantId: row.grantId } : null,
     };
   }
