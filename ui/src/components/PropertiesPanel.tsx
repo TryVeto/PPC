@@ -31,6 +31,7 @@ export function PropertiesPanel({ taskDetailLayout = false }: { taskDetailLayout
   if (classicTaskInterfaceEnabled && !coordinatorWorkspaceEnabled) {
     return (
       <aside
+        data-focus-chrome=""
         inert={!visible}
         aria-hidden={!visible}
         className={cn("hidden md:flex border-border bg-card flex-col shrink-0 overflow-hidden h-full", panelContent != null && "properties-panel-docked", visible && "border-l")}
@@ -414,12 +415,14 @@ function ResizablePropertiesPanel({
         // Holds the panel's slot in the layout flex row while the panel is
         // position:fixed, so the main column never reflows.
         <div
+          data-focus-chrome=""
           aria-hidden
           className="hidden md:block shrink-0"
           style={{ width: panelVisible ? displayWidth : 0 }}
         />
       ) : null}
       <aside
+        data-focus-chrome=""
         ref={asideRef}
         inert={!panelVisible}
         aria-hidden={!panelVisible}

@@ -4,8 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Issue } from "@paperclipai/shared";
 import { queryKeys } from "@/lib/queryKeys";
 import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
-import { modKeyLabel } from "@/lib/nav-shortcuts";
-import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "@/lib/keyboardShortcuts";
 import { useSidebar } from "@/context/SidebarContext";
 import { PaneStrip, type StripPane } from "@/components/pane-strip/PaneStrip";
 import { channelPaneFromLink, channelPaneKey, readChannelPanes, writeChannelPanes, type ChannelPane } from "./channel-pane-route";
@@ -55,18 +53,6 @@ export function ChannelWorkspace({ sidebar, conversation, label, companyPrefix, 
     openWorkFocus.current = focus && !showWork;
     toggleWork();
   }
-
-  useLayoutEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.key !== "." ||
-        event.metaKey === event.ctrlKey || event.altKey || event.shiftKey ||
-        isKeyboardShortcutTextInputTarget(event.target) || hasBlockingShortcutDialog()) return;
-      event.preventDefault();
-      switchWork(true);
-    };
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [compact, showWork]);
 
   function update(next: Map<string, ChannelPane>, selected: string, replace = false) {
     const query = writeChannelPanes(search, next, selected).toString();
@@ -131,8 +117,7 @@ export function ChannelWorkspace({ sidebar, conversation, label, companyPrefix, 
           <MessageSquare size={14} aria-hidden /> Conversation
         </button>
         <button ref={toggle} type="button" aria-label="Work pane" aria-expanded={showWork}
-          aria-controls="channel-work-panel" aria-keyshortcuts="Meta+. Control+."
-          title={`Work pane (${modKeyLabel()}.)`} onClick={() => switchWork(compact)}>
+          aria-controls="channel-work-panel" title="Work pane" onClick={() => switchWork(compact)}>
           <PanelRight size={17} aria-hidden />
         </button>
       </div>

@@ -544,8 +544,12 @@ signed-in person and company.
 
 Open channel threads, tasks, sessions, and files beside the conversation. The
 channel URL keeps the open panes and the selected pane, including through
-reload and Back. On a phone, use Back to return to the conversation. Use
-Command+Period (Control+Period elsewhere) to show or hide the work pane.
+reload and Back. On a phone, use Back to return to the conversation. The
+Work pane button shows or hides channel work.
+
+On desktop, Command+Period (Control+Period elsewhere) toggles focus mode.
+It keeps the workspace rail and the current content or selected conversation
+pane visible, then restores the surrounding workspace when toggled again.
 
 Channel work comes from tasks linked to the conversation and their direct
 subtasks. The Scheduled view uses scheduled task checks and retries, plus loops
@@ -559,7 +563,9 @@ Enable **Tabs for open channels, tasks and sessions** in Settings → Experiment
 to keep destinations open above the desktop Channels-first workspace. Click a
 sidebar destination to navigate in the active tab. Command-click or middle-click
 to open a separate tab. Use the plus button or Command+T to choose a destination
-in the command palette. Command+W closes a focused pane before it closes the
+in the command palette. In Sessions, Command+T instead opens a new session pane
+to the right; scroll horizontally to move among the open conversations.
+Command+W closes a focused pane before it closes the
 tab. The tab actions menu includes Back, Forward, and Reopen closed tab. The
 browser saves the tab order, selected tab, and destination URLs for each
 signed-in person and company.

@@ -54,7 +54,8 @@ export function ComposerAddMenu({
       { id: "composer-add-ask", label: "Ask mode", detail: "Answer without changes", Icon: MessageCircleQuestion, select: () => onModeChange(mode === "ask" ? "standard" : "ask"), selected: mode === "ask" },
     ] : []),
   ];
-  const trigger = <button type="button" aria-label="Add to composer" aria-keyshortcuts={onModeChange ? "Meta+Period Control+Period Shift+Tab" : undefined}
+  const modeShortcuts = mobile ? "Meta+Period Control+Period Shift+Tab" : "Shift+Tab";
+  const trigger = <button type="button" aria-label="Add to composer" aria-keyshortcuts={onModeChange ? modeShortcuts : undefined}
     disabled={disabled} data-testid={triggerTestId}
     className="flex size-(--control-size-8) shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
     <Plus className="size-4" aria-hidden />

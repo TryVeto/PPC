@@ -202,8 +202,12 @@ test("Channel home keeps conversation and channel work together across panes and
   await expect(selectedPane("Session")).toBeVisible();
   await page.keyboard.press("Meta+.");
   await expect(work).toBeHidden();
+  await expect(sidebar).toBeHidden();
+  await expect(selectedPane("Session")).toBeVisible();
+  await expect(selectedPane("File")).toBeHidden();
   await page.keyboard.press("Meta+.");
   await expect(work).toBeVisible();
+  await expect(sidebar).toBeVisible();
 
   await page.setViewportSize({ width: 1100, height: 850 });
   await expect(sidebar).toBeVisible();
