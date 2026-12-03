@@ -3943,7 +3943,9 @@ export async function ensurePersistedExecutionWorkspaceAvailable(input: {
   enableWorkspaceBranchReconcileForward?: boolean;
   enableWorkspaceDirtyQuarantineRepair?: boolean;
   recorder?: WorkspaceOperationRecorder | null;
-  resolveGitAuth?: GitRemoteAuthProvider | null;
+  // Recovery forwards this straight to the managed checkout, which reports
+  // credential provenance, so narrow just this boundary to the strict provider.
+  resolveGitAuth?: Parameters<typeof recoverMissingWorkspaceFolder>[0]["resolveGitAuth"];
   skipHostProvision?: boolean;
   beforeSourceCopy?: (sourceCwd: string, targetCwd: string) => Promise<void>;
   afterSourceCopy?: (sourceCwd: string, targetCwd: string) => Promise<void>;

@@ -86,6 +86,16 @@ describe("missing workspace folder recovery", () => {
     expect(await git(cwd, "symbolic-ref", "--short", "HEAD")).toBe("task-branch");
   });
 
+  it("consults the credential provider when recloning", async () => {
+    const { instanceRoot } = await setup();
+    const { remote } = await makeRemote();
+    const cwd = path.join(instanceRoot, "projects", "co", "p-auth", "repo");
+    const resolveGitAuth = vi.fn(async () => ({ configArgs: [], env: {}, source: "company_secret" as const, secretName: null }));
+    const result = await recoverMissingWorkspaceFolder({ cwd, instanceRoot, repoUrl: remote, resolveGitAuth });
+    expect(result?.kind).toBe("repository_checkout");
+    expect(resolveGitAuth).toHaveBeenCalledWith(remote);
+  });
+
   it("falls back to the last recorded commit, then the base ref", async () => {
     const { instanceRoot } = await setup();
     const { remote, base, pushed } = await makeRemote();
