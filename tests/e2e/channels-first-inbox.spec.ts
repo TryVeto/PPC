@@ -190,7 +190,7 @@ test("channels-first Inbox groups matching requests and keeps legacy totals and 
   await expect(region.getByText("Outside this company")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Threads" })).toContainText("Confirm the rollout owner");
   await expect(page.getByRole("list", { name: "Threads" })).not.toContainText(title);
-  await expect(page.getByRole("button", { name: /Confirm the rollout owner/ })).toHaveCSS("background-color", "rgb(27, 28, 33)");
+  await expect(page.getByRole("list", { name: "Threads" }).getByRole("link", { name: /Confirm the rollout owner/ })).toHaveCSS("background-color", "rgb(27, 28, 33)");
   await expect(rail.locator("[data-sidebar-account]")).toHaveCSS("background-color", "rgb(27, 28, 33)");
   await expect(region.getByText("2 approvals", { exact: true })).toHaveCount(1);
   await expect(region.getByText("2 decisions", { exact: true })).toHaveCount(1);
