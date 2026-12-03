@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
 
-import { capabilityGroups, validateInventorySchema, validateInventories } from "./lib/capability-inventory.mjs";
+import { capabilityGroups, foldLegacyMcpAliases, legacyMcpFoldTargets, validateInventorySchema, validateInventories } from "./lib/capability-inventory.mjs";
 
 const inventorySchema = JSON.parse(await readFile(
   resolve(import.meta.dirname, "../spec/capability/inventory.schema.json"),
@@ -25,7 +25,7 @@ function row(id, group = "hb") {
 
 function validInventories() {
   const evaluations = Array.from({ length: 106 }, (_, index) => row(`eval-${index}`, capabilityGroups[index % capabilityGroups.length]));
-  const aliases = Array.from({ length: 42 }, (_, index) => ({
+  const aliases = Array.from({ length: Object.keys(legacyMcpFoldTargets).length }, (_, index) => ({
     id: `mcp:tool-${index}`,
     name: `tool-${index}`,
     sourceAnchor: `source:${index + 1}`,
@@ -92,4 +92,52 @@ test("capability inventory validator rejects missing, duplicate, and unknown MCP
   const errors = validateInventories(inventories);
   assert.ok(errors.some((error) => error.includes("must be folded exactly once")));
   assert.ok(errors.some((error) => error.includes("unknown normative row")));
+});
+
+test("foldLegacyMcpAliases folds aliases into skill and eval rows without dropping other evidence", () => {
+  const inventories = validInventories();
+  const skillRow = inventories.capabilities.rows[0];
+  const evalRow = inventories.evaluations.rows[0];
+  const skillAlias = {
+    id: "mcp:paperclipCreateAgent",
+    name: "paperclipCreateAgent",
+    sourceAnchor: "source:skill",
+    expectedSemantics: "create agent",
+    foldedInto: skillRow.id,
+    evidenceId: "mcp:paperclipCreateAgent",
+  };
+  const evalAlias = {
+    id: "mcp:paperclipListAgents",
+    name: "paperclipListAgents",
+    sourceAnchor: "source:eval",
+    expectedSemantics: "list agents",
+    foldedInto: `eval:${evalRow.id}`,
+    evidenceId: "mcp:paperclipListAgents",
+  };
+  const folded = foldLegacyMcpAliases(
+    { capabilities: inventories.capabilities, evaluations: inventories.evaluations },
+    { rows: [skillAlias, evalAlias] },
+  );
+  assert.deepEqual(folded.capabilities.rows[0].legacyMcpAliases, [skillAlias.id]);
+  assert.deepEqual(folded.capabilities.rows[0].evidenceIds, [...skillRow.evidenceIds, skillAlias.evidenceId]);
+  assert.ok(folded.capabilities.rows[0].evidenceIds.includes(skillRow.evidenceIds[0]));
+  assert.equal(folded.evaluations.rows[0].legacyMcpAliases.at(-1), evalAlias.id);
+  assert.ok(folded.evaluations.rows[0].evidenceIds.includes(evalAlias.evidenceId));
+  assert.deepEqual(folded.evaluations.rows[1].evidenceIds, inventories.evaluations.rows[1].evidenceIds);
+});
+
+test("capability inventory validator accepts an alias folded into a skill row", () => {
+  const inventories = validInventories();
+  const index = inventories.legacyMcpAliases.rows.length - 1;
+  const alias = inventories.legacyMcpAliases.rows[index];
+  const evalRow = inventories.evaluations.rows[index];
+  evalRow.legacyMcpAliases = evalRow.legacyMcpAliases.filter((id) => id !== alias.id);
+  evalRow.evidenceIds = evalRow.evidenceIds.filter((id) => id !== alias.evidenceId);
+  const skillRow = inventories.capabilities.rows[0];
+  skillRow.id = "skill:skills/paperclip/references/company-skills.md:include-skills-during-hire-or-create:216";
+  alias.foldedInto = skillRow.id;
+  skillRow.legacyMcpAliases = [alias.id];
+  skillRow.evidenceIds = [...skillRow.evidenceIds, alias.evidenceId];
+  assert.deepEqual(validateInventorySchema(inventories, inventorySchema), []);
+  assert.deepEqual(validateInventories(inventories), []);
 });
