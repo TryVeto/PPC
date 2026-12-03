@@ -27,7 +27,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 /**
  * Buttons for an outside item (Gmail, Calendar, Linear). Every action runs only
- * when the signed-in user clicks it; a reply or comment is sent exactly as typed.
+ * at the signed-in user's request. A reply or comment is sent exactly as typed.
  */
 export function ExternalItemActions({
   item,
@@ -65,6 +65,11 @@ export function ExternalItemActions({
   });
   if (!detail) return null;
   const busy = act.isPending;
+  const canSubmit = !busy && Boolean(body.trim());
+  const submitComposer = () => {
+    if (!composer || !canSubmit) return;
+    act.mutate({ action: composer, body });
+  };
   const instant = detail.actions.filter(action => action !== "reply" && action !== "comment");
   const composerAction = detail.actions.find(action => action === "reply" || action === "comment") ?? null;
 
@@ -82,6 +87,14 @@ export function ExternalItemActions({
             placeholder={composer === "reply" ? `Reply as ${detail.account}` : "Comment"}
             value={body}
             onChange={event => setBody(event.target.value)}
+            onKeyDown={event => {
+              if (detail.source !== "gmail" || composer !== "reply") return;
+              if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) submitComposer();
+            }}
             autoFocus
           />
           <div className="flex items-center justify-end gap-2">
@@ -91,8 +104,8 @@ export function ExternalItemActions({
             <Button
               type="button"
               size="sm"
-              disabled={busy || !body.trim()}
-              onClick={() => act.mutate({ action: composer, body })}
+              disabled={!canSubmit}
+              onClick={submitComposer}
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {composer === "reply" ? "Send reply" : "Post comment"}

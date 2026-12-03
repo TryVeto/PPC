@@ -4,7 +4,7 @@ import type { AttentionItem, ExternalInboxActionKind, ExternalInboxSource } from
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   InboxExternalSection,
   externalItemMatchesSearch,
@@ -42,6 +42,7 @@ const ITEMS = [
 
 let container: HTMLDivElement | null = null;
 afterEach(() => {
+  vi.unstubAllGlobals();
   container?.remove();
   container = null;
 });
@@ -85,6 +86,43 @@ describe("InboxExternalSection", () => {
     expect(link?.textContent).toContain("Open in Gmail");
     const buttons = Array.from(gmailRow.querySelectorAll("button"), button => button.textContent?.trim());
     expect(buttons).toEqual(expect.arrayContaining(["Archive", "Reply"]));
+  });
+
+  it("sends a Gmail reply once with Command+Enter from the focused draft", async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render();
+    const row = view.querySelector('[data-external-source="gmail"]')!;
+    act(() => row.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+    const reply = Array.from(row.querySelectorAll("button")).find(button => button.textContent === "Reply")!;
+    act(() => reply.click());
+
+    const draft = row.querySelector("textarea")!;
+    expect(document.activeElement).toBe(draft);
+    const pressEnter = (options: KeyboardEventInit = {}) =>
+      draft.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", ...options }));
+    act(() => pressEnter({ metaKey: true }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const body = " Thanks for the update. ";
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(draft, body);
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => pressEnter());
+    act(() => pressEnter({ metaKey: true, isComposing: true }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pressEnter({ metaKey: true });
+      pressEnter({ metaKey: true, repeat: true });
+    });
+    act(() => pressEnter({ metaKey: true }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/companies/company-1/external-inbox/items/gmail-1/actions",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "reply", body }) }),
+    );
   });
 });
 
