@@ -2216,7 +2216,11 @@
         "control_plane_invariant"
       ],
       "evidenceIds": [
-        "skill:skills/paperclip/references/company-skills.md:216"
+        "skill:skills/paperclip/references/company-skills.md:216",
+        "mcp:paperclipCreateAgent"
+      ],
+      "legacyMcpAliases": [
+        "mcp:paperclipCreateAgent"
       ]
     },
     {

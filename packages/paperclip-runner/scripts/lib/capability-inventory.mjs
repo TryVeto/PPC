@@ -30,10 +30,11 @@ const groupPolicies = {
 // The skill and eval corpus are the normative behavior contract. These legacy
 // MCP names are retained only as traceability aliases into that contract; they
 // are not a second tool catalog and do not receive independent dispositions.
-const legacyMcpFoldTargets = {
+export const legacyMcpFoldTargets = {
   paperclipMe: "eval:hb-inbox-lite-01",
   paperclipInboxLite: "eval:hb-inbox-lite-01",
   paperclipListAgents: "eval:rf-api-mgr-heartbeat-01",
+  paperclipCreateAgent: "skill:skills/paperclip/references/company-skills.md:include-skills-during-hire-or-create:216",
   paperclipListSkills: "eval:rf-cskill-audit-01",
   paperclipGetAgent: "eval:rf-api-mgr-heartbeat-01",
   paperclipListIssues: "eval:se-q-filters-01",
@@ -175,49 +176,80 @@ function parseMcpTools(source) {
   });
 }
 
-function foldLegacyMcpAliases(evaluations, legacyMcpAliases) {
+export function foldLegacyMcpAliases(inventories, legacyMcpAliases) {
   const aliasesByTarget = new Map();
   for (const alias of legacyMcpAliases.rows) {
     const aliases = aliasesByTarget.get(alias.foldedInto) ?? [];
     aliases.push(alias);
     aliasesByTarget.set(alias.foldedInto, aliases);
   }
-  return {
-    ...evaluations,
-    rows: evaluations.rows.map((row) => {
-      const aliases = aliasesByTarget.get(`eval:${row.id}`) ?? [];
+  const fold = (inventory, idOf) => ({
+    ...inventory,
+    rows: inventory.rows.map((row) => {
+      const aliases = aliasesByTarget.get(idOf(row)) ?? [];
       if (aliases.length === 0) return row;
       return {
         ...row,
-        legacyMcpAliases: aliases.map((alias) => alias.id),
+        legacyMcpAliases: [...(row.legacyMcpAliases ?? []), ...aliases.map((alias) => alias.id)],
         evidenceIds: [...row.evidenceIds, ...aliases.map((alias) => alias.evidenceId)],
       };
     }),
+  });
+  return {
+    capabilities: fold(inventories.capabilities, (row) => row.id),
+    evaluations: fold(inventories.evaluations, (row) => `eval:${row.id}`),
   };
 }
 
-export async function buildInventories({ repoRoot, evalRoot }) {
+export async function buildInventories({ repoRoot, evalRoot, evaluationsBaseline }) {
   const capabilities = await buildSkillInventory(repoRoot);
-
-  const evalDirectory = resolve(evalRoot, "skills/paperclip/tests/cases");
-  const { readdir } = await import("node:fs/promises");
-  const caseNames = (await readdir(evalDirectory)).filter((name) => name.endsWith(".yaml")).sort();
-  const evalRows = await Promise.all(caseNames.map(async (name) => parseCase(
-    await readFile(resolve(evalDirectory, name), "utf8"),
-    `paperclip-evals/paperclip-skill-optimization/skills/paperclip/tests/cases/${name}`,
-  )));
-
   const legacyMcpAliases = await buildMcpInventory(repoRoot);
-  const evaluations = foldLegacyMcpAliases({
-    schemaVersion: 2,
-    inventoryRole: "normative",
-    generatedFrom: "paperclip-evals/paperclip-skill-optimization/skills/paperclip/tests/cases",
-    rows: evalRows,
-  }, legacyMcpAliases);
+  const evaluations = await buildEvaluations({ evalRoot, evaluationsBaseline });
+  const folded = foldLegacyMcpAliases({ capabilities, evaluations }, legacyMcpAliases);
   return {
-    capabilities,
-    evaluations,
+    capabilities: folded.capabilities,
+    evaluations: folded.evaluations,
     legacyMcpAliases,
+  };
+}
+
+async function buildEvaluations({ evalRoot, evaluationsBaseline }) {
+  if (evalRoot) {
+    const evalDirectory = resolve(evalRoot, "skills/paperclip/tests/cases");
+    const { readdir } = await import("node:fs/promises");
+    const caseNames = (await readdir(evalDirectory)).filter((name) => name.endsWith(".yaml")).sort();
+    const evalRows = await Promise.all(caseNames.map(async (name) => parseCase(
+      await readFile(resolve(evalDirectory, name), "utf8"),
+      `paperclip-evals/paperclip-skill-optimization/skills/paperclip/tests/cases/${name}`,
+    )));
+    return {
+      schemaVersion: 2,
+      inventoryRole: "normative",
+      generatedFrom: "paperclip-evals/paperclip-skill-optimization/skills/paperclip/tests/cases",
+      rows: evalRows,
+    };
+  }
+  if (!evaluationsBaseline) {
+    throw new Error("Paperclip eval corpus not found and no committed eval baseline was provided. Set PAPERCLIP_EVALS_ROOT.");
+  }
+  // Without the out-of-repo eval corpus, reuse the committed normative baseline
+  // and refold the alias index from live MCP source so the alias census still
+  // tracks packages/mcp-server/src/tools.ts.
+  const baseline = decodeInventory(await readFile(evaluationsBaseline, "utf8"));
+  // Strip by namespace, not by the current live alias list, so an alias whose
+  // source tool was removed still leaves the committed baseline.
+  return {
+    ...baseline,
+    rows: baseline.rows.map((row) => {
+      const stripped = {
+        ...row,
+        evidenceIds: (row.evidenceIds ?? []).filter((id) => !id.startsWith("mcp:")),
+      };
+      const remainingAliases = (row.legacyMcpAliases ?? []).filter((id) => !id.startsWith("mcp:"));
+      if (remainingAliases.length > 0) stripped.legacyMcpAliases = remainingAliases;
+      else delete stripped.legacyMcpAliases;
+      return stripped;
+    }),
   };
 }
 
@@ -248,7 +280,13 @@ export async function buildMcpInventory(repoRoot) {
 
 export function validateInventories(inventories) {
   const errors = [];
-  const expectedCounts = { capabilities: 181, evaluations: 106, legacyMcpAliases: 42 };
+  const expectedCounts = {
+    capabilities: 181,
+    evaluations: 106,
+    // Derived from the alias fold table so adding a live MCP tool only requires
+    // one classification instead of a matching literal bump in two places.
+    legacyMcpAliases: Object.keys(legacyMcpFoldTargets).length,
+  };
   const normativeNames = ["capabilities", "evaluations"];
   const normativeRows = new Map();
   const globalNormativeIds = new Set();
@@ -361,10 +399,12 @@ export function renderDocumentation(inventories) {
   const groupCounts = Object.fromEntries(capabilityGroups.map((group) => [group, inventories.evaluations.rows.filter((row) => row.group === group).length]));
   const capabilityLines = inventories.capabilities.rows.map((row) => `| ${row.id} | ${row.primaryDisposition} | ${row.sourceAnchor} |`).join("\n");
   const mcpLines = inventories.legacyMcpAliases.rows.map((alias) => {
-    const target = inventories.evaluations.rows.find((row) => `eval:${row.id}` === alias.foldedInto);
+    const target = alias.foldedInto.startsWith("eval:")
+      ? inventories.evaluations.rows.find((row) => `eval:${row.id}` === alias.foldedInto)
+      : inventories.capabilities.rows.find((row) => row.id === alias.foldedInto);
     return `| ${alias.name} | ${alias.foldedInto} | ${target?.primaryDisposition ?? "unknown"} | ${alias.sourceAnchor} |`;
   }).join("\n");
-  return `<!-- GENERATED FILE — DO NOT EDIT. Run pnpm generate:capability-inventory. -->\n\n# Capability Capability Contract\n\nThis generated contract is a self-contained derivative of the Paperclip skill, its seven references, the Paperclip Evals corpus, and the legacy MCP tool surface. It does not import or contact the Paperclip control plane.\n\nThe skill/reference inventory and eval cases are the only normative behavior sources. Paperclip does not use the legacy MCP calls as a production capability surface; all MCP names below are traceability aliases folded into normative eval rows. Their disposition, grants, assertions, and evidence contract are inherited from the target row rather than classified independently.\n\n## Baseline Counts\n\n- Skill/reference headings: ${inventories.capabilities.rows.length}\n- Eval cases: ${inventories.evaluations.rows.length} across ${capabilityGroups.length} groups\n- Total normative rows: ${inventories.capabilities.rows.length + inventories.evaluations.rows.length}\n- Legacy MCP aliases folded into normative rows: ${inventories.legacyMcpAliases.rows.length}\n\n| Eval group | Cases |\n| --- | ---: |\n${Object.entries(groupCounts).map(([group, count]) => `| ${group} | ${count} |`).join("\n")}\n\n## Regeneration\n\n- \`pnpm --dir packages/paperclip-runner generate:capability-inventory\` imports the canonical baselines and rewrites every generated file.\n- \`pnpm --dir packages/paperclip-runner check:capability-inventory\` validates counts, uniqueness, normative dispositions, one-to-one MCP folds, required fields, and generated-file drift without requiring the external eval repository.\n\n## Skill / Reference Rows\n\n| Capability | Primary disposition | Source anchor |\n| --- | --- | --- |\n${capabilityLines}\n\n## Legacy MCP Alias Index\n\nThis is a compatibility/traceability index, not a tool catalog. “Inherited disposition” is shown only to make the normative target easy to audit.\n\n| Legacy MCP name | Folded into normative row | Inherited disposition | Source anchor |\n| --- | --- | --- | --- |\n${mcpLines}\n`;
+  return `<!-- GENERATED FILE — DO NOT EDIT. Run pnpm generate:capability-inventory. -->\n\n# Capability Capability Contract\n\nThis generated contract is a self-contained derivative of the Paperclip skill, its seven references, the Paperclip Evals corpus, and the legacy MCP tool surface. It does not import or contact the Paperclip control plane.\n\nThe skill/reference inventory and eval cases are the only normative behavior sources. All MCP names below are traceability aliases folded into a normative skill/reference or eval row, so this inventory is not a native tool catalog. Their disposition, grants, assertions, and evidence contract are inherited from the target row rather than classified independently.\n\n## Baseline Counts\n\n- Skill/reference headings: ${inventories.capabilities.rows.length}\n- Eval cases: ${inventories.evaluations.rows.length} across ${capabilityGroups.length} groups\n- Total normative rows: ${inventories.capabilities.rows.length + inventories.evaluations.rows.length}\n- Legacy MCP aliases folded into normative rows: ${inventories.legacyMcpAliases.rows.length}\n\n| Eval group | Cases |\n| --- | ---: |\n${Object.entries(groupCounts).map(([group, count]) => `| ${group} | ${count} |`).join("\n")}\n\n## Regeneration\n\n- \`pnpm --dir packages/paperclip-runner generate:capability-inventory\` imports the canonical baselines and rewrites every generated file.\n- \`pnpm --dir packages/paperclip-runner check:capability-inventory\` validates counts, uniqueness, normative dispositions, one-to-one MCP folds, required fields, and generated-file drift without requiring the external eval repository.\n\n## Skill / Reference Rows\n\n| Capability | Primary disposition | Source anchor |\n| --- | --- | --- |\n${capabilityLines}\n\n## Legacy MCP Alias Index\n\nThis is a compatibility/traceability index, not a tool catalog. “Inherited disposition” is shown only to make the normative target easy to audit.\n\n| Legacy MCP name | Folded into normative row | Inherited disposition | Source anchor |\n| --- | --- | --- | --- |\n${mcpLines}\n`;
 }
 
 export function packageRelative(repoRoot, path) {

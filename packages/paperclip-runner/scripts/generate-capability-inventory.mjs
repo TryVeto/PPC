@@ -20,8 +20,11 @@ const evalRoot = process.env.PAPERCLIP_EVALS_ROOT
     for (const candidate of evalCandidates) {
       if (await access(candidate).then(() => true, () => false)) return candidate;
     }
-    throw new Error(`Paperclip eval corpus not found. Set PAPERCLIP_EVALS_ROOT. Checked:\n${evalCandidates.join("\n")}`);
+    return null;
   })());
+if (!evalRoot) {
+  process.stderr.write("Paperclip eval corpus not found; reusing the committed spec/capability/eval-traceability.yaml baseline. Set PAPERCLIP_EVALS_ROOT to regenerate eval rows from the corpus.\n");
+}
 const outputPaths = {
   capabilities: resolve(packageRoot, "spec/capability/capabilities.yaml"),
   evaluations: resolve(packageRoot, "spec/capability/eval-traceability.yaml"),
@@ -30,7 +33,11 @@ const outputPaths = {
   documentation: resolve(packageRoot, "docs/capability-contract.md"),
 };
 
-const inventories = await buildInventories({ repoRoot, evalRoot });
+const inventories = await buildInventories({
+  repoRoot,
+  evalRoot,
+  evaluationsBaseline: evalRoot ? undefined : outputPaths.evaluations,
+});
 const inventorySchema = JSON.parse(await readFile(resolve(packageRoot, "spec/capability/inventory.schema.json"), "utf8"));
 const errors = [
   ...validateInventorySchema(inventories, inventorySchema),

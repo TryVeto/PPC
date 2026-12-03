@@ -135,7 +135,7 @@ function renderOverview(capabilities, tools, evals) {
   ].join("\n") + "\n";
 }
 
-function renderHandoff() {
+function renderHandoff(toolCount) {
   return [
     "# Capability Downstream Handoff",
     "",
@@ -144,7 +144,7 @@ function renderHandoff() {
     "## Stable Inputs",
     "",
     "- `capabilities.yaml`: every current Paperclip skill and reference heading, including its source anchor, disposition, semantic operation, and mock-state expectation.",
-    "- `mcp-tool-map.yaml`: the complete 42-tool legacy MCP replacement map.",
+    `- \`mcp-tool-map.yaml\`: the complete ${toolCount}-tool legacy MCP replacement map.`,
     "- `eval-traceability.yaml`: all 106 corpus cases in 16 groups, including fixtures, grants, operations, state projections, forbids, and browser evidence IDs.",
     "- `contract-schema.json`: required row fields and the closed disposition enum.",
     "",
@@ -186,7 +186,7 @@ export async function buildContract() {
   for (const mappedToolName of Object.keys(contract.toolMappings)) {
     if (!discoveredToolNames.has(mappedToolName)) throw new Error(`MCP mapping has no registered source tool: ${mappedToolName}`);
   }
-  if (tools.length !== 42 || Object.keys(contract.toolMappings).length !== 42) throw new Error(`Expected 42 legacy MCP tools, found ${tools.length}`);
+  if (tools.length !== Object.keys(contract.toolMappings).length) throw new Error(`Legacy MCP tool mappings and registered source tools disagree: ${tools.length} tools, ${Object.keys(contract.toolMappings).length} mappings`);
   if (evals.length !== 106 || new Set(evals.map((row) => row.group)).size !== 16) throw new Error(`Expected 106 eval cases in 16 groups, found ${evals.length}`);
 
   return {
@@ -194,7 +194,7 @@ export async function buildContract() {
     [outputPaths.tools]: stableJson({ schemaVersion: 1, rows: tools }),
     [outputPaths.evals]: stableJson({ schemaVersion: 1, rows: evals }),
     [outputPaths.overview]: renderOverview(capabilities, tools, evals),
-    [outputPaths.handoff]: renderHandoff(),
+    [outputPaths.handoff]: renderHandoff(tools.length),
   };
 }
 

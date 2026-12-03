@@ -9,7 +9,7 @@ export const capabilityInventoryCounts = {
   "skillReferenceCapabilities": 181,
   "evalCases": 106,
   "normativeRows": 287,
-  "legacyMcpAliases": 42
+  "legacyMcpAliases": 43
 } as const;
 
 export const capabilityEvalGroups = [
