@@ -8341,10 +8341,57 @@ export function issueService(db: Db) {
     });
   }
 
+  // Terminal is not immutable. Native restart recovery, workspace export
+  // recovery, and the native cancellation acknowledgement can restore the same
+  // run id to "running" in place. Those paths take the issue row first
+  // (restart/export recovery) or the run row first (cancellation ack). The
+  // issue lock fences the first group. For the second, take the run with
+  // SKIP LOCKED: if another writer already holds it, leave its claim alone;
+  // if we get it, the terminal status we read is stable until commit. Never
+  // wait on the run while holding the issue; releaseRunClaimedJustBefore-
+  // Suppression does the reverse order and waiting closes the 40P01 cycle.
+  // `undefined` means a writer holds the run; `null` means the row is gone.
+  async function lockTerminalClearRun(
+    tx: DbTransaction,
+    runId: string,
+  ): Promise<typeof heartbeatRuns.$inferSelect | null | undefined> {
+    const [locked] = await tx
+      .select()
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.id, runId))
+      .for("update", { skipLocked: true });
+    if (locked) return locked;
+    const [exists] = await tx
+      .select({ id: heartbeatRuns.id })
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.id, runId));
+    return exists ? undefined : null;
+  }
+
   async function clearExecutionRunIfTerminal(
     issueId: string,
   ): Promise<boolean> {
+    // Fast path: an upload or edit usually points at a live run. Read before
+    // locking so the foreground write takes no row lock at all.
+    const observed = await db
+      .select({ executionRunId: issues.executionRunId })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .then((rows) => rows[0] ?? null);
+    if (!observed?.executionRunId) return false;
+    const observedRun = await db
+      .select({ status: heartbeatRuns.status })
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.id, observed.executionRunId))
+      .then((rows) => rows[0] ?? null);
+    if (observedRun && !TERMINAL_HEARTBEAT_RUN_STATUSES.has(observedRun.status))
+      return false;
+
     return db.transaction(async (tx) => {
+      // Keep the canonical issue-first order. Take the run with SKIP LOCKED so
+      // a run-first writer never leaves us waiting for it while holding the
+      // issue (the reported 40P01 cycle). A held run means another writer owns
+      // the restoration/claim; return without clearing and let it settle.
       await tx.execute(
         sql`select ${issues.id} from ${issues} where ${issues.id} = ${issueId} for update`,
       );
@@ -8355,14 +8402,8 @@ export function issueService(db: Db) {
         .then((rows) => rows[0] ?? null);
       if (!issue?.executionRunId) return false;
 
-      await tx.execute(
-        sql`select ${heartbeatRuns.id} from ${heartbeatRuns} where ${heartbeatRuns.id} = ${issue.executionRunId} for update`,
-      );
-      const run = await tx
-        .select()
-        .from(heartbeatRuns)
-        .where(eq(heartbeatRuns.id, issue.executionRunId))
-        .then((rows) => rows[0] ?? null);
+      const run = await lockTerminalClearRun(tx, issue.executionRunId);
+      if (run === undefined) return false;
       if (run && !TERMINAL_HEARTBEAT_RUN_STATUSES.has(run.status)) return false;
       if (isExplicitContinuationRetryClaim(issue, run) || await nativeManualAdmissionHoldsExecution(tx as unknown as Db,
         { companyId: issue.companyId, runId: issue.executionRunId, issueId })) return false;
@@ -8395,7 +8436,46 @@ export function issueService(db: Db) {
   // heartbeat run that is terminal or no longer exists. No assignee/status
   // precondition. Explicit retry claims remain owned by queue-first settlement.
   async function clearCheckoutRunIfTerminal(issueId: string): Promise<boolean> {
+    // Fast path: see clearExecutionRunIfTerminal. A live checkout or execution
+    // run means there is nothing to clear, so return before locking.
+    const observed = await db
+      .select({
+        checkoutRunId: issues.checkoutRunId,
+        executionRunId: issues.executionRunId,
+      })
+      .from(issues)
+      .where(eq(issues.id, issueId))
+      .then((rows) => rows[0] ?? null);
+    if (!observed?.checkoutRunId) return false;
+    const observedCheckoutRun = await db
+      .select({ status: heartbeatRuns.status })
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.id, observed.checkoutRunId))
+      .then((rows) => rows[0] ?? null);
+    if (
+      observedCheckoutRun &&
+      !TERMINAL_HEARTBEAT_RUN_STATUSES.has(observedCheckoutRun.status)
+    )
+      return false;
+    if (
+      observed.executionRunId &&
+      observed.executionRunId !== observed.checkoutRunId
+    ) {
+      const observedExecutionRun = await db
+        .select({ status: heartbeatRuns.status })
+        .from(heartbeatRuns)
+        .where(eq(heartbeatRuns.id, observed.executionRunId))
+        .then((rows) => rows[0] ?? null);
+      if (
+        observedExecutionRun &&
+        !TERMINAL_HEARTBEAT_RUN_STATUSES.has(observedExecutionRun.status)
+      )
+        return false;
+    }
+
     return db.transaction(async (tx) => {
+      // Same rule as clearExecutionRunIfTerminal: hold the issue, and take
+      // each run with SKIP LOCKED so a concurrent restoration or claim wins.
       await tx.execute(
         sql`select ${issues.id} from ${issues} where ${issues.id} = ${issueId} for update`,
       );
@@ -8411,14 +8491,8 @@ export function issueService(db: Db) {
         .then((rows) => rows[0] ?? null);
       if (!issue?.checkoutRunId) return false;
 
-      await tx.execute(
-        sql`select ${heartbeatRuns.id} from ${heartbeatRuns} where ${heartbeatRuns.id} = ${issue.checkoutRunId} for update`,
-      );
-      const run = await tx
-        .select()
-        .from(heartbeatRuns)
-        .where(eq(heartbeatRuns.id, issue.checkoutRunId))
-        .then((rows) => rows[0] ?? null);
+      const run = await lockTerminalClearRun(tx, issue.checkoutRunId);
+      if (run === undefined) return false;
       if (run && !TERMINAL_HEARTBEAT_RUN_STATUSES.has(run.status)) return false;
       if (isExplicitContinuationRetryClaim(issue, run) || await nativeManualAdmissionHoldsExecution(tx as unknown as Db,
         { companyId: issue.companyId, runId: issue.checkoutRunId, issueId })) return false;
@@ -8427,14 +8501,8 @@ export function issueService(db: Db) {
         issue.executionRunId &&
         issue.executionRunId !== issue.checkoutRunId
       ) {
-        await tx.execute(
-          sql`select ${heartbeatRuns.id} from ${heartbeatRuns} where ${heartbeatRuns.id} = ${issue.executionRunId} for update`,
-        );
-        const executionRun = await tx
-          .select()
-          .from(heartbeatRuns)
-          .where(eq(heartbeatRuns.id, issue.executionRunId))
-          .then((rows) => rows[0] ?? null);
+        const executionRun = await lockTerminalClearRun(tx, issue.executionRunId);
+        if (executionRun === undefined) return false;
         if (
           executionRun &&
           !TERMINAL_HEARTBEAT_RUN_STATUSES.has(executionRun.status)
