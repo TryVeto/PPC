@@ -174,6 +174,7 @@ import {
 import { logActivity, publishActivity, type ActivityPublication } from "../activity-log.js";
 import {
   ISSUE_BLOCKERS_RESOLVED_WAKE_REASON,
+  findParkingOperatorStopForReadyState,
   isDependencyResolvedWakePayload,
   dependencyResolvedWakePayloadSql,
 } from "../issue-dependency-wakeups.js";
@@ -1023,6 +1024,17 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     });
   }
 
+  /** A run a person asked for directly: board Retry, Resume, or a manual wake. */
+  function isExplicitPersonRunRequest(run: typeof heartbeatRuns.$inferSelect): boolean {
+    const context = parseObject(run.contextSnapshot);
+    const explicitContinuation = context.explicitUserContinuation;
+    return (run.invocationSource === "on_demand" && run.triggerDetail === "manual")
+      || Boolean(readNonEmptyString(context.taskRetryRequestId))
+      || context.manualUserWake === true
+      || readNonEmptyString(context.resumeIntent) === "true"
+      || (Boolean(explicitContinuation) && typeof explicitContinuation === "object" && !Array.isArray(explicitContinuation));
+  }
+
   async function claimQueuedRun(
     run: typeof heartbeatRuns.$inferSelect,
     companyAgents?: AgentOrgRow[],
@@ -1031,6 +1043,24 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     slots?: { full: boolean },
   ) {
     if (run.status !== "queued") return run;
+    // A run queued before a person's accepted Stop must not start after it. The
+    // Stop is durable intent until an explicit Retry or Resume, and a claim is
+    // the last point before provider work. Keep it queued rather than cancelling
+    // it: only a person's next request should decide what happens to it.
+    const claimIssueId = run.issueId ?? readNonEmptyString(parseObject(run.contextSnapshot).issueId);
+    if (claimIssueId && !isExplicitPersonRunRequest(run)) {
+      const parking = await findParkingOperatorStopForReadyState(db, {
+        companyId: run.companyId,
+        dependentIssueId: claimIssueId,
+      });
+      if (parking) {
+        logger.info(
+          { runId: run.id, issueId: claimIssueId, stoppedRunId: parking.runId },
+          "claimQueuedRun: queued run held behind an accepted operator Stop",
+        );
+        return null;
+      }
+    }
     // Every start path ends here (dispatch passes, executeRun of a queued run,
     // a delivered continuation). A server whose run admission is closed (it
     // received SIGTERM and is draining) or that yields new starts to a
@@ -1519,6 +1549,15 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           return declined("predecessor_cleanup_pending", previousRunId);
         }
       }
+      // The preflight may have observed the predecessor before Stop settled.
+      // Check again after reading the predecessor and while holding the issue
+      // lock that serializes legacy terminalization with the claim.
+      if (claimIssueId && !isExplicitPersonRunRequest(run)) {
+        const parking = await findParkingOperatorStopForReadyState(tx, {
+          companyId: run.companyId, dependentIssueId: claimIssueId,
+        });
+        if (parking) return declined("issue_operator_stopped", parking.runId);
+      }
       return { ownsIssue, blocked: false };
     }
     async function bindClaimedIssueExecution(tx: Db, ownsIssue: boolean, claimedRun: typeof heartbeatRuns.$inferSelect | null | undefined) {
@@ -1902,6 +1941,13 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
             if (routedStatusVersion !== undefined || run.scheduledRetryReason === "native_provider_overloaded") {
               const predecessor = await lockIssueExecutionClaim(tx);
               if (predecessor.blocked) return null;
+            } else if (claimIssueId && !isExplicitPersonRunRequest(run)) {
+              await tx.select({ id: issues.id }).from(issues).where(and(
+                eq(issues.id, claimIssueId), eq(issues.companyId, run.companyId),
+              )).for("update");
+              if (await findParkingOperatorStopForReadyState(tx, {
+                companyId: run.companyId, dependentIssueId: claimIssueId,
+              })) return null;
             }
             return tx.transaction(async (reviewTx) => {
               const reviewClaim = await claimQueuedNativeReviewRun(reviewTx as unknown as Db, {
@@ -2940,6 +2986,10 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       if (preflight.kind === "skipped") return null;
       if (preflight.onboardingCompletion) enrichedContextSnapshot.onboardingCompletion = true;
     }
+    // A person's accepted Stop parks the issue: no automatic wake starts it
+    // again until an explicit Retry or Resume. The check runs under the
+    // admission's issue-row lock below; a preflight here would repeat the same
+    // expensive read outside that lock.
     if (agent.adapterType === "paperclip_runner") {
       const oldConfig = parseObject(agent.adapterConfig);
       const nextConfig = normalizeLegacyRunnerProvider(oldConfig);
@@ -3616,6 +3666,23 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       return recheckUsageWaitOnReply(await wakeQueue.admitIssueWake(
         { companyId: agent.companyId, issueId, durableChatRequest: durableRequest },
         async (tx, { lockedIssue, lockIssue, prepareRecovery }) => {
+          // A person's accepted Stop is durable intent: no automatic wake starts
+          // the issue again until an explicit Retry or Resume. This runs under
+          // the admission's issue-row lock, so a Stop committed before admission
+          // is visible here. It covers every automatic reason (dependency,
+          // continuation, disposition repair, status reassessment). Only a
+          // manual user wake or a validated task Retry is exempt; an automatic
+          // wake that merely inherits a user actor is not.
+          if (opts.manualUserWake !== true && !opts.taskRetryRequestId) {
+            const parking = await findParkingOperatorStopForReadyState(tx as unknown as Db, {
+              companyId: agent.companyId,
+              dependentIssueId: issueId,
+            });
+            if (parking) {
+              opts.onSkip?.("issue_operator_stopped");
+              return { kind: "skipped" as const };
+            }
+          }
           if (executionWaitRequestId) {
             const [pending] = await tx.select().from(agentWakeupRequests).where(and(
               eq(agentWakeupRequests.id, executionWaitRequestId), eq(agentWakeupRequests.companyId, agent.companyId),

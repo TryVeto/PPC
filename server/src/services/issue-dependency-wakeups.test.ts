@@ -21,15 +21,20 @@ type WakeRow = {
 };
 
 function dbWithWakes(rows: WakeRow[]): Db {
+  const query = {
+    where: () => query,
+    orderBy: () => query,
+    limit: () => query,
+    then: <TResult1 = WakeRow[], TResult2 = never>(
+      onfulfilled?: ((value: WakeRow[]) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+    ) => Promise.resolve(rows).then(onfulfilled, onrejected),
+  };
   return {
     select() {
       return {
         from() {
-          return {
-            where() {
-              return Promise.resolve(rows);
-            },
-          };
+          return query;
         },
       };
     },

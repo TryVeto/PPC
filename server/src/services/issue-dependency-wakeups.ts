@@ -1,7 +1,9 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { Db } from "@paperclipai/db";
-import { agentWakeupRequests, issueRelations, issues } from "@paperclipai/db";
+import { agentWakeupRequests, heartbeatRuns, issueRelations, issues } from "@paperclipai/db";
+import { readRunCancellation } from "./run-cancellation.js";
+import { isAcknowledgedNativeStop } from "./acknowledged-native-stop.js";
 import { logger } from "../middleware/logger.js";
 
 export const ISSUE_BLOCKERS_RESOLVED_WAKE_REASON = "issue_blockers_resolved";
@@ -184,6 +186,204 @@ function parseWakeCycleDate(blockedTransitionAt: IssueBlockersResolvedWakeCycleI
   return parsed;
 }
 
+/**
+ * Whether the run's cancellation is an accepted operator Stop: a person stopped
+ * it and the server finished honouring that. An accepted Stop is durable
+ * intent, so the task must not start again until somebody explicitly retries or
+ * resumes it.
+ *
+ * A native Stop counts only when the canonical acknowledged-native-stop receipt
+ * proves this exact run was stopped by a user: the intent names the run, the
+ * company and the issue, the acknowledgement was dispatched with its audit
+ * evidence, and the user is the actor. A bare `dispatchState` (a queued message
+ * interrupt, a reassignment, a system or budget cancellation) does not park the
+ * task; those carry their own wake.
+ *
+ * A legacy Stop counts when the durable cancellation record names a person
+ * (`source: operator`, `expected: true`, initiator `user`) AND one of:
+ * - the execution cancellation reached `acknowledged`;
+ * - it is the accepted queued Stop the wake-queue release also recognizes: a
+ *   legacy run cancelled before its runtime was resolved and before any start,
+ *   process or provider work (so there is no execution to acknowledge);
+ * - a durable `startupCancellation` receipt records the pre-dispatch Stop.
+ * Actor attribution alone never parks the task, and a failed run never does.
+ */
+export function isAcceptedOperatorStop(run: {
+  id: string;
+  companyId: string;
+  status: string;
+  nativeIssueId: string | null;
+  runtimeMode: string;
+  runtimeModeResolvedAt: Date | null;
+  startedAt: Date | null;
+  processStartedAt: Date | null;
+  processPid: number | null;
+  processGroupId: number | null;
+  resultJson: Record<string, unknown> | null | undefined;
+}): boolean {
+  if (run.status !== "cancelled") return false;
+  const resultJson = run.resultJson;
+  if (!resultJson || typeof resultJson !== "object") return false;
+  const nativeCancellation = resultJson.nativeCancellation;
+  if (nativeCancellation && typeof nativeCancellation === "object" && !Array.isArray(nativeCancellation)) {
+    return isAcknowledgedNativeStop({
+      id: run.id,
+      companyId: run.companyId,
+      status: run.status,
+      nativeIssueId: run.nativeIssueId,
+      resultJson,
+    });
+  }
+  const cancellation = readRunCancellation(resultJson);
+  // A message that interrupted the turn is new direction, not a Stop; the
+  // message's own wake carries the continuation.
+  if (cancellation?.source !== "operator" || cancellation.expected !== true ||
+      cancellation.initiator.type !== "user") return false;
+  const executionCancellation = resultJson.executionCancellation;
+  const executionState = executionCancellation && typeof executionCancellation === "object"
+    && !Array.isArray(executionCancellation)
+    ? (executionCancellation as Record<string, unknown>).state
+    : null;
+  if (executionState === "acknowledged") return true;
+  // The accepted queued Stop the wake-queue release also recognizes: the run
+  // was cancelled in legacy mode before its runtime was resolved and before any
+  // process or provider work, so nothing was ever started to acknowledge. A
+  // pending preparation (runtime resolved, or a start/process recorded) is not
+  // this state and stays unaccepted.
+  const acceptedQueuedStop = run.runtimeMode === "legacy" &&
+    run.runtimeModeResolvedAt === null &&
+    run.startedAt === null &&
+    run.processStartedAt === null &&
+    run.processPid === null &&
+    run.processGroupId === null;
+  if (acceptedQueuedStop) return true;
+  // No provider work started, so there was no execution to acknowledge; the
+  // startup receipt is the durable record of the accepted Stop.
+  const startupCancellation = resultJson.startupCancellation;
+  return Boolean(startupCancellation) && typeof startupCancellation === "object" && !Array.isArray(startupCancellation);
+}
+
+export type ParkingOperatorStop = {
+  runId: string;
+  wakeId: string | null;
+  idempotencyKey: string | null;
+  stoppedAt: Date;
+};
+
+/**
+ * Whether the issue is held by an accepted operator Stop: a person stopped its
+ * latest run and nothing has started since. The reason that produced the
+ * stopped run does not have to be the wake being emitted now — a person who
+ * stops an `issue_children_completed` run also stops the
+ * `issue_blockers_resolved` wake the backstop would emit next, and the same
+ * holds for continuation and disposition-repair wakes.
+ *
+ * The hold is keyed by the issue alone. A blocked cycle that changed on its own
+ * does not lift it, because only a person can mean "start this again"; a newer
+ * run (an explicit Retry or Resume) is what lifts it.
+ *
+ * The read is bounded: it uses the canonical `heartbeat_runs.issue_id` index,
+ * prefilters accepted-Stop shapes in SQL, and reads at most one candidate's
+ * result. It is safe to call under the admission's issue-row lock.
+ */
+// Bounded candidate window. The SQL prefilter is coarser than the canonical
+// acceptance check (it also matches a durable pre-dispatch `startupCancellation`
+// whose cancellation record is not an operator Stop), so a newer non-authoritative
+// shape must not mask an older accepted Stop: read a small window and take the
+// newest candidate the canonical check accepts.
+const STOP_CANDIDATE_LIMIT = 5;
+
+export async function findParkingOperatorStopForReadyState(
+  db: Db,
+  input: {
+    companyId: string;
+    dependentIssueId: string;
+  },
+): Promise<ParkingOperatorStop | null> {
+  const acceptedStopShape = sql`(
+    ${heartbeatRuns.resultJson} -> 'nativeCancellation' ->> 'dispatchState' = 'acknowledged'
+    or (
+      ${heartbeatRuns.resultJson} -> 'cancellation' ->> 'source' = 'operator'
+      and ${heartbeatRuns.resultJson} -> 'cancellation' ->> 'expected' = 'true'
+      and ${heartbeatRuns.resultJson} -> 'cancellation' -> 'initiator' ->> 'type' = 'user'
+    )
+    or jsonb_typeof(${heartbeatRuns.resultJson} -> 'startupCancellation') = 'object'
+  )`;
+  const candidates = await db
+    .select({
+      id: heartbeatRuns.id,
+      companyId: heartbeatRuns.companyId,
+      status: heartbeatRuns.status,
+      nativeIssueId: heartbeatRuns.nativeIssueId,
+      runtimeMode: heartbeatRuns.runtimeMode,
+      runtimeModeResolvedAt: heartbeatRuns.runtimeModeResolvedAt,
+      startedAt: heartbeatRuns.startedAt,
+      processStartedAt: heartbeatRuns.processStartedAt,
+      processPid: heartbeatRuns.processPid,
+      processGroupId: heartbeatRuns.processGroupId,
+      finishedAt: heartbeatRuns.finishedAt,
+      createdAt: heartbeatRuns.createdAt,
+      resultJson: heartbeatRuns.resultJson,
+    })
+    .from(heartbeatRuns)
+    .where(and(
+      eq(heartbeatRuns.companyId, input.companyId),
+      // The canonical run-task binding. `nativeIssueId` runs also carry it.
+      eq(heartbeatRuns.issueId, input.dependentIssueId),
+      eq(heartbeatRuns.status, "cancelled"),
+      acceptedStopShape,
+    ))
+    .orderBy(desc(sql`coalesce(${heartbeatRuns.finishedAt}, ${heartbeatRuns.createdAt})`), desc(heartbeatRuns.id))
+    .limit(STOP_CANDIDATE_LIMIT);
+
+  const candidate = candidates.find((run) => isAcceptedOperatorStop(run));
+  if (!candidate) return null;
+  const stoppedAt = candidate.finishedAt ?? candidate.createdAt;
+  if (!stoppedAt) return null;
+
+  // Only a genuine explicit reactivation lifts the hold: an on-demand manual
+  // run, a task Retry, or an explicit continuation. A stale automatic run that
+  // was queued before the Stop and starts later does not.
+  const [reactivation] = await db
+    .select({ id: heartbeatRuns.id })
+    .from(heartbeatRuns)
+    .where(and(
+      eq(heartbeatRuns.companyId, input.companyId),
+      eq(heartbeatRuns.issueId, input.dependentIssueId),
+      ne(heartbeatRuns.id, candidate.id),
+      sql`coalesce(${heartbeatRuns.startedAt}, ${heartbeatRuns.createdAt}) > ${stoppedAt.toISOString()}::timestamptz`,
+      sql`(
+        (${heartbeatRuns.invocationSource} = 'on_demand' and ${heartbeatRuns.triggerDetail} = 'manual')
+        or ${heartbeatRuns.contextSnapshot} ->> 'taskRetryRequestId' is not null
+        or jsonb_typeof(${heartbeatRuns.contextSnapshot} -> 'explicitUserContinuation') = 'object'
+        or ${heartbeatRuns.contextSnapshot} ->> 'manualUserWake' = 'true'
+        or ${heartbeatRuns.contextSnapshot} ->> 'resumeIntent' = 'true'
+      )`,
+    ))
+    .limit(1);
+  if (reactivation) return null;
+
+  const [wake] = await db
+    .select({
+      id: agentWakeupRequests.id,
+      idempotencyKey: agentWakeupRequests.idempotencyKey,
+      requestedAt: agentWakeupRequests.requestedAt,
+    })
+    .from(agentWakeupRequests)
+    .where(and(
+      eq(agentWakeupRequests.companyId, input.companyId),
+      eq(agentWakeupRequests.runId, candidate.id),
+    ))
+    .orderBy(agentWakeupRequests.requestedAt)
+    .limit(1);
+  return {
+    runId: candidate.id,
+    wakeId: wake?.id ?? null,
+    idempotencyKey: wake?.idempotencyKey ?? null,
+    stoppedAt,
+  };
+}
+
 function wakeCoversIssueBlockersResolvedReadyState(
   wake: {
     status: string;
@@ -225,6 +425,11 @@ function wakeCoversIssueBlockersResolvedReadyState(
  * - The cycle-aware state key matches a wake in any idempotent status
  *   (including `completed`). This suppresses a duplicate for the SAME ready
  *   state, including the current blocked cycle.
+ * - A person's accepted Stop parks the whole ready state, whatever wake reason
+ *   produced the stopped run: a person who stopped the children-completed run
+ *   also stopped the blockers-resolved wake the backstop would emit next. Only
+ *   a newer run (an explicit Retry or Resume) lifts the park; an automatically
+ *   stamped blocked cycle does not.
  * - The old no-cycle state key matches in-flight statuses (deploy overlap),
  *   or a `completed` wake whose `requestedAt` is at or after the current
  *   `blockedTransitionAt` (same cycle). A completed old-key wake from a
@@ -282,7 +487,19 @@ export async function findExistingIssueBlockersResolvedWakeForReadyState(
       blockedTransitionAt,
     }),
   );
-  return covering ?? null;
+  if (covering) return covering;
+
+  const parking = await findParkingOperatorStopForReadyState(db, {
+    companyId: input.companyId,
+    dependentIssueId: input.dependentIssueId,
+  });
+  if (!parking) return null;
+  return {
+    id: parking.wakeId ?? parking.runId,
+    status: "cancelled",
+    idempotencyKey: parking.idempotencyKey,
+    requestedAt: parking.stoppedAt,
+  };
 }
 
 type DbTransaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
