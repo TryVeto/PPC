@@ -269,8 +269,7 @@ it.each([
   observer.observe(event("turn.submitted", { runJoinContext: value }));
   observer.observe(event("turn.completed"));
   await observer.close();
-  expect(JSON.stringify(bodies)).not.toContain("langfuse");
-  expect(JSON.stringify(bodies)).not.toContain("private");
+  expect(bodies).toEqual([]);
 });
 it("never reads join identity from submitted model text", async () => {
   const { observer, bodies } = setup();

@@ -17279,6 +17279,11 @@ async function createRunnerdBackendWithinSessionClaim(
         measureOperation: process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ? measureRunnerOperation : undefined,
         recordTimingReceipt: process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() ? recordRunnerTimingReceipt : undefined,
         ...owner.driver, get authorityRunId() { return owner.driver.authorityRunId; }, runnerArtifact: input.controllerPersistence?.runnerArtifact ?? description.runner,
+        // Only the controller's join crosses this transport boundary; the
+        // plugin launcher still owns the provider process environment.
+        ...(provider.kind === "opencode" ? {
+          environment: { PAPERCLIP_RUN_JOIN_CONTEXT: input.runnerEnvironment?.PAPERCLIP_RUN_JOIN_CONTEXT },
+        } : {}),
         onCredentialsUpdated: event => owner.credentialsUpdated(event),
         controlPlaneRegistration: input.controllerPersistence ? async (authority, identity, signal) => {
           await nativeRunnerCheckpointRegistration({

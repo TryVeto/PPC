@@ -247,6 +247,12 @@ describeEmbeddedPostgres("issue run join", () => {
             VALUES (${run.id}, ${company!.id}, ${agent!.id}, ${legacyIssueId!.id}, 'issue', ${run.createdAt})
           `;
         }
+        // A late-bound row can lack a number even though this issue already
+        // has live allocations. Replaying the backfill must append it.
+        await sql`
+          INSERT INTO heartbeat_runs(id, company_id, agent_id, issue_id, scope_kind)
+          VALUES ('00000000-0000-0000-0000-000000000008', ${company!.id}, ${agent!.id}, ${keyedIssue!.id}, 'issue')
+        `;
         // An unkeyed legacy row stays null.
         await sql`
           INSERT INTO heartbeat_runs(company_id, agent_id, issue_id, scope_kind)
@@ -262,12 +268,16 @@ describeEmbeddedPostgres("issue run join", () => {
         await sql.unsafe("ALTER TABLE heartbeat_runs ENABLE TRIGGER paperclip_heartbeat_run_join");
       }
 
-      // Re-apply the migration through its real journal path: it is the
-      // backfill retry path, so deleting its history entry replays it.
+      // Replay through the real migration runner with mixed old and new rows.
       const migration = await readFile(new URL(`./migrations/${migrationFile}`, import.meta.url), "utf8");
       const migrationHash = createHash("sha256").update(migration).digest("hex");
       await sql`DELETE FROM drizzle.__drizzle_migrations WHERE hash = ${migrationHash}`;
       await applyPendingMigrations(database.connectionString);
+      const [lateBound] = await sql`
+        SELECT run_number, issue_key, recipe_id, recipe_version
+        FROM heartbeat_runs WHERE id = '00000000-0000-0000-0000-000000000008'
+      `;
+      expect(lateBound).toEqual({ run_number: 6, issue_key: "JOIN-1", recipe_id: null, recipe_version: null });
 
       const backfilled = await sql`
         SELECT id, run_number, issue_key, recipe_id, recipe_version

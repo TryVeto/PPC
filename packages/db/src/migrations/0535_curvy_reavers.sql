@@ -123,15 +123,23 @@ WITH numbered AS (
   FROM "heartbeat_runs" AS run
   WHERE run."scope_kind" = 'issue' AND run."issue_id" IS NOT NULL
     AND run."run_number" IS NULL
+), existing_ordinals AS (
+  SELECT "company_id", "issue_id", max("run_number") AS max_ordinal
+  FROM "heartbeat_runs"
+  WHERE "issue_id" IS NOT NULL AND "run_number" IS NOT NULL
+  GROUP BY "company_id", "issue_id"
 )
 UPDATE "heartbeat_runs" AS run
-SET "run_number" = numbered.ordinal,
+SET "run_number" = numbered.ordinal + greatest(issue_row."run_counter", coalesce(existing_ordinals.max_ordinal, 0)),
     "issue_key" = issue_row."identifier"
 FROM numbered
 JOIN "issues" AS issue_row
   ON issue_row."id" = numbered."issue_id"
   AND issue_row."company_id" = numbered."company_id"
   AND issue_row."identifier" IS NOT NULL
+LEFT JOIN existing_ordinals
+  ON existing_ordinals."issue_id" = numbered."issue_id"
+  AND existing_ordinals."company_id" = numbered."company_id"
 WHERE run."id" = numbered."id";--> statement-breakpoint
 -- Keep the counter at least at the highest persisted ordinal so the next live
 -- run continues the series. This re-reads the counter after the row lock, so

@@ -35,12 +35,14 @@ export function parseOpenCodeRunJoinContext(value: unknown): OpenCodeRunJoinCont
   if (value === undefined || value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_run_join_context");
   const fields = value as Record<string, unknown>;
-  if (Object.keys(fields).some(key => !runJoinContextFields.has(key))) throw new Error("invalid_run_join_context");
+  const keys = Object.keys(fields);
+  if (keys.length !== runJoinContextFields.size || keys.some(key => !runJoinContextFields.has(key))) throw new Error("invalid_run_join_context");
+  const validOrdinal = (ordinal: unknown) => Number.isSafeInteger(ordinal) && Number(ordinal) >= 1 && Number(ordinal) <= 2_147_483_647;
   const runNumber = fields.runNumber;
-  if (!Number.isSafeInteger(runNumber) || Number(runNumber) < 1) throw new Error("invalid_run_join_context_runNumber");
-  const recipeId = fields.recipeId === undefined || fields.recipeId === null ? null : joinText(fields.recipeId, "recipeId", 256);
-  const recipeVersion = fields.recipeVersion === undefined || fields.recipeVersion === null ? null : fields.recipeVersion;
-  if (recipeVersion !== null && (!Number.isSafeInteger(recipeVersion) || Number(recipeVersion) < 1))
+  if (!validOrdinal(runNumber)) throw new Error("invalid_run_join_context_runNumber");
+  const recipeId = fields.recipeId === null ? null : joinText(fields.recipeId, "recipeId", 240);
+  const recipeVersion = fields.recipeVersion;
+  if ((recipeId === null) !== (recipeVersion === null) || (recipeVersion !== null && !validOrdinal(recipeVersion)))
     throw new Error("invalid_run_join_context_recipeVersion");
   return {
     issueKey: joinText(fields.issueKey, "issueKey"),
@@ -221,7 +223,12 @@ export function createOpenCodeCompanyObservability(input: {
         // The driver snapshots the controller projection with the submission,
         // so warm turns never inherit an earlier turn's identity.
         let joinContext: OpenCodeRunJoinContext | null = null;
-        try { joinContext = parseOpenCodeRunJoinContext(record(event.payload).runJoinContext); } catch {}
+        try {
+          joinContext = parseOpenCodeRunJoinContext(record(event.payload).runJoinContext);
+        } catch {
+          diagnostic("invalid_run_join_context");
+          return;
+        }
         current = { runId: event.runId, turnId: event.turnId, traceId: randomBytes(16).toString("hex"),
           root: makeSpan("paperclip.opencode.turn", time, { "gen_ai.operation.name": "invoke_agent", "gen_ai.request.model": input.model }),
           tools: new Map(), usage: new Map(), truncated: false, joinContext };

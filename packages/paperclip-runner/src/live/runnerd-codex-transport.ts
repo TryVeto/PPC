@@ -13,6 +13,7 @@ export { createRunnerdCodexAppServerArgs, resolveRunnerdAcpxPermissionMode, trus
 import { applyProviderObservabilityEnvironment, redactObservabilityDiagnostic } from "../drivers/agent-observability.js";
 import type { RunnerExecutionDriver } from "../control-plane/runner-execution-driver.js";
 import { resolvePinnedOpenCodeCommand } from "../drivers/opencode/opencode-server-driver.js";
+import { parseOpenCodeRunJoinContext, type OpenCodeRunJoinContext } from "../drivers/opencode/company-observability.js";
 import { bindAcpxCandidateAdmission, isAntigravityNativeTarget, parseAcpxCandidateAdmission, type AcpxCandidateAdmission, type AcpxCandidateStartupAdmission } from "../drivers/acpx/candidate-admission.js";
 import { ACPX_CAPABILITY_PROFILES } from "../drivers/acpx/capability-profiles.js";
 import { resolveClaudeEffort, admittedClaudeEffort } from "../drivers/acpx/claude-effort.js";
@@ -4056,26 +4057,7 @@ export const OPEN_CODE_RUNNER_ENVIRONMENT_KEYS = new Set([
 export const RUN_JOIN_CONTEXT_ENVIRONMENT_KEY = "PAPERCLIP_RUN_JOIN_CONTEXT";
 
 /** The controller's per-run issue binding, projected through the trusted environment. */
-export interface PaperclipRunJoinContext {
-  issueKey: string;
-  runNumber: number;
-  agentId: string;
-  recipeId: string | null;
-  recipeVersion: number | null;
-}
-
-const RUN_JOIN_CONTEXT_FIELDS = new Set(["issueKey", "runNumber", "agentId", "recipeId", "recipeVersion"]);
-const MAX_RUN_JOIN_TEXT = 240;
-const MAX_RUN_JOIN_ORDINAL = Number.MAX_SAFE_INTEGER;
-
-function runJoinText(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_RUN_JOIN_TEXT
-    && !/[\u0000-\u001f\u007f]/.test(value);
-}
-
-function runJoinOrdinal(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= MAX_RUN_JOIN_ORDINAL;
-}
+type PaperclipRunJoinContext = OpenCodeRunJoinContext;
 
 /**
  * Read the trusted controller projection for this run. It is reserved (a
@@ -4085,22 +4067,13 @@ function runJoinOrdinal(value: unknown): value is number {
 export function runnerdRunJoinContext(environment: NodeJS.ProcessEnv | undefined): PaperclipRunJoinContext | null {
   const raw = environment?.[RUN_JOIN_CONTEXT_ENVIRONMENT_KEY];
   if (raw === undefined || raw === "") return null;
-  const invalid = () => new Error("native_runner_run_join_context_invalid");
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    const join = parseOpenCodeRunJoinContext(JSON.parse(raw));
+    if (join !== null) return join;
   } catch {
-    throw invalid();
+    // Keep the outward reason stable and never log the raw projection.
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw invalid();
-  const value = parsed as Record<string, unknown>;
-  const keys = Object.keys(value);
-  if (keys.length !== RUN_JOIN_CONTEXT_FIELDS.size || keys.some(key => !RUN_JOIN_CONTEXT_FIELDS.has(key))) throw invalid();
-  const { issueKey, runNumber, agentId, recipeId, recipeVersion } = value;
-  if (!runJoinText(issueKey) || !runJoinOrdinal(runNumber) || !runJoinText(agentId)
-    || !(recipeId === null || runJoinText(recipeId))
-    || !(recipeVersion === null || runJoinOrdinal(recipeVersion))) throw invalid();
-  return { issueKey, runNumber, agentId, recipeId, recipeVersion };
+  throw new Error("native_runner_run_join_context_invalid");
 }
 
 /** Attach payloads carry the join for OpenCode only; every attach re-binds it, including an explicit null. */
