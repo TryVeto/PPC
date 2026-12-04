@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import express, { type ErrorRequestHandler } from "express";
 import request, { type Response as SupertestResponse } from "supertest";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   agents,
@@ -16,10 +16,12 @@ import {
 } from "@paperclipai/db";
 import { errorHandler } from "../middleware/index.js";
 import { issueRoutes } from "../routes/issues.js";
+import { createHeartbeatQueue } from "../services/heartbeat/queue.js";
 import { issueService } from "../services/issues.js";
 import { createLocalDiskStorageProvider } from "../storage/local-disk-provider.js";
 import { createStorageService } from "../storage/service.js";
 import type { StorageService } from "../storage/types.js";
+import { createHeartbeatQueueTestDependencies } from "./helpers/heartbeat-queue.js";
 import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
@@ -73,12 +75,15 @@ describePostgres("native attachment upload lock order", () => {
     if (storageDirectory) await rm(storageDirectory, { recursive: true, force: true });
   });
 
-  async function seedNativeCheckout(options: { runStatus?: "running" | "failed" } = {}) {
+  async function seedNativeCheckout(
+    options: { runStatus?: "running" | "failed"; checkoutOwned?: boolean } = {},
+  ) {
     const companyId = randomUUID();
     const agentId = randomUUID();
     const runId = randomUUID();
     const issueId = randomUUID();
     const runStatus = options.runStatus ?? "running";
+    const checkoutOwned = options.checkoutOwned ?? true;
     const prefix = `ATL${companyId.slice(0, 6).toUpperCase()}`;
     await db.insert(companies).values({
       id: companyId,
@@ -116,7 +121,7 @@ describePostgres("native attachment upload lock order", () => {
       title: "Upload the escrow artifact",
       status: "in_progress",
       assigneeAgentId: agentId,
-      checkoutRunId: runId,
+      checkoutRunId: checkoutOwned ? runId : null,
       executionRunId: runId,
       executionLockedAt: new Date(),
       executionAgentNameKey: "attachment uploader",
@@ -155,17 +160,16 @@ describePostgres("native attachment upload lock order", () => {
   }
 
   /**
-   * The reported failure was POST .../attachments -> assertCheckoutOwner ->
-   * clearExecutionRunIfTerminal: the request held `issues FOR UPDATE` and then
-   * asked for the execution run `FOR UPDATE`. The competing production writer
-   * is releaseRunClaimedJustBeforeSuppression (heartbeat/queue.ts), which takes
-   * the run row `FOR UPDATE` first and then updates the issue. That function is
-   * internal to createHeartbeatQueue and is not reachable from
-   * heartbeatService(), so this test models its exact statements. It is a
-   * modeled equivalent of the caller's SQL, not a call into the production
-   * function.
+   * The archived failure was POST .../attachments -> assertCheckoutOwner ->
+   * clearExecutionRunIfTerminal returning 500 with SQLSTATE 40P01: the request
+   * held `issues FOR UPDATE` and then asked for the execution run `FOR UPDATE`,
+   * while releaseRunClaimedJustBeforeSuppression held the run and then updated
+   * the issue. That pre-fix network reproduction is retained in the M1 archive.
+   * This test now drives the real production queue writer, not a hand-modeled
+   * transaction, so the archive evidence and the current regression stay
+   * distinguishable.
    */
-  it("uploads a native attachment while a suppression release holds the run row", async () => {
+  it("uploads a native attachment while the production suppression release contends", async () => {
     const f = await seedNativeCheckout();
     const routeDb = createDb(database.connectionString, {
       maxConnections: 1,
@@ -293,53 +297,13 @@ describePostgres("native attachment upload lock order", () => {
         }
       })();
 
-      // Exact statements from releaseRunClaimedJustBeforeSuppression
-      // (server/src/services/heartbeat/queue.ts): heartbeat_runs FOR UPDATE,
-      // then UPDATE issues. This is a modeled equivalent, not the production
-      // caller.
-      competitor = releaseDb.transaction(async (tx) => {
-        await tx.execute(sql`set local deadlock_timeout = '10s'`);
-        const [candidate] = await tx
-          .select({
-            companyId: heartbeatRuns.companyId,
-            contextSnapshot: heartbeatRuns.contextSnapshot,
-          })
-          .from(heartbeatRuns)
-          .where(and(eq(heartbeatRuns.id, f.runId), eq(heartbeatRuns.status, "running")))
-          .for("update");
-        if (!candidate) return null;
-        const now = new Date();
-        const [released] = await tx
-          .update(heartbeatRuns)
-          .set({
-            status: "queued",
-            startedAt: null,
-            responsibleUserId: null,
-            updatedAt: now,
-          })
-          .where(and(eq(heartbeatRuns.id, f.runId), eq(heartbeatRuns.status, "running")))
-          .returning();
-        if (!released) return null;
-        const context = (released.contextSnapshot ?? {}) as Record<string, unknown>;
-        if (typeof context.issueId === "string") {
-          await tx
-            .update(issues)
-            .set({
-              executionRunId: null,
-              executionAgentNameKey: null,
-              executionLockedAt: null,
-              updatedAt: now,
-            })
-            .where(
-              and(
-                eq(issues.id, context.issueId),
-                eq(issues.companyId, released.companyId),
-                eq(issues.executionRunId, released.id),
-              ),
-            );
-        }
-        return released;
-      });
+      // Real production writer: the queue factory production uses, with the
+      // test dependencies. It probes the run, locks the issue first, then the
+      // run, and revalidates the binding before requeueing.
+      competitor = createHeartbeatQueue(
+        releaseDb,
+        createHeartbeatQueueTestDependencies(releaseDb),
+      ).releaseRunClaimedJustBeforeSuppression(f.runId);
       void competitor.catch(() => undefined);
 
       await expect
@@ -354,9 +318,17 @@ describePostgres("native attachment upload lock order", () => {
 
       if (state.storageStarted) {
         // The upload is past ownership and waiting for storage. Let the
-        // suppression release take the issue and commit; it no longer holds
+        // production release take the issue and commit; it no longer holds
         // the run when the upload registers the attachment.
         await competitor;
+        const [releasedRun] = await db
+          .select()
+          .from(heartbeatRuns)
+          .where(eq(heartbeatRuns.id, f.runId));
+        expect(releasedRun).toMatchObject({
+          status: "queued",
+          runtimeMode: "native",
+        });
         storageContinue.resolve();
       } else {
         // Pre-fix path: the request is in the run/issue cycle. Releasing the
@@ -437,6 +409,322 @@ describePostgres("native attachment upload lock order", () => {
       }
       await releaseDb?.$client.end({ timeout: 5 });
       await routeDb?.$client.end({ timeout: 5 });
+      await holderDb?.$client.end({ timeout: 5 });
+    }
+  }, 30_000);
+
+  it("serializes attachment registration with the production suppression release", async () => {
+    const f = await seedNativeCheckout();
+    const routeDb = createDb(database.connectionString, {
+      maxConnections: 1,
+      applicationName: "paperclip-registration-route",
+    });
+    const baseStorage = createStorageService(
+      createLocalDiskStorageProvider(join(storageDirectory, "storage-registration")),
+    );
+    const storageContinue = createGate();
+    let storageStarted = false;
+    const storage: StorageService = {
+      ...baseStorage,
+      putFile: async (input) => {
+        storageStarted = true;
+        await storageContinue.promise;
+        return baseStorage.putFile(input);
+      },
+    };
+
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as any).actor = {
+        type: "agent",
+        source: "agent_key",
+        companyId: f.companyId,
+        agentId: f.agentId,
+        runId: f.runId,
+      };
+      next();
+    });
+    app.use("/api", issueRoutes(routeDb, storage, {}));
+    const routeErrors: unknown[] = [];
+    const captureRouteError: ErrorRequestHandler = (error, _req, _res, next) => {
+      routeErrors.push(error);
+      next(error);
+    };
+    app.use(captureRouteError);
+    app.use(errorHandler);
+
+    const releaseDb = createDb(database.connectionString, {
+      maxConnections: 1,
+      applicationName: "paperclip-registration-release",
+    });
+    const holderDb = createDb(database.connectionString, {
+      maxConnections: 1,
+      applicationName: "paperclip-registration-holder",
+    });
+
+    let issueGate: Gate | null = null;
+    let releaseGate: Gate | null = null;
+    let holder: Promise<unknown> | null = null;
+    let route: Promise<SupertestResponse> | null = null;
+    let competitor: Promise<unknown> | null = null;
+
+    const dbName = (await db.execute<{ name: string }>(sql`select current_database() as name`))[0]!.name;
+    const quotedDbName = `"${dbName.replaceAll('"', '""')}"`;
+    try {
+      await routeDb.execute(sql`select 1`);
+      await holderDb.execute(sql`select 1`);
+      await db.execute(sql.raw(`alter database ${quotedDbName} set deadlock_timeout = '10s'`));
+      await releaseDb.execute(sql`select 1`);
+      await db.execute(sql.raw(`alter database ${quotedDbName} reset deadlock_timeout`));
+
+      issueGate = createGate();
+      releaseGate = createGate();
+      const issueHeld = issueGate;
+      const releaseIssue = releaseGate;
+      holder = holderDb.transaction(async (tx) => {
+        await tx
+          .select({ id: issues.id })
+          .from(issues)
+          .where(eq(issues.id, f.issueId))
+          .for("update");
+        issueHeld.resolve();
+        await releaseIssue.promise;
+      });
+      await issueHeld.promise;
+
+      const body = Buffer.from(`registration attachment ${randomUUID()}\n`, "utf8");
+      route = request(app)
+        .post(`/api/companies/${f.companyId}/issues/${f.issueId}/attachments`)
+        .set("X-Paperclip-Run-Id", f.runId)
+        .attach("file", body, { filename: "registration.txt", contentType: "text/plain" })
+        .then((response) => response);
+
+      await expect
+        .poll(() => storageStarted, { timeout: 10_000, interval: 20 })
+        .toBe(true);
+
+      // Let the upload enter createAttachment. It holds the issue lock while
+      // the holder keeps that row locked; the production release starts behind
+      // it and therefore waits on the issue, not on a run held by the upload.
+      storageContinue.resolve();
+      await expect
+        .poll(async () => (await waiterCount("paperclip-registration-route")) > 0, {
+          timeout: 10_000,
+          interval: 20,
+        })
+        .toBe(true);
+
+      competitor = createHeartbeatQueue(
+        releaseDb,
+        createHeartbeatQueueTestDependencies(releaseDb),
+      ).releaseRunClaimedJustBeforeSuppression(f.runId);
+      void competitor.catch(() => undefined);
+      await expect
+        .poll(async () => (await waiterCount("paperclip-registration-release")) > 0, {
+          timeout: 10_000,
+          interval: 20,
+        })
+        .toBe(true);
+
+      releaseIssue.resolve();
+      await holder;
+
+      const [routeResult, releaseResult] = await Promise.allSettled([route, competitor]);
+      const codes = routeErrors.flatMap(errorCodes);
+      expect(
+        [settledLabel(routeResult), settledLabel(releaseResult)],
+        `attachment upload=${settledLabel(routeResult)} release=${settledLabel(releaseResult)}` +
+          (codes.length ? ` codes=${codes.join(",")}` : ""),
+      ).toEqual(["fulfilled", "fulfilled"]);
+      expect(codes).not.toContain("40P01");
+
+      const [releasedRun] = await db
+        .select()
+        .from(heartbeatRuns)
+        .where(eq(heartbeatRuns.id, f.runId));
+      expect(releasedRun).toMatchObject({
+        status: "queued",
+        runtimeMode: "native",
+      });
+      const [releasedIssue] = await db
+        .select()
+        .from(issues)
+        .where(eq(issues.id, f.issueId));
+      expect(releasedIssue.executionRunId).toBeNull();
+
+      const response = await route;
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      expect(response.body).toMatchObject({
+        issueId: f.issueId,
+        originalFilename: "registration.txt",
+        originatingRunId: f.runId,
+        createdByAgentId: f.agentId,
+        sha256: createHash("sha256").update(body).digest("hex"),
+      });
+
+      const content = await request(app)
+        .get(`/api/attachments/${response.body.id}/content`)
+        .buffer(true)
+        .parse((res, callback) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          res.on("end", () => callback(null, Buffer.concat(chunks)));
+          res.on("error", callback);
+        });
+      expect(content.status).toBe(200);
+      expect(content.body.equals(body)).toBe(true);
+    } finally {
+      releaseGate?.resolve();
+      await holder?.catch(() => undefined);
+      storageContinue.resolve();
+      const pending = [route, competitor].filter(
+        (promise): promise is Promise<unknown> => Boolean(promise),
+      );
+      if (pending.length) {
+        await new Promise<void>((resolve) => {
+          // test-budget:allow-sleep: bounded cleanup deadline for transactions this test started; cleared as soon as they settle.
+          const deadline = setTimeout(resolve, 15_000);
+          void Promise.allSettled(pending).finally(() => {
+            clearTimeout(deadline);
+            resolve();
+          });
+        });
+      }
+      await releaseDb?.$client.end({ timeout: 5 });
+      await routeDb?.$client.end({ timeout: 5 });
+      await holderDb?.$client.end({ timeout: 5 });
+    }
+  }, 30_000);
+
+  it("settles a mixed run-first adoption against the production suppression release", async () => {
+    const f = await seedNativeCheckout({ checkoutOwned: false });
+    const adoptDb = createDb(database.connectionString, {
+      maxConnections: 1,
+      applicationName: "paperclip-mixed-adopt",
+    });
+    const releaseDb = createDb(database.connectionString, {
+      maxConnections: 1,
+      applicationName: "paperclip-mixed-release",
+    });
+    const holderDb = createDb(database.connectionString, {
+      maxConnections: 1,
+      applicationName: "paperclip-mixed-holder",
+    });
+
+    let issueGate: Gate | null = null;
+    let releaseGate: Gate | null = null;
+    let holder: Promise<unknown> | null = null;
+    let adopt: Promise<unknown> | null = null;
+    let release: Promise<unknown> | null = null;
+
+    // The adoption path keeps the default deadlock timeout, so a regression
+    // attributes 40P01 to the legitimate run-first owner. The production
+    // release gets a longer timeout and is expected to settle by retrying.
+    const dbName = (await db.execute<{ name: string }>(sql`select current_database() as name`))[0]!.name;
+    const quotedDbName = `"${dbName.replaceAll('"', '""')}"`;
+    try {
+      await adoptDb.execute(sql`select 1`);
+      await holderDb.execute(sql`select 1`);
+      await db.execute(sql.raw(`alter database ${quotedDbName} set deadlock_timeout = '10s'`));
+      await releaseDb.execute(sql`select 1`);
+      await db.execute(sql.raw(`alter database ${quotedDbName} reset deadlock_timeout`));
+
+      issueGate = createGate();
+      releaseGate = createGate();
+      const issueHeld = issueGate;
+      const releaseIssue = releaseGate;
+      holder = holderDb.transaction(async (tx) => {
+        await tx
+          .select({ id: issues.id })
+          .from(issues)
+          .where(eq(issues.id, f.issueId))
+          .for("update");
+        issueHeld.resolve();
+        await releaseIssue.promise;
+      });
+      await issueHeld.promise;
+
+      // The production release asks for the issue first and waits behind the
+      // holder. It has not touched the run yet.
+      release = createHeartbeatQueue(
+        releaseDb,
+        createHeartbeatQueueTestDependencies(releaseDb),
+      ).releaseRunClaimedJustBeforeSuppression(f.runId);
+      void release.catch(() => undefined);
+      await expect
+        .poll(async () => (await waiterCount("paperclip-mixed-release")) > 0, {
+          timeout: 10_000,
+          interval: 20,
+        })
+        .toBe(true);
+
+      // The real unowned-checkout adoption then takes the run first and queues
+      // for the same issue. This is the mixed order: release holds the issue
+      // and needs the run; adoption holds the run and needs the issue.
+      adopt = issueService(adoptDb).assertCheckoutOwner(f.issueId, f.agentId, f.runId);
+      void adopt.catch(() => undefined);
+      await expect
+        .poll(async () => (await waiterCount("paperclip-mixed-adopt")) > 0, {
+          timeout: 10_000,
+          interval: 20,
+        })
+        .toBe(true);
+
+      releaseIssue.resolve();
+      await holder;
+
+      const [adoptResult, releaseResult] = await Promise.allSettled([adopt, release]);
+      const labels = [settledLabel(adoptResult), settledLabel(releaseResult)];
+      expect(labels.join(" ")).not.toContain("40P01");
+      expect(adoptResult.status, `adoption=${labels[0]} release=${labels[1]}`).toBe("fulfilled");
+      if (adoptResult.status === "fulfilled") {
+        expect(adoptResult.value).toMatchObject({
+          checkoutRunId: f.runId,
+          executionRunId: f.runId,
+        });
+      }
+
+      const releaseFulfilled = releaseResult.status === "fulfilled";
+      if (!releaseFulfilled) {
+        expect(
+          errorCodes(releaseResult.reason),
+          `release rejected with an undocumented lock failure: ${labels[1]}`,
+        ).toContain("55P03");
+      }
+
+      const [persistedRun] = await db
+        .select()
+        .from(heartbeatRuns)
+        .where(eq(heartbeatRuns.id, f.runId));
+      expect(persistedRun).toMatchObject({
+        status: releaseFulfilled ? "queued" : "running",
+        runtimeMode: "native",
+      });
+      const [persistedIssue] = await db
+        .select()
+        .from(issues)
+        .where(eq(issues.id, f.issueId));
+      expect(persistedIssue.checkoutRunId).toBe(f.runId);
+      expect(persistedIssue.executionRunId).toBe(releaseFulfilled ? null : f.runId);
+    } finally {
+      releaseGate?.resolve();
+      await holder?.catch(() => undefined);
+      const pending = [adopt, release].filter(
+        (promise): promise is Promise<unknown> => Boolean(promise),
+      );
+      if (pending.length) {
+        await new Promise<void>((resolve) => {
+          // test-budget:allow-sleep: bounded cleanup deadline for transactions this test started; cleared as soon as they settle.
+          const deadline = setTimeout(resolve, 15_000);
+          void Promise.allSettled(pending).finally(() => {
+            clearTimeout(deadline);
+            resolve();
+          });
+        });
+      }
+      await adoptDb?.$client.end({ timeout: 5 });
+      await releaseDb?.$client.end({ timeout: 5 });
       await holderDb?.$client.end({ timeout: 5 });
     }
   }, 30_000);

@@ -1,4 +1,6 @@
 import { applyIssueStateRoutingAtClaim, hasIssueStateRouting } from "./issue-state-routing-store.js";
+import { boundRunIssueIdSql } from "../run-task-binding.js";
+import { retryTransientLockContention } from "../transient-lock-contention.js";
 import { QUEUED_MESSAGES_DELIVERED_REASON } from "../../modules/wake-queue/index.js";
 import { connectionIntentService } from "../connection-intents.js";
 import { verifyBlockerStallWake } from "../recovery/blocker-stall-wakeups.js";
@@ -1024,15 +1026,31 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     });
   }
 
-  /** A run a person asked for directly: board Retry, Resume, or a manual wake. */
-  function isExplicitPersonRunRequest(run: typeof heartbeatRuns.$inferSelect): boolean {
-    const context = parseObject(run.contextSnapshot);
-    const explicitContinuation = context.explicitUserContinuation;
-    return (run.invocationSource === "on_demand" && run.triggerDetail === "manual")
-      || Boolean(readNonEmptyString(context.taskRetryRequestId))
-      || context.manualUserWake === true
-      || readNonEmptyString(context.resumeIntent) === "true"
-      || (Boolean(explicitContinuation) && typeof explicitContinuation === "object" && !Array.isArray(explicitContinuation));
+  const RESUME_ROUTE_SOURCES = new Set(["issue.comment", "issue.comment.reopen", "issue.status_change", "issue.update"]);
+  const RESUME_WAKE_REASONS = new Set(["issue_commented", "issue_reopened_via_comment", "issue_status_changed", "issue_assigned"]);
+
+  /**
+   * A person's board Resume, in the shape the update route emits: an automatic
+   * status-change wake that names the user as the actor and carries the
+   * server-owned resume marker on its context (never on the caller payload).
+   * The route marker keeps a generic automatic wake that merely inherits a user
+   * actor from being mistaken for a resume.
+   */
+  function hasValidatedHumanResumeIntent(input: {
+    requestedByActorType?: string | null;
+    reason?: string | null;
+    context: Record<string, unknown>;
+  }): boolean {
+    if (input.requestedByActorType !== "user") return false;
+    if (input.context.resumeIntent !== true) return false;
+    const routeSource = readNonEmptyString(input.context.source);
+    const reason = input.reason ?? null;
+    // The route sources that can carry a board Resume. A PATCH comment may
+    // overwrite a status-change wake's source, so any trusted route source may
+    // pair with any resume-bearing reason; the server-owned `resumeIntent` is
+    // what makes it a Resume, and a plain comment never has it.
+    return RESUME_ROUTE_SOURCES.has(routeSource ?? "")
+      && RESUME_WAKE_REASONS.has(reason ?? "");
   }
 
   async function claimQueuedRun(
@@ -1048,7 +1066,9 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
     // the last point before provider work. Keep it queued rather than cancelling
     // it: only a person's next request should decide what happens to it.
     const claimIssueId = run.issueId ?? readNonEmptyString(parseObject(run.contextSnapshot).issueId);
-    if (claimIssueId && !isExplicitPersonRunRequest(run)) {
+    // The durable lookup knows when a user's request was made. A queued
+    // Retry or Resume requested before the Stop cannot exempt its own claim.
+    if (claimIssueId) {
       const parking = await findParkingOperatorStopForReadyState(db, {
         companyId: run.companyId,
         dependentIssueId: claimIssueId,
@@ -1552,7 +1572,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
       // The preflight may have observed the predecessor before Stop settled.
       // Check again after reading the predecessor and while holding the issue
       // lock that serializes legacy terminalization with the claim.
-      if (claimIssueId && !isExplicitPersonRunRequest(run)) {
+      if (claimIssueId) {
         const parking = await findParkingOperatorStopForReadyState(tx, {
           companyId: run.companyId, dependentIssueId: claimIssueId,
         });
@@ -1941,7 +1961,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
             if (routedStatusVersion !== undefined || run.scheduledRetryReason === "native_provider_overloaded") {
               const predecessor = await lockIssueExecutionClaim(tx);
               if (predecessor.blocked) return null;
-            } else if (claimIssueId && !isExplicitPersonRunRequest(run)) {
+            } else if (claimIssueId) {
               await tx.select({ id: issues.id }).from(issues).where(and(
                 eq(issues.id, claimIssueId), eq(issues.companyId, run.companyId),
               )).for("update");
@@ -2078,13 +2098,58 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
   // quiescent while the database still held part of the old claim.
   async function releaseRunClaimedJustBeforeSuppression(runId: string) {
     const now = new Date();
-    await db.transaction(async (tx) => {
-      const [candidate] = await tx.select({ companyId: heartbeatRuns.companyId, contextSnapshot: heartbeatRuns.contextSnapshot })
-        .from(heartbeatRuns).where(and(eq(heartbeatRuns.id, runId), eq(heartbeatRuns.status, "running"))).for("update");
+    // The task is locked first for lock order; the run is taken with NOWAIT so
+    // this transaction never waits on a run while holding the task (other
+    // legitimate writers take the run first). A contended run retries the whole
+    // transaction a bounded number of times, then throws so the caller logs the
+    // orphan-reaper fallback instead of the claim being silently stranded.
+    await retryTransientLockContention(() => db.transaction(async (tx) => {
+      // Resolve the canonical task before taking any lock, and clear its
+      // pointer only if the binding still agrees after both locks are held.
+      const [probe] = await tx
+        .select({ companyId: heartbeatRuns.companyId, issueId: boundRunIssueIdSql() })
+        .from(heartbeatRuns)
+        .where(eq(heartbeatRuns.id, runId));
+      if (!probe) return;
+
+      let lockedIssue: { id: string; executionRunId: string | null } | null = null;
+      if (probe.issueId) {
+        [lockedIssue] = await tx
+          .select({ id: issues.id, executionRunId: issues.executionRunId })
+          .from(issues)
+          .where(and(eq(issues.companyId, probe.companyId), eq(issues.id, probe.issueId)))
+          .for("update");
+        // A missing or foreign task does not own this run. Requeue the
+        // suppressed claim without clearing an issue pointer in that case.
+      }
+
+      const [candidate] = await tx
+        .select({
+          companyId: heartbeatRuns.companyId,
+          issueId: boundRunIssueIdSql(),
+        })
+        .from(heartbeatRuns)
+        .where(and(
+          eq(heartbeatRuns.id, runId),
+          eq(heartbeatRuns.companyId, probe.companyId),
+          eq(heartbeatRuns.status, "running"),
+        ))
+        .for("update", { noWait: true });
       if (!candidate) return;
+
+      const boundIssueId = lockedIssue?.id ?? null;
       await notifyDeliveryWork(tx, DELIVERY_QUEUES.agentTimers);
       await notifyChatRunMilestones(tx, { companyId: candidate.companyId, runId,
-        issueId: readNonEmptyString(parseObject(candidate.contextSnapshot).issueId) ?? undefined });
+        issueId: boundIssueId ?? undefined });
+
+      // The run was re-bound while this transaction waited for the task lock.
+      // Requeue the claim either way (it must not stay stranded in `running`),
+      // but clear the task link only for the binding that was locked and
+      // validated; a newer owner keeps its own execution lock.
+      const issueToClear = lockedIssue && candidate.issueId === boundIssueId
+        ? lockedIssue
+        : null;
+
       const released = await tx
         .update(heartbeatRuns)
         .set({
@@ -2107,9 +2172,7 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           .where(and(eq(agentWakeupRequests.id, released.wakeupRequestId), ne(agentWakeupRequests.status, "cancelled")));
       }
 
-      const context = parseObject(released.contextSnapshot);
-      const issueId = readNonEmptyString(context.issueId);
-      if (issueId) {
+      if (issueToClear) {
         await tx
           .update(issues)
           .set({
@@ -2120,13 +2183,13 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           })
           .where(
             and(
-              eq(issues.id, issueId),
+              eq(issues.id, issueToClear.id),
               eq(issues.companyId, released.companyId),
               eq(issues.executionRunId, released.id),
             ),
           );
       }
-    });
+    }), 3);
   }
 
   async function cancelQueuedRunForBlockedDependencies(
@@ -3673,7 +3736,12 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
           // continuation, disposition repair, status reassessment). Only a
           // manual user wake or a validated task Retry is exempt; an automatic
           // wake that merely inherits a user actor is not.
-          if (opts.manualUserWake !== true && !opts.taskRetryRequestId) {
+          if (opts.manualUserWake !== true && !opts.taskRetryRequestId &&
+              !hasValidatedHumanResumeIntent({
+                requestedByActorType: opts.requestedByActorType,
+                reason,
+                context: enrichedContextSnapshot,
+              })) {
             const parking = await findParkingOperatorStopForReadyState(tx as unknown as Db, {
               companyId: agent.companyId,
               dependentIssueId: issueId,

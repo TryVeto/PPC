@@ -1505,6 +1505,47 @@ describe.skipIf(!support.supported)("heartbeat queue database wiring", () => {
     expect(current.executionRunId).toBe(newOwner.id);
   });
 
+  it("requeues a superseded claim without clearing the newer execution owner", async () => {
+    // Leaving the suppressed claim in `running` would strand it; the release
+    // still requeues it, and the task keeps the newer owner's lock.
+    const { run, issue, agent, company } = await fixture();
+    const [newOwner] = await db.insert(heartbeatRuns).values({ companyId: company.id, agentId: agent.id,
+      status: "running", invocationSource: "assignment", contextSnapshot: { issueId: issue.id } }).returning();
+    await db.update(issues).set({ executionRunId: newOwner.id }).where(eq(issues.id, issue.id));
+    await createHeartbeatQueue(db, callbacks(db)).releaseRunClaimedJustBeforeSuppression(run.id);
+    const [released] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, run.id));
+    const [current] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(released).toMatchObject({ status: "queued", startedAt: null });
+    expect(current.executionRunId).toBe(newOwner.id);
+  });
+
+  it("resolves the task from the canonical native binding when the context has none", async () => {
+    const { run, issue, agent, company } = await fixture();
+    await db.update(heartbeatRuns).set({
+      contextSnapshot: {}, nativeIssueId: issue.id, runtimeMode: "native",
+    }).where(eq(heartbeatRuns.id, run.id));
+    await db.update(issues).set({ executionRunId: run.id }).where(eq(issues.id, issue.id));
+    await createHeartbeatQueue(db, callbacks(db)).releaseRunClaimedJustBeforeSuppression(run.id);
+    const [released] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, run.id));
+    const [releasedIssue] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(released).toMatchObject({ status: "queued" });
+    expect(releasedIssue).toMatchObject({ executionRunId: null, executionAgentNameKey: null, executionLockedAt: null });
+  });
+
+  it("still releases a company-scoped run that has no task binding", async () => {
+    const { company, agent } = await fixture();
+    const [wake] = await db.insert(agentWakeupRequests).values({ companyId: company.id, agentId: agent.id,
+      source: "assignment", status: "claimed", claimedAt: new Date() }).returning();
+    const [companyRun] = await db.insert(heartbeatRuns).values({ companyId: company.id, agentId: agent.id,
+      status: "running", invocationSource: "assignment", wakeupRequestId: wake.id, startedAt: new Date(),
+      contextSnapshot: {} }).returning();
+    await createHeartbeatQueue(db, callbacks(db)).releaseRunClaimedJustBeforeSuppression(companyRun.id);
+    const [released] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, companyRun.id));
+    const [releasedWake] = await db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, wake.id));
+    expect(released).toMatchObject({ status: "queued", startedAt: null });
+    expect(releasedWake).toMatchObject({ status: "queued", claimedAt: null });
+  });
+
   it.each(["running", "failed"])("resumes the %s native owner before promoting its queued waiter", async status => {
     const { run, issue, agent, company } = await fixture(status);
     await db.update(heartbeatRuns).set({ runtimeMode: "native", nativeIssueId: issue.id, runnerProfileJson: {

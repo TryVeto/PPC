@@ -79,6 +79,10 @@ const embeddedPostgresSupport = external
   : await getEmbeddedPostgresTestSupport();
 const describeEmbeddedPostgres = embeddedPostgresSupport.supported ? describe : describe.skip;
 
+async function waitUntilAdapterRuns(count: number, timeoutMs = 10_000) {
+  return waitForCondition(async () => mockAdapterExecute.mock.calls.length >= count, timeoutMs);
+}
+
 async function waitForCondition(fn: () => Promise<boolean>, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -438,7 +442,20 @@ describeEmbeddedPostgres("native Stop parks a dependency-ready issue", () => {
       }),
     });
 
-    // The board's Retry started a fresh, explicitly requested run after the Stop.
+    // The board's Retry started a fresh, explicitly requested run after the
+    // Stop, with the persisted wake that proves a person asked for it.
+    const [retryWake] = await db.insert(agentWakeupRequests).values({
+      companyId: fixture.companyId,
+      agentId: fixture.agentId,
+      source: "on_demand",
+      triggerDetail: "manual",
+      reason: "retry_failed_run",
+      requestedByActorType: "user",
+      requestedByActorId: fixture.ownerUserId,
+      status: "claimed",
+      requestedAt: new Date("2026-12-01T01:08:00.000Z"),
+      payload: { issueId: fixture.blockedIssueId },
+    }).returning();
     await db.insert(heartbeatRuns).values({
       companyId: fixture.companyId,
       agentId: fixture.agentId,
@@ -448,6 +465,7 @@ describeEmbeddedPostgres("native Stop parks a dependency-ready issue", () => {
       runtimeMode: "legacy",
       invocationSource: "on_demand",
       triggerDetail: "manual",
+      wakeupRequestId: retryWake!.id,
       startedAt: new Date("2026-12-01T01:08:00.000Z"),
       finishedAt: new Date("2026-12-01T01:09:00.000Z"),
       createdAt: new Date("2026-12-01T01:08:00.000Z"),
@@ -499,7 +517,7 @@ describeEmbeddedPostgres("native Stop parks a dependency-ready issue", () => {
     })).not.toBeNull();
   }, 30_000);
 
-  it("does not let a stale automatic run lift the hold", async () => {
+  it.each([false, true])("holds a stale queued claim after Stop (manual: %s)", async (manual) => {
     const fixture = await seedDependencyFixture();
     await seedStoppedDependencyWake({
       ...fixture,
@@ -513,26 +531,39 @@ describeEmbeddedPostgres("native Stop parks a dependency-ready issue", () => {
         runId,
       }),
     });
-    // An automatic run queued after the Stop but never requested by a person is
-    // not a reactivation; claiming it must not start the task again.
-    await db.insert(heartbeatRuns).values({
+    // A person requesting a run before Stop cannot authorize a start after it.
+    const [wake] = await db.insert(agentWakeupRequests).values({
+      companyId: fixture.companyId, agentId: fixture.agentId, status: "queued",
+      source: manual ? "on_demand" : "automation",
+      triggerDetail: manual ? "manual" : "system",
+      requestedByActorType: manual ? "user" : "system",
+      requestedByActorId: manual ? fixture.ownerUserId : null,
+      requestedAt: new Date("2026-12-01T00:50:30.000Z"),
+      payload: { issueId: fixture.blockedIssueId, ...(manual ? { manualUserWake: true } : {}) },
+    }).returning();
+    const [queued] = await db.insert(heartbeatRuns).values({
       companyId: fixture.companyId,
       agentId: fixture.agentId,
       issueId: fixture.blockedIssueId,
       scopeKind: "issue",
       status: "queued",
       runtimeMode: "legacy",
-      invocationSource: "automation",
-      triggerDetail: "system",
+      invocationSource: manual ? "on_demand" : "automation",
+      triggerDetail: manual ? "manual" : "system",
+      wakeupRequestId: wake!.id,
       createdAt: new Date("2026-12-01T00:52:00.000Z"),
-      contextSnapshot: { issueId: fixture.blockedIssueId, wakeReason: "issue_continuation_needed" },
+      contextSnapshot: { issueId: fixture.blockedIssueId, ...(manual ? { manualUserWake: true } : { wakeReason: "issue_continuation_needed" }) },
       resultJson: null,
-    });
+    }).returning();
 
     expect(await findParkingOperatorStopForReadyState(db, {
       companyId: fixture.companyId,
       dependentIssueId: fixture.blockedIssueId,
     })).not.toBeNull();
+    await heartbeatService(db).resumeQueuedRunsForAgent(fixture.companyId, fixture.agentId);
+    const [persisted] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, queued!.id));
+    expect(persisted).toMatchObject({ status: "queued", startedAt: null });
+    expect(mockAdapterExecute).not.toHaveBeenCalled();
   }, 30_000);
 
   it("refuses an automatic dependency wake admitted after the Stop", async () => {
@@ -601,6 +632,149 @@ describeEmbeddedPostgres("native Stop parks a dependency-ready issue", () => {
     expect(await runsForIssue(fixture.companyId, fixture.blockedIssueId)).toHaveLength(1);
   }, 30_000);
 
+  it("admits a real board Resume while the ready state is parked", async () => {
+    // The update route resumes a stopped task with this exact automatic wake:
+    // the user is the actor, but no manual wake or task Retry is involved, so
+    // only the server-owned resume marker can let it start.
+    const fixture = await seedDependencyFixture();
+    const heartbeat = heartbeatService(db);
+    await seedStoppedDependencyWake({
+      ...fixture,
+      runtimeMode: "legacy",
+      wakeReason: ISSUE_CHILDREN_COMPLETED_WAKE_REASON,
+      wakeSource: "issue.children_completed",
+      startedAt: new Date("2026-12-01T01:06:50.000Z"),
+      finishedAt: new Date("2026-12-01T01:07:01.650Z"),
+      resultJson: (runId) => ({
+        ...legacyOperatorStopResultJson(fixture.ownerUserId, new Date("2026-12-01T01:07:01.650Z")),
+        runId,
+      }),
+    });
+
+    const run = await heartbeat.wakeup(fixture.agentId, {
+      source: "automation",
+      triggerDetail: "system",
+      reason: "issue_status_changed",
+      requestedByActorType: "user",
+      requestedByActorId: fixture.ownerUserId,
+      payload: { issueId: fixture.blockedIssueId, mutation: "update", resumeIntent: true, followUpRequested: true },
+      contextSnapshot: {
+        issueId: fixture.blockedIssueId,
+        source: "issue.status_change",
+        resumeIntent: true,
+        followUpRequested: true,
+      },
+    });
+
+    expect(run).not.toBeNull();
+    // A Resume is a real start, not just a persisted row: the run reaches the
+    // adapter and leaves `queued`.
+    expect(await waitForCondition(async () => {
+      const [row] = await db
+        .select({ startedAt: heartbeatRuns.startedAt, status: heartbeatRuns.status })
+        .from(heartbeatRuns)
+        .where(eq(heartbeatRuns.id, run!.id));
+      return row?.startedAt != null && row.status !== "queued";
+    })).toBe(true);
+    expect(await waitUntilAdapterRuns(1)).toBe(true);
+  }, 30_000);
+
+  it("admits a board Resume carried by a comment wake", async () => {
+    // A PATCH comment can overwrite a status-change wake, so the real Resume
+    // also arrives as `issue_commented` with source `issue.comment`.
+    const fixture = await seedDependencyFixture();
+    const heartbeat = heartbeatService(db);
+    await seedStoppedDependencyWake({
+      ...fixture,
+      runtimeMode: "legacy",
+      wakeReason: ISSUE_CHILDREN_COMPLETED_WAKE_REASON,
+      wakeSource: "issue.children_completed",
+      startedAt: new Date("2026-12-01T01:06:50.000Z"),
+      finishedAt: new Date("2026-12-01T01:07:01.650Z"),
+      resultJson: (runId) => ({
+        ...legacyOperatorStopResultJson(fixture.ownerUserId, new Date("2026-12-01T01:07:01.650Z")),
+        runId,
+      }),
+    });
+
+    const run = await heartbeat.wakeup(fixture.agentId, {
+      source: "automation",
+      triggerDetail: "system",
+      reason: "issue_commented",
+      requestedByActorType: "user",
+      requestedByActorId: fixture.ownerUserId,
+      payload: { issueId: fixture.blockedIssueId, resumeIntent: true, followUpRequested: true },
+      contextSnapshot: {
+        issueId: fixture.blockedIssueId,
+        source: "issue.comment",
+        resumeIntent: true,
+        followUpRequested: true,
+      },
+    });
+
+    expect(run).not.toBeNull();
+  }, 30_000);
+
+  it("keeps a plain user comment parked without an explicit Resume", async () => {
+    const fixture = await seedDependencyFixture();
+    const heartbeat = heartbeatService(db);
+    await seedStoppedDependencyWake({
+      ...fixture,
+      runtimeMode: "legacy",
+      wakeReason: ISSUE_CHILDREN_COMPLETED_WAKE_REASON,
+      wakeSource: "issue.children_completed",
+      startedAt: new Date("2026-12-01T01:06:50.000Z"),
+      finishedAt: new Date("2026-12-01T01:07:01.650Z"),
+      resultJson: (runId) => ({
+        ...legacyOperatorStopResultJson(fixture.ownerUserId, new Date("2026-12-01T01:07:01.650Z")),
+        runId,
+      }),
+    });
+
+    const run = await heartbeat.wakeup(fixture.agentId, {
+      source: "automation",
+      triggerDetail: "system",
+      reason: "issue_commented",
+      requestedByActorType: "user",
+      requestedByActorId: fixture.ownerUserId,
+      payload: { issueId: fixture.blockedIssueId },
+      contextSnapshot: { issueId: fixture.blockedIssueId, source: "issue.comment" },
+    });
+
+    expect(run).toBeNull();
+  }, 30_000);
+
+  it("does not admit an automatic wake that merely inherits a user actor", async () => {
+    // Same route, same actor, but no resume marker: the blocker editor's actor
+    // is not a person asking for this task again.
+    const fixture = await seedDependencyFixture();
+    const heartbeat = heartbeatService(db);
+    await seedStoppedDependencyWake({
+      ...fixture,
+      runtimeMode: "legacy",
+      wakeReason: ISSUE_CHILDREN_COMPLETED_WAKE_REASON,
+      wakeSource: "issue.children_completed",
+      startedAt: new Date("2026-12-01T01:06:50.000Z"),
+      finishedAt: new Date("2026-12-01T01:07:01.650Z"),
+      resultJson: (runId) => ({
+        ...legacyOperatorStopResultJson(fixture.ownerUserId, new Date("2026-12-01T01:07:01.650Z")),
+        runId,
+      }),
+    });
+
+    const run = await heartbeat.wakeup(fixture.agentId, {
+      source: "automation",
+      triggerDetail: "system",
+      reason: "issue_status_changed",
+      requestedByActorType: "user",
+      requestedByActorId: fixture.ownerUserId,
+      payload: { issueId: fixture.blockedIssueId, mutation: "update" },
+      contextSnapshot: { issueId: fixture.blockedIssueId, source: "issue.status_change" },
+    });
+
+    expect(run).toBeNull();
+  }, 30_000);
+
   it("admits an explicit board Retry while the ready state is parked", async () => {
     const fixture = await seedDependencyFixture();
     const heartbeat = heartbeatService(db);
@@ -628,7 +802,14 @@ describeEmbeddedPostgres("native Stop parks a dependency-ready issue", () => {
     });
 
     expect(run).not.toBeNull();
-    expect((await runsForIssue(fixture.companyId, fixture.blockedIssueId)).length).toBeGreaterThan(1);
+    expect(await waitForCondition(async () => {
+      const [row] = await db
+        .select({ startedAt: heartbeatRuns.startedAt, status: heartbeatRuns.status })
+        .from(heartbeatRuns)
+        .where(eq(heartbeatRuns.id, run!.id));
+      return row?.startedAt != null && row.status !== "queued";
+    })).toBe(true);
+    expect(await waitUntilAdapterRuns(1)).toBe(true);
   }, 30_000);
 
   it("admits a real continuation run after a persisted controller-lease interruption", async () => {

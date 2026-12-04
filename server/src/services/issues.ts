@@ -8348,8 +8348,9 @@ export function issueService(db: Db) {
   // issue lock fences the first group. For the second, take the run with
   // SKIP LOCKED: if another writer already holds it, leave its claim alone;
   // if we get it, the terminal status we read is stable until commit. Never
-  // wait on the run while holding the issue; releaseRunClaimedJustBefore-
-  // Suppression does the reverse order and waiting closes the 40P01 cycle.
+  // wait on the run while holding the issue. The suppression release now
+  // locks issue first as well; native cancellation can still own the run
+  // independently, so a busy run defers stale-claim cleanup.
   // `undefined` means a writer holds the run; `null` means the row is gone.
   async function lockTerminalClearRun(
     tx: DbTransaction,

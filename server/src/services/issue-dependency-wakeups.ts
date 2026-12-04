@@ -204,8 +204,7 @@ function parseWakeCycleDate(blockedTransitionAt: IssueBlockersResolvedWakeCycleI
  * - the execution cancellation reached `acknowledged`;
  * - it is the accepted queued Stop the wake-queue release also recognizes: a
  *   legacy run cancelled before its runtime was resolved and before any start,
- *   process or provider work (so there is no execution to acknowledge);
- * - a durable `startupCancellation` receipt records the pre-dispatch Stop.
+ *   process or provider work (so there is no execution to acknowledge).
  * Actor attribution alone never parks the task, and a failed run never does.
  */
 export function isAcceptedOperatorStop(run: {
@@ -256,11 +255,7 @@ export function isAcceptedOperatorStop(run: {
     run.processStartedAt === null &&
     run.processPid === null &&
     run.processGroupId === null;
-  if (acceptedQueuedStop) return true;
-  // No provider work started, so there was no execution to acknowledge; the
-  // startup receipt is the durable record of the accepted Stop.
-  const startupCancellation = resultJson.startupCancellation;
-  return Boolean(startupCancellation) && typeof startupCancellation === "object" && !Array.isArray(startupCancellation);
+  return acceptedQueuedStop;
 }
 
 export type ParkingOperatorStop = {
@@ -282,34 +277,21 @@ export type ParkingOperatorStop = {
  * does not lift it, because only a person can mean "start this again"; a newer
  * run (an explicit Retry or Resume) is what lifts it.
  *
- * The read is bounded: it uses the canonical `heartbeat_runs.issue_id` index,
- * prefilters accepted-Stop shapes in SQL, and reads at most one candidate's
- * result. It is safe to call under the admission's issue-row lock.
+ * Prefilter on the canonical issue binding and read receipt candidates in
+ * small pages. Invalid receipts must never hide an older accepted Stop.
  */
-// Bounded candidate window. The SQL prefilter is coarser than the canonical
-// acceptance check (it also matches a durable pre-dispatch `startupCancellation`
-// whose cancellation record is not an operator Stop), so a newer non-authoritative
-// shape must not mask an older accepted Stop: read a small window and take the
-// newest candidate the canonical check accepts.
-const STOP_CANDIDATE_LIMIT = 5;
+// Bounded keyset window. The SQL prefilter is coarser than the canonical
+// acceptance check (a native receipt can name another run), so pages are read
+// until the newest candidate the canonical check accepts is found.
+const STOP_CANDIDATE_PAGE_SIZE = 20;
 
-export async function findParkingOperatorStopForReadyState(
+async function readStopCandidates(
   db: Db,
-  input: {
-    companyId: string;
-    dependentIssueId: string;
-  },
-): Promise<ParkingOperatorStop | null> {
-  const acceptedStopShape = sql`(
-    ${heartbeatRuns.resultJson} -> 'nativeCancellation' ->> 'dispatchState' = 'acknowledged'
-    or (
-      ${heartbeatRuns.resultJson} -> 'cancellation' ->> 'source' = 'operator'
-      and ${heartbeatRuns.resultJson} -> 'cancellation' ->> 'expected' = 'true'
-      and ${heartbeatRuns.resultJson} -> 'cancellation' -> 'initiator' ->> 'type' = 'user'
-    )
-    or jsonb_typeof(${heartbeatRuns.resultJson} -> 'startupCancellation') = 'object'
-  )`;
-  const candidates = await db
+  input: { companyId: string; dependentIssueId: string },
+  acceptedStopShape: ReturnType<typeof sql>,
+  cursor: { at: string; id: string } | null,
+) {
+  return db
     .select({
       id: heartbeatRuns.id,
       companyId: heartbeatRuns.companyId,
@@ -323,6 +305,7 @@ export async function findParkingOperatorStopForReadyState(
       processGroupId: heartbeatRuns.processGroupId,
       finishedAt: heartbeatRuns.finishedAt,
       createdAt: heartbeatRuns.createdAt,
+      stopOrder: sql<string>`coalesce(${heartbeatRuns.finishedAt}, ${heartbeatRuns.createdAt})::text`,
       resultJson: heartbeatRuns.resultJson,
     })
     .from(heartbeatRuns)
@@ -332,18 +315,51 @@ export async function findParkingOperatorStopForReadyState(
       eq(heartbeatRuns.issueId, input.dependentIssueId),
       eq(heartbeatRuns.status, "cancelled"),
       acceptedStopShape,
+      cursor
+        ? sql`(coalesce(${heartbeatRuns.finishedAt}, ${heartbeatRuns.createdAt}), ${heartbeatRuns.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`
+        : undefined,
     ))
     .orderBy(desc(sql`coalesce(${heartbeatRuns.finishedAt}, ${heartbeatRuns.createdAt})`), desc(heartbeatRuns.id))
-    .limit(STOP_CANDIDATE_LIMIT);
+    .limit(STOP_CANDIDATE_PAGE_SIZE);
+}
 
-  const candidate = candidates.find((run) => isAcceptedOperatorStop(run));
+export async function findParkingOperatorStopForReadyState(
+  db: Db,
+  input: {
+    companyId: string;
+    dependentIssueId: string;
+  },
+): Promise<ParkingOperatorStop | null> {
+  const acceptedStopShape = sql`(
+    (
+      ${heartbeatRuns.resultJson} -> 'nativeCancellation' ->> 'dispatchState' = 'acknowledged'
+      and ${heartbeatRuns.resultJson} -> 'nativeCancellation' -> 'dispatched' = 'true'::jsonb
+      and ${heartbeatRuns.resultJson} ->> 'cancelledByActorType' = 'user'
+      and coalesce(${heartbeatRuns.resultJson} ->> 'cancelledByUserId', '') <> ''
+    )
+    or (
+      ${heartbeatRuns.resultJson} -> 'cancellation' ->> 'source' = 'operator'
+      and ${heartbeatRuns.resultJson} -> 'cancellation' ->> 'expected' = 'true'
+      and ${heartbeatRuns.resultJson} -> 'cancellation' -> 'initiator' ->> 'type' = 'user'
+    )
+  )`;
+  // Keep the database timestamp precision across page boundaries.
+  let cursor: { at: string; id: string } | null = null;
+  let candidate: Awaited<ReturnType<typeof readStopCandidates>>[number] | undefined;
+  while (!candidate) {
+    const rows = await readStopCandidates(db, input, acceptedStopShape, cursor);
+    candidate = rows.find((run) => isAcceptedOperatorStop(run));
+    const last = rows[rows.length - 1];
+    if (!last || rows.length < STOP_CANDIDATE_PAGE_SIZE) break;
+    cursor = { at: last.stopOrder, id: last.id };
+  }
   if (!candidate) return null;
   const stoppedAt = candidate.finishedAt ?? candidate.createdAt;
   if (!stoppedAt) return null;
 
   // Only a genuine explicit reactivation lifts the hold: an on-demand manual
-  // run, a task Retry, or an explicit continuation. A stale automatic run that
-  // was queued before the Stop and starts later does not.
+  // run, a task Retry, or an explicit continuation. Use the persisted user
+  // wake's request time; when its run starts cannot confer authority.
   const [reactivation] = await db
     .select({ id: heartbeatRuns.id })
     .from(heartbeatRuns)
@@ -351,13 +367,22 @@ export async function findParkingOperatorStopForReadyState(
       eq(heartbeatRuns.companyId, input.companyId),
       eq(heartbeatRuns.issueId, input.dependentIssueId),
       ne(heartbeatRuns.id, candidate.id),
-      sql`coalesce(${heartbeatRuns.startedAt}, ${heartbeatRuns.createdAt}) > ${stoppedAt.toISOString()}::timestamptz`,
-      sql`(
-        (${heartbeatRuns.invocationSource} = 'on_demand' and ${heartbeatRuns.triggerDetail} = 'manual')
-        or ${heartbeatRuns.contextSnapshot} ->> 'taskRetryRequestId' is not null
-        or jsonb_typeof(${heartbeatRuns.contextSnapshot} -> 'explicitUserContinuation') = 'object'
-        or ${heartbeatRuns.contextSnapshot} ->> 'manualUserWake' = 'true'
-        or ${heartbeatRuns.contextSnapshot} ->> 'resumeIntent' = 'true'
+      sql`exists (
+        select 1 from ${agentWakeupRequests} w
+        where w.id = ${heartbeatRuns.wakeupRequestId}
+          and w.company_id = ${heartbeatRuns.companyId}
+          and w.requested_by_actor_type = 'user'
+          and w.requested_at > ${candidate.stopOrder}::timestamptz
+          and (
+            w.payload -> 'manualUserWake' = 'true'::jsonb
+            or ${heartbeatRuns.contextSnapshot} ->> 'taskRetryRequestId' is not null
+            or jsonb_typeof(${heartbeatRuns.contextSnapshot} -> 'explicitUserContinuation') = 'object'
+            or (
+              ${heartbeatRuns.contextSnapshot} -> 'resumeIntent' = 'true'::jsonb
+              and ${heartbeatRuns.contextSnapshot} ->> 'source' in ('issue.comment', 'issue.comment.reopen', 'issue.status_change', 'issue.update')
+              and w.reason in ('issue_commented', 'issue_reopened_via_comment', 'issue_status_changed', 'issue_assigned')
+            )
+          )
       )`,
     ))
     .limit(1);
