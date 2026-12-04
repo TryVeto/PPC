@@ -36,7 +36,7 @@ import { CODEX_SKILLLESS_BASE_INSTRUCTIONS, createCodexTaskEnvelope } from "../c
 import { PRP_BLOCK_TOOL_DESCRIPTION, PRP_COMPLETION_TOOL_DESCRIPTION } from "../contracts/completion-result.js";
 import { CodexAppServerDriver, codexSemanticToolSpecs } from "../drivers/codex/codex-app-server-driver.js";
 import * as runtimeMaterializer from "../drivers/runtime-context-materializer.js";
-import { RUNNERD_CANONICAL_ITEM } from "../drivers/codex/codex-driver-values.js";
+import { RUNNERD_CANONICAL_ITEM, RUNNERD_CODEX_TERMINAL_FALLBACK } from "../drivers/codex/codex-driver-values.js";
 import {
   probeNativeRunnerEnvironment,
   NativeEnvironmentProbeCleanupError,
@@ -3927,15 +3927,17 @@ it("rehydrates durable cumulative usage for a cold thread read", () => {
   expect(rehydrateRunnerdThreadTokenUsage(null)).toBeNull();
 });
 
-it("binds a durable semantic result to the active provider turn", () => {
+it.each([false, true])("binds a durable semantic result to the active provider turn (Codex fallback=%s)", (fallback) => {
   expect(
     rehydrateRunnerdResultNotification(
       { schema: "paperclip.run_result.v1", reportedWorkDisposition: "done" },
       "opened-thread-1",
       "provider-turn-1",
       "finish-1",
+      fallback,
     ),
   ).toEqual({
+    ...(fallback ? { [RUNNERD_CODEX_TERMINAL_FALLBACK]: true } : {}),
     threadId: "opened-thread-1",
     turnId: "provider-turn-1",
     itemId: "finish-1",

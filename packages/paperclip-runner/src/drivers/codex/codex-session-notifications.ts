@@ -30,6 +30,7 @@ import {
   recordWorkspaceChanges,
 } from "./codex-session-workspace.js";
 import {
+  RUNNERD_CODEX_TERMINAL_FALLBACK,
   RUNNERD_RUN_TERMINAL,
   RUNNERD_RUNTIME_ACTIVITY,
   boundedText,
@@ -522,6 +523,13 @@ async function mapNotificationBody(state: CodexSessionState, notification: Codex
           "invalid_semantic_result",
           "Provider semantic result did not match the run-result contract.",
         );
+        return;
+      }
+      // Runnerd can synthesize a fallback when Codex exits before the
+      // already accepted tool result reaches runnerd. The held report for
+      // this turn still owns the disposition.
+      if (state.result !== null && state.resultTurnId === turnId
+        && (params as Record<PropertyKey, unknown>)[RUNNERD_CODEX_TERMINAL_FALLBACK] === true) {
         return;
       }
       const differingFields = state.result === null

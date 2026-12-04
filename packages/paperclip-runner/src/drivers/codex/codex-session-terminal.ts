@@ -10,6 +10,7 @@ import type {
   TerminalReplayConflict,
 } from "./codex-driver-types.js";
 import {
+  RUNNERD_CODEX_TERMINAL_FALLBACK,
   RUNNERD_CANONICAL_ITEM,
   canonicalJson,
   record,
@@ -327,6 +328,8 @@ function resultItemFromTurn(
         .find(
           (value) =>
             text(value.type) === "agentMessage" &&
+            !(state.result !== null && state.resultTurnId === text(turn.id)
+              && (value as Record<PropertyKey, unknown>)[RUNNERD_CODEX_TERMINAL_FALLBACK] === true) &&
             isRetainableCodexPayload(value.text) &&
             tryParseResult(value.text) !== null,
         ) ?? null
