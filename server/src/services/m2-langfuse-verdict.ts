@@ -47,11 +47,14 @@ export type M2VerdictTransport = {
 
 type RunIdentity = M2VerdictRun;
 
-type Configuration = {
+/** The M2 Langfuse deployment settings every M2 delivery surface shares. */
+export type M2LangfuseConfiguration = {
   origin: string;
   companyId: string;
   authorization: string;
 };
+
+type Configuration = M2LangfuseConfiguration;
 
 type MatchingObservation = {
   id: string;
@@ -106,29 +109,40 @@ function isLoopback(hostname: string): boolean {
     /^127(?:\.\d{1,3}){3}$/.test(host);
 }
 
-function readConfiguration(env: NodeJS.ProcessEnv): Configuration {
+/**
+ * Parse the shared deployment settings without contacting Langfuse. Returns
+ * null when a setting is missing or unsafe, so each M2 surface can name its own
+ * unavailable error instead of inheriting another surface's wording.
+ */
+export function readM2LangfuseConfiguration(env: NodeJS.ProcessEnv): M2LangfuseConfiguration | null {
   const companyId = nonempty(env.PAPERCLIP_M2_LANGFUSE_COMPANY_ID);
   const urlValue = nonempty(env.PAPERCLIP_M2_LANGFUSE_URL);
   const publicKey = nonempty(env.PAPERCLIP_M2_LANGFUSE_PUBLIC_KEY);
   const secretKey = nonempty(env.PAPERCLIP_M2_LANGFUSE_SECRET_KEY);
-  if (!companyId || !urlValue || !publicKey || !secretKey) throw unavailable();
+  if (!companyId || !urlValue || !publicKey || !secretKey) return null;
 
   let url: URL;
   try {
     url = new URL(urlValue);
   } catch {
-    throw unavailable();
+    return null;
   }
-  if (!["http:", "https:"].includes(url.protocol)) throw unavailable();
-  if (url.username || url.password || url.search || url.hash) throw unavailable();
-  if (url.pathname !== "/") throw unavailable();
-  if (url.protocol === "http:" && !isLoopback(url.hostname)) throw unavailable();
+  if (!["http:", "https:"].includes(url.protocol)) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  if (url.pathname !== "/") return null;
+  if (url.protocol === "http:" && !isLoopback(url.hostname)) return null;
 
   return {
     origin: url.origin,
     companyId,
     authorization: `Basic ${Buffer.from(`${publicKey}:${secretKey}`).toString("base64")}`,
   };
+}
+
+function readConfiguration(env: NodeJS.ProcessEnv): Configuration {
+  const configuration = readM2LangfuseConfiguration(env);
+  if (!configuration) throw unavailable();
+  return configuration;
 }
 
 /** Check the worker's local configuration without contacting Langfuse. */

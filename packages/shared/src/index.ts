@@ -3242,3 +3242,4 @@ export {
   type PersonVerdictReceipt,
   type PersonVerdictValue,
 } from "./validators/person-verdict.js";
+export { recipeCaseInputSchema, type RecipeCaseInput, type RecipeCaseReceipt } from "./validators/recipe-case.js";

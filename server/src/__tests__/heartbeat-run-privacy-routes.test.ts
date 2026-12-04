@@ -20,6 +20,8 @@ import {
   issues,
   nativeRunFinalizations,
   personVerdicts,
+  projects,
+  recipeCases,
   toolApplications,
   toolConnections,
   workspaceOperations,
@@ -30,10 +32,13 @@ import {
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
 import { errorHandler } from "../middleware/index.js";
+import { logger } from "../middleware/logger.js";
 import { activityRoutes } from "../routes/activity.js";
 import { agentRoutes } from "../routes/agents.js";
 import { authorizationService } from "../services/authorization.js";
 import { canActorReadWorkspaceOperation, getHeartbeatRunReadDecisions } from "../services/heartbeat-run-privacy.js";
+import { createRunSecretRedactionRegistry } from "../services/run-secret-redaction.js";
+import { REDACTED_EVENT_VALUE } from "../redaction.js";
 import { resolveExternalTestDatabaseUrl } from "./helpers/external-test-database.js";
 import { claimCancellationRequest } from "../services/native-runtime/native-cancellation-request.js";
 
@@ -54,6 +59,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    await db.delete(recipeCases);
     await db.delete(personVerdicts);
     await db.delete(activityLog);
     await db.delete(workspaceOperations);
@@ -63,6 +69,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     await db.delete(nativeRunFinalizations);
     await db.delete(heartbeatRuns);
     await db.delete(issues);
+    await db.delete(projects);
     await db.delete(agents);
     await db.delete(companyMemberships);
     await db.delete(companies);
@@ -76,7 +83,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     if (externalDatabaseUrl) await db.$client.end({ timeout: 1 });
   });
 
-  async function seedFixture() {
+  async function seedFixture(issuePrefix = "RPR") {
     const companyId = randomUUID();
     const ownerAgentId = randomUUID();
     const grantedAgentId = randomUUID();
@@ -91,7 +98,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     await db.insert(companies).values({
       id: companyId,
       name: "Run Privacy",
-      issuePrefix: "RPR",
+      issuePrefix,
       requireBoardApprovalForNewAgents: false,
     });
     await db.insert(authUsers).values([ownerUserId, otherUserId].map((id) => ({
@@ -144,7 +151,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     await db.insert(issues).values({
       id: issueId,
       companyId,
-      identifier: "RPR-1",
+      identifier: `${issuePrefix}-1`,
       recipeId: "private-triage",
       recipeVersion: 3,
       title: "Confidential email triage",
@@ -1040,6 +1047,322 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
 
     expect(await db.select().from(personVerdicts)).toEqual([]);
     expect(await db.select().from(activityLog)).toEqual([]);
+  });
+
+  function casePath(runId: string) {
+    return `/api/heartbeat-runs/${runId}/cases`;
+  }
+
+  async function seedCaseRun(options: {
+    run?: Partial<typeof heartbeatRuns.$inferInsert>;
+    issue?: Partial<typeof issues.$inferInsert>;
+    snapshot?: Record<string, unknown> | null;
+  } = {}) {
+    const fixture = await seedFixture(`C${randomUUID().slice(0, 8).toUpperCase()}`);
+    const title = "Reviewed task title";
+    const description = "Reviewed task description";
+    const snapshot = options.snapshot === undefined
+      ? { id: fixture.issueId, title, description }
+      : options.snapshot;
+    await db.update(issues).set({
+      visibility: "open",
+      privacyRootIssueId: null,
+      title,
+      description,
+      recipeId: "current-recipe-after-review",
+      recipeVersion: 99,
+      ...options.issue,
+    }).where(eq(issues.id, fixture.issueId));
+    await db.update(heartbeatRuns).set({
+      status: "succeeded",
+      issueKey: "RPR-1",
+      runNumber: 2,
+      recipeId: "private-triage",
+      recipeVersion: 3,
+      contextSnapshot: {
+        issueId: fixture.issueId,
+        prompt: "raw-prompt-must-not-be-exported",
+        paperclipIssue: snapshot === null
+          ? null
+          : { ...snapshot, prompt: "raw-prompt-must-not-be-exported" },
+      },
+      ...options.run,
+    }).where(eq(heartbeatRuns.id, fixture.privateRunId));
+    return { ...fixture, title, description };
+  }
+
+  it("captures one case from the run snapshot with the run's pinned recipe", async () => {
+    const fixture = await seedCaseRun();
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    // The task and its recipe changed after the run was assigned. Neither the
+    // current task nor another run decides what this capture uses.
+    await db.update(issues).set({
+      title: "Edited after review",
+      description: "Edited after review",
+      recipeId: "edited-recipe",
+      recipeVersion: 100,
+    }).where(eq(issues.id, fixture.issueId));
+
+    const response = await request(app).post(casePath(fixture.privateRunId))
+      .send({ note: "  The exact failure worth keeping  " }).expect(202);
+
+    expect(response.body).toMatchObject({
+      runId: fixture.privateRunId,
+      recipeId: "private-triage",
+      recipeVersion: 3,
+      note: "The exact failure worth keeping",
+      deliveryStatus: "pending",
+    });
+    expect(response.body.id).toEqual(expect.any(String));
+    expect(response.body.id.length).toBeGreaterThan(0);
+    expect(JSON.stringify(response.body)).not.toContain("raw-prompt-must-not-be-exported");
+
+    expect(await db.select().from(recipeCases)).toEqual([
+      expect.objectContaining({
+        id: response.body.id,
+        companyId: fixture.companyId,
+        runId: fixture.privateRunId,
+        issueId: fixture.issueId,
+        issueKey: "RPR-1",
+        runNumber: 2,
+        agentId: fixture.ownerAgentId,
+        actorId: fixture.ownerUserId,
+        recipeId: "private-triage",
+        recipeVersion: 3,
+        datasetName: "paperclip-cases/private-triage",
+        input: { title: fixture.title, description: fixture.description },
+        outputRef: `/api/heartbeat-runs/${fixture.privateRunId}`,
+        note: "The exact failure worth keeping",
+        attempts: 0,
+        leaseToken: null,
+        leaseUntil: null,
+        deliveredAt: null,
+      }),
+    ]);
+    const activity = await db.select().from(activityLog);
+    expect(activity).toHaveLength(1);
+    expect(activity[0]).toMatchObject({
+      companyId: fixture.companyId,
+      actorType: "user",
+      actorId: fixture.ownerUserId,
+      entityType: "heartbeat_run",
+      entityId: fixture.privateRunId,
+    });
+    const serializedActivity = JSON.stringify(activity);
+    expect(serializedActivity).not.toContain("The exact failure worth keeping");
+    expect(serializedActivity).not.toContain(fixture.title);
+  });
+
+  it("returns the same stored case on a retry and refuses a different note", async () => {
+    const fixture = await seedCaseRun();
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    const body = { note: "Keep this one." };
+
+    const first = await request(app).post(casePath(fixture.privateRunId)).send(body).expect(202);
+    const second = await request(app).post(casePath(fixture.privateRunId)).send(body).expect(202);
+    const noNote = await request(app).post(casePath(fixture.privateRunId)).send({}).expect(202);
+
+    expect(second.body).toEqual(first.body);
+    expect(noNote.body).toEqual(first.body);
+    expect(await db.select().from(recipeCases)).toHaveLength(1);
+    expect(await db.select().from(activityLog)).toHaveLength(1);
+
+    const different = await request(app).post(casePath(fixture.privateRunId))
+      .send({ note: "A different note." });
+    expect(different.status).toBe(409);
+    expect(await db.select().from(recipeCases)).toHaveLength(1);
+    expect(await db.select().from(activityLog)).toHaveLength(1);
+  });
+
+  it("rejects a malformed case body before any persistence", async () => {
+    const fixture = await seedCaseRun();
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+
+    for (const body of [
+      { note: "   " },
+      { note: "x".repeat(4_001) },
+      { note: 42 },
+      { note: "ok", recipeId: "caller-chosen-recipe" },
+      { note: "ok", input: { title: "caller title" } },
+      { note: "ok", outputRef: "caller reference" },
+      { note: "ok", datasetName: "caller-dataset" },
+    ]) {
+      const response = await request(app).post(casePath(fixture.privateRunId)).send(body);
+      expect(response.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+    }
+    expect(await db.select().from(recipeCases)).toEqual([]);
+    expect(await db.select().from(activityLog)).toEqual([]);
+  });
+
+  it("does not capture a case from the verdict path", async () => {
+    const fixture = await seedVerdictRun({ recipeId: "private-triage", recipeVersion: 3 });
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+
+    await request(app).post(personVerdictPath(fixture.privateRunId))
+      .send({ value: "sent_back", note: "Needs another pass.", decidedAt: "2026-12-03T18:04:00.000Z" })
+      .expect(202);
+
+    expect(await db.select().from(personVerdicts)).toHaveLength(1);
+    expect(await db.select().from(recipeCases)).toEqual([]);
+  });
+
+  it("refuses a run without a pinned task snapshot", async () => {
+    const fixture = await seedCaseRun();
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    const setSnapshot = (paperclipIssue: unknown) => db.update(heartbeatRuns)
+      .set({ contextSnapshot: { issueId: fixture.issueId, paperclipIssue } })
+      .where(eq(heartbeatRuns.id, fixture.privateRunId));
+
+    for (const snapshot of [
+      null,
+      { title: "Reviewed task title", description: "Reviewed task description" },
+      { id: randomUUID(), title: "Reviewed task title" },
+      { id: fixture.issueId, title: "   " },
+      { id: fixture.issueId },
+    ]) {
+      await setSnapshot(snapshot);
+      const response = await request(app).post(casePath(fixture.privateRunId)).send({});
+      expect(response.status, JSON.stringify(snapshot)).toBe(409);
+    }
+    expect(await db.select().from(recipeCases)).toEqual([]);
+  });
+
+  it("refuses a run that is not terminal yet", async () => {
+    const fixture = await seedCaseRun({ run: { status: "running" } });
+    const response = await request(createBoardApp(fixture.companyId, fixture.ownerUserId))
+      .post(casePath(fixture.privateRunId)).send({});
+    expect(response.status).toBe(409);
+    expect(await db.select().from(recipeCases)).toEqual([]);
+    expect(await db.select().from(activityLog)).toEqual([]);
+  });
+
+  it("refuses a run without a pinned recipe", async () => {
+    const fixture = await seedCaseRun({ run: { recipeId: null, recipeVersion: null } });
+    const response = await request(createBoardApp(fixture.companyId, fixture.ownerUserId))
+      .post(casePath(fixture.privateRunId)).send({});
+    expect(response.status).toBe(409);
+    expect(await db.select().from(recipeCases)).toEqual([]);
+  });
+
+  it("refuses a private task, an inherited-private task, and a personal conversation", async () => {
+    const privateFixture = await seedFixture();
+    const privateResponse = await request(createBoardApp(privateFixture.companyId, privateFixture.ownerUserId))
+      .post(casePath(privateFixture.privateRunId)).send({});
+    expect(privateResponse.status).toBe(409);
+
+    const inherited = await seedCaseRun();
+    const privateAncestorId = randomUUID();
+    await db.insert(issues).values({
+      id: privateAncestorId, companyId: inherited.companyId,
+      identifier: `P${randomUUID().slice(0, 8).toUpperCase()}-1`,
+      title: "Private ancestor", visibility: "private",
+      privacyRootIssueId: privateAncestorId, status: "in_progress",
+      responsibleUserId: inherited.ownerUserId,
+    });
+    await db.update(issues).set({
+      visibility: "open",
+      privacyParentIssueId: privateAncestorId,
+      privacyRootIssueId: privateAncestorId,
+    }).where(eq(issues.id, inherited.issueId));
+    expect((await request(createBoardApp(inherited.companyId, inherited.ownerUserId))
+      .post(casePath(inherited.privateRunId)).send({})).status).toBe(409);
+
+    const personal = await seedCaseRun();
+    await db.update(issues).set({
+      originKind: "responsibility_dashboard",
+      originId: personal.ownerUserId,
+      responsibleUserId: personal.ownerUserId,
+    }).where(eq(issues.id, personal.issueId));
+    expect((await request(createBoardApp(personal.companyId, personal.ownerUserId))
+      .post(casePath(personal.privateRunId)).send({})).status).toBe(409);
+
+    expect(await db.select().from(recipeCases)).toEqual([]);
+  });
+
+  it("refuses a task in a private project", async () => {
+    const fixture = await seedCaseRun();
+    const projectId = randomUUID();
+    await db.insert(projects).values({
+      id: projectId, companyId: fixture.companyId, name: "Private project", visibility: "private",
+    });
+    await db.update(issues).set({ projectId }).where(eq(issues.id, fixture.issueId));
+
+    const response = await request(createBoardApp(fixture.companyId, fixture.ownerUserId))
+      .post(casePath(fixture.privateRunId)).send({});
+    expect(response.status).toBe(409);
+    expect(await db.select().from(recipeCases)).toEqual([]);
+  });
+
+  it("scrubs the snapshot and note through the run, issue, and text redactions", async () => {
+    const fixture = await seedCaseRun();
+    const registeredSecret = `registered-${randomUUID()}`;
+    const genericSecret = "ghp_0123456789abcdef0123456789abcdef";
+    await db.update(heartbeatRuns).set({
+      contextSnapshot: {
+        issueId: fixture.issueId,
+        paperclipIssue: {
+          id: fixture.issueId,
+          title: `Reviewed ${registeredSecret} task`,
+          description: `Description ${genericSecret}`,
+        },
+      },
+    }).where(eq(heartbeatRuns.id, fixture.privateRunId));
+    await createRunSecretRedactionRegistry(db).register(fixture.companyId, fixture.privateRunId, registeredSecret);
+
+    const response = await request(createBoardApp(fixture.companyId, fixture.ownerUserId))
+      .post(casePath(fixture.privateRunId))
+      .send({ note: `Note ${registeredSecret} ${genericSecret}` })
+      .expect(202);
+    expect(JSON.stringify(response.body)).not.toContain(registeredSecret);
+    expect(JSON.stringify(response.body)).not.toContain(genericSecret);
+
+    const [row] = await db.select().from(recipeCases);
+    const serialized = JSON.stringify(row);
+    expect(serialized).not.toContain(registeredSecret);
+    expect(serialized).not.toContain(genericSecret);
+    expect(row.input.title).toContain(REDACTED_EVENT_VALUE);
+    expect(row.input.description).toContain(REDACTED_EVENT_VALUE);
+    expect(row.note).toContain(REDACTED_EVENT_VALUE);
+  });
+
+  it("does not leak the snapshot or note when the case write fails", async () => {
+    const fixture = await seedCaseRun();
+    const secret = `failed-write-${randomUUID()}`;
+    const warn = vi.spyOn(logger, "warn");
+    const transaction = vi.spyOn(db, "transaction").mockRejectedValueOnce(
+      new Error(`insert failed with note ${secret}`),
+    );
+    try {
+      const response = await request(createBoardApp(fixture.companyId, fixture.ownerUserId))
+        .post(casePath(fixture.privateRunId))
+        .send({ note: secret });
+      expect(response.status).toBe(500);
+      expect(JSON.stringify(response.body)).not.toContain(secret);
+      expect(warn.mock.calls.map((args) => JSON.stringify(args)).join("\n")).not.toContain(secret);
+    } finally {
+      transaction.mockRestore();
+    }
+    expect(await db.select().from(recipeCases)).toEqual([]);
+  });
+
+  it("writes no case when the caller cannot read or mutate the run", async () => {
+    const privateFixture = await seedFixture();
+    const body = { note: "Do not export this." };
+
+    await request(createApp(privateFixture.companyId, privateFixture.ownerAgentId))
+      .post(casePath(privateFixture.privateRunId)).send(body).expect(403);
+    await request(createBoardApp(randomUUID(), privateFixture.ownerUserId))
+      .post(casePath(privateFixture.privateRunId)).send(body).expect(404);
+    await request(createBoardApp(privateFixture.companyId, privateFixture.otherUserId))
+      .post(casePath(privateFixture.privateRunId)).send(body).expect(404);
+
+    const open = await seedCaseRun();
+    await request(createBoardApp(open.companyId, open.ownerUserId, [
+      { companyId: open.companyId, status: "active", membershipRole: "viewer" },
+    ])).post(casePath(open.privateRunId)).send(body).expect(403);
+
+    expect(await db.select().from(recipeCases)).toEqual([]);
+    expect(JSON.stringify(await db.select().from(activityLog))).not.toContain("Do not export this.");
   });
 
 });

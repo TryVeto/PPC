@@ -5,7 +5,7 @@ import { assertProviderApiPlacementPolicy, managedCursorApiDefaultEnabled, resol
 import { isObjectJournalBusyError } from "../services/object-byte-journal.js";
 import { readTaskPanelActivations } from "../services/plugin-task-panels.js";
 import { enqueueNativeRuntimeResponse } from "../services/native-runtime/native-runtime-response-delivery.js";
-import { latestFailedRunsByAgent, personVerdictInputSchema } from "@paperclipai/shared";
+import { latestFailedRunsByAgent, personVerdictInputSchema, recipeCaseInputSchema } from "@paperclipai/shared";
 import { agentConfigurationSpec } from "@paperclipai/shared";
 import { agentConfigurationRevision, restoreAgentConfigurationRedactions } from "../lib/agent-configuration-revision.js";
 import { CEO_HIRING_DENIAL_KEY, ceoHiringDenial, normalizeAgentPermissions } from "../lib/agent-permissions.js";
@@ -71,6 +71,7 @@ import { applyMcpReasoningEffort } from "../services/public-mcp/agent-config.js"
 import { executionProjectionForRun, executionProjectionsForRuns } from "../services/execution-projection.js";
 import { issueRunPresenceService } from "../services/issue-run-presence.js";
 import { recordM2PersonVerdict } from "../services/m2-person-verdict-outbox.js";
+import { canExportM2RecipeCaseIssue, recordM2RecipeCase } from "../services/m2-recipe-case-outbox.js";
 import { returnStoppedWaitingTaskToTodo } from "../services/heartbeat/stopped-waiting-task.js";
 import { selectDashboardRunIds } from "../services/dashboard-run-selection.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
@@ -199,6 +200,7 @@ import {
   REDACTED_EVENT_VALUE,
   redactAgentAdapterConfig,
   redactEventPayload,
+  redactSensitiveText,
 } from "../redaction.js";
 import { redactCurrentUserValue } from "../log-redaction.js";
 import {
@@ -7653,6 +7655,160 @@ export function agentRoutes(
         },
         decision: req.body,
         actorId: actor.actorId,
+      });
+
+      res.status(202).json(receipt);
+    },
+  );
+
+  // An explicit "Add to cases" capture of one reviewed run. The row is saved
+  // before any network call, so an outage never loses the case. The input comes
+  // only from the run's persisted assignment snapshot and the recipe pin comes
+  // only from the run row: a later edit to the task, or a newer run for it,
+  // never changes what is captured. No verdict, send-back, or comment capture
+  // calls this route implicitly.
+  router.post(
+    "/heartbeat-runs/:runId/cases",
+    validate(recipeCaseInputSchema),
+    async (req, res) => {
+      assertBoard(req);
+      const runId = readHeartbeatRunId(req);
+      const [run] = await db.select({
+        id: heartbeatRuns.id,
+        companyId: heartbeatRuns.companyId,
+        scopeKind: heartbeatRuns.scopeKind,
+        issueId: heartbeatRuns.issueId,
+        issueKey: heartbeatRuns.issueKey,
+        runNumber: heartbeatRuns.runNumber,
+        agentId: heartbeatRuns.agentId,
+        recipeId: heartbeatRuns.recipeId,
+        recipeVersion: heartbeatRuns.recipeVersion,
+        status: heartbeatRuns.status,
+        contextSnapshot: sql<Record<string, unknown> | null>`case
+          when jsonb_typeof(${heartbeatRuns.contextSnapshot}) = 'object'
+          then jsonb_build_object('paperclipIssue', ${heartbeatRuns.contextSnapshot} -> 'paperclipIssue')
+          else null
+        end`,
+      }).from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
+      const accessibleRun = await getAccessibleResource(req, res, run, "Heartbeat run not found");
+      if (!accessibleRun) return;
+      if (!(await assertRunReadAllowed(req, res, accessibleRun))) return;
+
+      const issueKey = accessibleRun.issueKey;
+      const runNumber = accessibleRun.runNumber;
+      if (
+        !accessibleRun.issueId ||
+        !issueKey ||
+        typeof runNumber !== "number" ||
+        !Number.isInteger(runNumber) ||
+        runNumber <= 0
+      ) {
+        throw conflict("Heartbeat run has no issue-bound run number to capture");
+      }
+      if (
+        !accessibleRun.recipeId ||
+        typeof accessibleRun.recipeVersion !== "number" ||
+        !Number.isInteger(accessibleRun.recipeVersion) ||
+        accessibleRun.recipeVersion <= 0
+      ) {
+        throw conflict("Heartbeat run has no pinned recipe to capture");
+      }
+      if (!TERMINAL_HEARTBEAT_RUN_STATUSES.has(accessibleRun.status)) {
+        throw conflict("Heartbeat run is not terminal yet");
+      }
+
+      const snapshot = readObject(readObject(accessibleRun.contextSnapshot)?.paperclipIssue);
+      if (!snapshot || snapshot.id !== accessibleRun.issueId) {
+        throw conflict("Heartbeat run has no task snapshot pinned to its task");
+      }
+      if (typeof snapshot.title !== "string" || !snapshot.title.trim()) {
+        throw conflict("Heartbeat run has no task snapshot pinned to its task");
+      }
+
+      const [issue] = await db.select({
+        id: issuesTable.id,
+        companyId: issuesTable.companyId,
+        status: issuesTable.status,
+        projectId: issuesTable.projectId,
+        assigneeAgentId: issuesTable.assigneeAgentId,
+        assigneeUserId: issuesTable.assigneeUserId,
+      }).from(issuesTable).where(and(
+        eq(issuesTable.id, accessibleRun.issueId),
+        eq(issuesTable.companyId, accessibleRun.companyId),
+      ));
+      if (!issue) {
+        throw conflict("Heartbeat run is not bound to an existing task");
+      }
+      // The run read checks issue:read. Capturing a case writes an export of
+      // the task, so it also needs mutation permission on the bound issue.
+      const decision = await access.decide({
+        actor: req.actor,
+        action: "issue:mutate",
+        resource: {
+          type: "issue",
+          companyId: issue.companyId,
+          issueId: issue.id,
+          projectId: issue.projectId,
+          status: issue.status,
+          assigneeAgentId: issue.assigneeAgentId,
+          assigneeUserId: issue.assigneeUserId,
+        },
+      });
+      if (!decision.allowed) {
+        throw forbidden(decision.explanation);
+      }
+      // Mutation permission alone is not permission to export: private tasks,
+      // tasks that inherit privacy, and personal conversations stay out.
+      if (!(await canExportM2RecipeCaseIssue(db, accessibleRun.companyId, accessibleRun.issueId))) {
+        throw conflict("This task is not eligible to add to cases");
+      }
+
+      const title = snapshot.title.trim();
+      const description = typeof snapshot.description === "string" ? snapshot.description : null;
+      const runSnapshot = await runRedactions.redactForIssue(
+        accessibleRun.companyId,
+        accessibleRun.issueId,
+        await runRedactions.redactForRun(
+          accessibleRun.companyId,
+          accessibleRun.id,
+          { title, description },
+        ),
+      );
+      const note = typeof req.body.note === "string"
+        ? redactSensitiveText(await runRedactions.redactForIssue(
+            accessibleRun.companyId,
+            accessibleRun.issueId,
+            await runRedactions.redactForRun(accessibleRun.companyId, accessibleRun.id, req.body.note),
+          ))
+        : undefined;
+
+      const receipt = await recordM2RecipeCase(db, {
+        run: {
+          id: accessibleRun.id,
+          companyId: accessibleRun.companyId,
+          issueId: accessibleRun.issueId,
+          issueKey,
+          runNumber,
+          agentId: accessibleRun.agentId,
+          recipeId: accessibleRun.recipeId,
+          recipeVersion: accessibleRun.recipeVersion,
+        },
+        actorId: getActorInfo(req).actorId,
+        input: {
+          title: redactSensitiveText(runSnapshot.title).trim(),
+          description: runSnapshot.description === null ? null : redactSensitiveText(runSnapshot.description),
+        },
+        ...(note === undefined ? {} : { note }),
+      }).catch((error: unknown) => {
+        // A database failure must not surface the snapshot or note: the raw
+        // driver error carries the insert parameters. Keep the identifiers,
+        // drop the payload, and answer a fixed error.
+        if (error instanceof HttpError) throw error;
+        logger.warn(
+          { runId: accessibleRun.id, error: error instanceof Error ? error.name : "unknown" },
+          "M2 recipe case capture failed",
+        );
+        throw new HttpError(500, "The case could not be saved.");
       });
 
       res.status(202).json(receipt);

@@ -1,9 +1,9 @@
 ---
-title: M2 verdict contract
-summary: Operator accept and send-back verdicts on a run's persisted Langfuse trace
+title: M2 verdict and case contract
+summary: Operator verdicts and explicit case capture on reviewed Paperclip runs
 ---
 
-# M2 verdict contract
+# M2 verdict and case contract
 
 M2 records one person's decision about a finished run — accepted or sent back —
 as a categorical score on that run's Langfuse trace. The score is evidence for
@@ -20,11 +20,11 @@ averages, or writes it.
 | `personVerdictInputSchema`, `PersonVerdictInput`, `PersonVerdictReceipt` | `packages/shared` | Ships in this revision |
 | `personVerdictApi.record(runId, input)` | `ui/src/api` | Ships in this revision |
 | `POST /api/heartbeat-runs/:runId/person-verdict` and delivery outbox | `server` | Saves in Paperclip; Langfuse delivery is asynchronous |
-| Calling the client after an Inbox or Reviews decision | build lane | Not in this revision |
+| `POST /api/heartbeat-runs/:runId/cases` and delivery outbox | `server` | Saves only on an explicit Add to cases action |
+| Wiring the operator actions in Inbox, Reviews, and Run View | build lane | Not part of the engine slice |
 
-This slice has no route to read verdicts back and no page that submits one. Do
-not treat the path here as an available engine endpoint until the server slice
-is deployed.
+Verdict and case read APIs are outside this slice. An endpoint only becomes
+available on an instance after it runs the corresponding server revision.
 
 ## Operator action
 
@@ -261,8 +261,48 @@ note. This keeps the same `verdictId`. Do not resend with a new timestamp.
 - No change to Inbox or Reviews workflow, and no new page.
 - `0536` adds the outbox table. Deploy with a verified backup and a drain.
 - No critic score is read, averaged, or altered.
-- Cases, issue summary sync, Cookbook reads, and recipe-change experiments are
+- Issue summary sync, Cookbook reads, and recipe-change experiments are
   later M2 slices. Do not call or render them as available yet.
+
+## Add to cases
+
+On an explicit **Add to cases** action, POST `{ note?: string }` to
+`/api/heartbeat-runs/{runId}/cases`. The `runId` must be the one reviewed,
+even if sending it back already started a new run. Recording a verdict alone
+does not add a case. Do not have the curator automate this action.
+
+Paperclip saves one case per company and run. The first capture is immutable:
+retrying with the same note or no note returns the same case. A different
+note returns `409`. The input is the credential-redacted title and description
+captured in that run's assignment snapshot. Paperclip
+also saves a protected run URL as an output reference and the optional
+operator note. It does not copy the output, transcript, raw prompt, or related
+comments. Private tasks, tasks that inherit privacy, and personal conversations
+are not exported.
+
+The `202` receipt is valid as soon as the transaction commits. `pending`
+means the case is saved locally and delivery has not been acknowledged.
+When delivery succeeds, the case appears in the configured Langfuse
+project in `paperclip-cases/<recipeId>`, with its pinned integer recipe version.
+Provision that dataset before using delivery; the worker never creates or
+changes dataset definitions. If Langfuse or the dataset is unavailable,
+the row stays pending and retries with capped backoff. Delivery runs for the
+company configured for Langfuse verdicts; captures in other companies stay
+local. The operator note is case metadata, not a ground-truth expected output.
+
+Migration `0537` adds the case outbox. Deploy with a verified backup and a
+drain, just as with the verdict outbox.
+
+Run the cases checks with a disposable test database and a fake Langfuse
+endpoint. These commands do not write to the production project:
+
+```sh
+pnpm exec vitest run packages/shared/src/validators/recipe-case.test.ts \
+  server/src/services/m2-langfuse-case.test.ts \
+  server/src/services/m2-recipe-case-outbox.test.ts \
+  server/src/__tests__/heartbeat-run-privacy-routes.test.ts
+pnpm --filter @paperclipai/db check:migrations
+```
 
 ## Process-loss fixture
 

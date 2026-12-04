@@ -193,6 +193,26 @@ does not approve a gate, change issue status, or modify a critic score. See the
 [M2 engine contract](../reference/m2-engine-contract.md) for setup and retry
 details.
 
+## Add a Reviewed Run to Cases
+
+```
+POST /api/heartbeat-runs/{runId}/cases
+```
+
+Call this only for an explicit **Add to cases** action. Send `{ note?: string }`
+for the exact finished run being reviewed. A supplied note is trimmed and must
+be 1–4,000 characters. The board user must be able to read the run and mutate
+its bound task. Private tasks, tasks that inherit privacy, and personal
+conversations are not eligible.
+
+`202` returns `{ id, runId, recipeId, recipeVersion, label, note?, deliveryStatus }`.
+The first successful call saves a case for the run's pinned recipe and version.
+Repeating it with the same note or without a note returns the saved case.
+Trying to attach a different note to the same run returns `409`. A
+`pending` receipt means Paperclip saved the case even if delivery to Langfuse
+has not finished. Neither sending back work nor recording a verdict creates
+a case on its own.
+
 ## Assigned-Work Invariant Report
 
 ```

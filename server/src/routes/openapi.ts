@@ -64,6 +64,7 @@ import {
   // Agent
   submitAgentCommentarySchema,
   personVerdictInputSchema,
+  recipeCaseInputSchema,
   sendChatMessageSchema,
   markIssueReadSchema,
   agentCommentaryQuerySchema,
@@ -1516,6 +1517,8 @@ const BOARD_ONLY_OPERATIONS = new Set([
   "GET /api/agents/{id}/task-sessions",
   // Person verdicts require a board actor (assertBoard in routes/agents.ts).
   "POST /api/heartbeat-runs/{runId}/person-verdict",
+  // Adding a reviewed run to cases requires a board actor (assertBoard in routes/agents.ts).
+  "POST /api/heartbeat-runs/{runId}/cases",
   // Budget changes are board-only (assertBoard in routes/costs.ts).
   "POST /api/companies/{companyId}/budgets/policies",
   "POST /api/companies/{companyId}/budget-incidents/{incidentId}/resolve",
@@ -9189,6 +9192,35 @@ registry.registerPath({
       deliveryStatus: z.enum(["pending", "delivered"]),
       scoreId: z.string().nullable(),
       traceId: z.string().nullable(),
+    })),
+    400: r.badRequest,
+    401: r.unauthorized,
+    403: r.forbidden,
+    404: r.notFound,
+    409: r.conflict,
+    422: r.unprocessable,
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/heartbeat-runs/{runId}/cases",
+  tags: ["runs"],
+  summary: "Add a reviewed run to cases",
+  description: "Call only for an explicit Add to cases action on the exact finished run being reviewed. Requires run read and issue mutation permission. Private tasks, tasks that inherit privacy, and personal conversations (including agent chats) are not eligible. The body accepts an optional note of 1 to 4,000 characters. The case is persisted with the run's pinned recipe and version before any external call, so the request answers 202 even when the observability provider is down; delivery runs for the configured company only. Repeating the same note or no note returns the saved case, and a different note returns 409. Does not change the task or record a verdict.",
+  request: {
+    params: z.object({ runId: heartbeatRunIdParamSchema }),
+    body: jsonBody(recipeCaseInputSchema),
+  },
+  responses: {
+    202: r.ok(z.object({
+      id: z.string(),
+      runId: z.string(),
+      recipeId: z.string(),
+      recipeVersion: z.number().int().positive(),
+      label: z.string(),
+      note: z.string().optional(),
+      deliveryStatus: z.enum(["pending", "delivered"]),
     })),
     400: r.badRequest,
     401: r.unauthorized,

@@ -167,6 +167,7 @@ export const DELIVERY_QUEUES = {
   nativeCheckpointExpiration: "native-checkpoint-expiration",
   issueAutoLabels: "issue-auto-labels",
   m2PersonVerdicts: "m2-person-verdicts",
+  m2RecipeCases: "m2-recipe-cases",
 } as const;
 export type DeliveryQueue = typeof DELIVERY_QUEUES[keyof typeof DELIVERY_QUEUES];
 

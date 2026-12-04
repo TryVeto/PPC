@@ -1445,6 +1445,29 @@ describe("openapi routes", () => {
     expect(operation?.responses["504"]).toBeUndefined();
   });
 
+  it("documents the explicit Add to cases contract for a reviewed run", () => {
+    const { spec } = loadSpecRoutes();
+    const operation = spec.paths["/api/heartbeat-runs/{runId}/cases"]?.post;
+    expect(operation?.security).toEqual([{ BoardSessionAuth: [] }, { BoardApiKeyAuth: [] }]);
+    expect(operation?.["x-paperclip-authorization"]).toEqual({ actor: "board" });
+    expect(operation?.requestBody.content["application/json"].schema).toMatchObject({
+      additionalProperties: false,
+      properties: {
+        note: { minLength: 1, maxLength: 4000, type: "string" },
+      },
+    });
+    expect(operation?.responses["202"].content["application/json"].schema).toMatchObject({
+      required: ["id", "runId", "recipeId", "recipeVersion", "label", "deliveryStatus"],
+      properties: {
+        deliveryStatus: { enum: ["pending", "delivered"] },
+      },
+    });
+    expect(operation?.responses["201"]).toBeUndefined();
+    expect(operation?.responses["502"]).toBeUndefined();
+    expect(operation?.responses["503"]).toBeUndefined();
+    expect(operation?.responses["504"]).toBeUndefined();
+  });
+
   it("covers the mounted server routes exactly", () => {
     const {
       routes: actualRoutes,
@@ -1833,7 +1856,7 @@ describe("heartbeat run ID OpenAPI contract", () => {
         checked++;
       }
     }
-    expect(checked).toBe(13);
+    expect(checked).toBe(14);
   });
 });
 

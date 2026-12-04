@@ -70,6 +70,7 @@ import { subscribeAllCompanyLiveEvents } from "./services/live-events.js";
 import { DELIVERY_QUEUES } from "./services/delivery-work-notifications.js";
 import { registerBudgetEnforcementWork, registerCostAccountingWork } from "./services/budget-enforcement-worker.js";
 import { registerConfiguredM2PersonVerdictDeliveryWork } from "./services/m2-person-verdict-outbox.js";
+import { registerConfiguredM2RecipeCaseDeliveryWork } from "./services/m2-recipe-case-outbox.js";
 import { startAgentRoomEngine } from "./services/agent-rooms.js";
 import { startChannelThreadEngine } from "./services/channel-thread-engine.js";
 import { startIssueAutoLabeler } from "./services/issue-auto-labels.js";
@@ -1546,6 +1547,12 @@ async function startServerWithDatabaseTeardown(
     canRun: () => !isWarmStandby() && !isIdleTaskDrainActive() && !heartbeatSchedulerStopped,
   });
   if (personVerdictDelivery) server.on("close", () => { void personVerdictDelivery.stop(); });
+  // Explicit "Add to cases" captures use the same durable outbox shape and the
+  // same company-scoped Langfuse configuration as verdicts.
+  const recipeCaseDelivery = registerConfiguredM2RecipeCaseDeliveryWork(db, deliveryWork, {
+    canRun: () => !isWarmStandby() && !isIdleTaskDrainActive() && !heartbeatSchedulerStopped,
+  });
+  if (recipeCaseDelivery) server.on("close", () => { void recipeCaseDelivery.stop(); });
   const personCommentWaitWorker = registerPersonCommentWaitWork(db, deliveryWork);
   server.on("close", personCommentWaitWorker.stop);
   skillSourceSync.start(deliveryWork);
