@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { activityLog, agents, companies, createDb, heartbeatRuns, issues, personVerdicts, projects } from "@paperclipai/db";
 import {
@@ -40,6 +40,10 @@ describePostgres("M2 issue score sync", () => {
   }, 60_000);
 
   afterEach(async () => {
+    // Disposable triggers stage a mid-sweep privacy transition and a publish
+    // fault. `cascade` removes their trigger with the function.
+    await db.execute(sql`drop function if exists m2_test_claim_privacy() cascade`);
+    await db.execute(sql`drop function if exists m2_test_publish_failure() cascade`);
     await db.delete(personVerdicts);
     await db.delete(activityLog);
     await db.delete(heartbeatRuns);
@@ -360,6 +364,40 @@ describePostgres("M2 issue score sync", () => {
     expect(row!.score).toBeNull();
   });
 
+  it("skips the provider when a privacy transition lands with the claim", async () => {
+    const company = await makeCompany();
+    const agent = await makeAgent(company);
+    const issue = await makeIssue(company);
+    await makeRun(company, agent, issue.id);
+
+    // A transition that commits with the claim itself: the row is still open
+    // when the claim's WHERE is evaluated, and private by the time that
+    // statement returns. The post-claim lookup must see the new state.
+    await db.execute(sql`create function m2_test_claim_privacy() returns trigger language plpgsql as $$
+      begin
+        new.visibility := 'private';
+        return new;
+      end
+    $$`);
+    await db.execute(sql`create trigger m2_test_claim_privacy before update on issues
+      for each row
+      when (new.score_sync_checked_at is distinct from old.score_sync_checked_at
+        and new.score is not distinct from old.score
+        and new.score_sync_checked_at is not null)
+      execute function m2_test_claim_privacy()`);
+
+    const scoreReader = reader({ score: 8, scoreAsOf: new Date("2026-12-04T11:30:00.000Z") });
+    const summary = await syncM2IssueScores(db, { companyId: company, reader: scoreReader, now: fixedNow(), limit: 10 });
+
+    // The claim was taken, but the run was never handed to the provider.
+    expect(summary).toMatchObject({ candidates: 1, unscored: 1, refreshed: 0, failed: 0 });
+    expect(scoreReader.readScore).not.toHaveBeenCalled();
+    const [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row!.visibility).toBe("private");
+    expect(row!.score).toBeNull();
+    expect(row!.scoreSyncCheckedAt?.toISOString()).toBe("2026-12-04T12:00:00.000Z");
+  });
+
   it("never sends a private or personal issue to Langfuse", async () => {
     const company = await makeCompany();
     const agent = await makeAgent(company);
@@ -399,6 +437,35 @@ describePostgres("M2 issue score sync", () => {
     const [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
     expect(row!.score).toBeNull();
     expect(row!.scoreSyncCheckedAt).toBeNull();
+  });
+
+  it("keeps an otherwise-open board issue ineligible while it records any privacy edge", async () => {
+    const company = await makeCompany();
+    const agent = await makeAgent(company);
+    // The root is open and scoreable. The children are identical on every
+    // other axis and differ only by a recorded edge to that open root, so the
+    // edge alone is what keeps them off the wire until ancestry-aware
+    // exporting is separately qualified.
+    const root = await makeIssue(company);
+    const parented = await makeIssue(company, { privacyParentIssueId: root.id });
+    const rooted = await makeIssue(company, { privacyRootIssueId: root.id });
+    const rootRun = await makeRun(company, agent, root.id);
+    const parentedRun = await makeRun(company, agent, parented.id);
+    const rootedRun = await makeRun(company, agent, rooted.id);
+
+    const scoreReader = reader({ score: 8, scoreAsOf: new Date("2026-12-04T11:30:00.000Z") });
+    const summary = await syncM2IssueScores(db, { companyId: company, reader: scoreReader, now: fixedNow(), limit: 10 });
+
+    expect(summary).toMatchObject({ candidates: 1, refreshed: 1 });
+    expect(scoreReader.readScore).toHaveBeenCalledTimes(1);
+    expect(scoreReader.readScore).toHaveBeenCalledWith(runFor(company, agent, root.id, rootRun));
+    expect(scoreReader.readScore).not.toHaveBeenCalledWith(runFor(company, agent, parented.id, parentedRun));
+    expect(scoreReader.readScore).not.toHaveBeenCalledWith(runFor(company, agent, rooted.id, rootedRun));
+    for (const blocked of [parented, rooted]) {
+      const [row] = await db.select().from(issues).where(eq(issues.id, blocked.id));
+      expect(row!.score).toBeNull();
+      expect(row!.scoreSyncCheckedAt).toBeNull();
+    }
   });
 
   it("never reads another company's issue", async () => {
@@ -516,6 +583,60 @@ describePostgres("M2 issue score sync", () => {
     expect(offline.readScore).toHaveBeenCalledTimes(1);
     [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
     expect(row!.sentBackCount).toBe(2);
+  });
+
+  it("repairs a sent-back verdict written during the cool-down without a provider read", async () => {
+    const company = await makeCompany();
+    const agent = await makeAgent(company);
+    const issue = await makeIssue(company);
+    const run = await makeRun(company, agent, issue.id);
+    const base = new Date("2026-12-04T12:00:00.000Z").getTime();
+    let clock = base;
+    const providerDown = reader(() => { throw new Error("langfuse down"); });
+    const { tasks, coordinator } = makeCoordinator();
+    registerM2IssueSyncWork(db, coordinator, {
+      companyId: company,
+      reader: providerDown,
+      canRun: () => true,
+      now: () => new Date(clock),
+    } satisfies M2IssueSyncWorkerOptions);
+    const task = tasks[0]!;
+    const signal = new AbortController().signal;
+
+    // The first failure arms the remote cool-down.
+    await task.run(signal);
+    expect(providerDown.readScore).toHaveBeenCalledTimes(1);
+
+    // History recorded while the provider is unavailable is still durable, and
+    // the sweep notices it as pending local work.
+    clock = base + 10_000;
+    for (const note of ["first", "second"]) {
+      await db.insert(personVerdicts).values({
+        id: randomUUID(),
+        companyId: company,
+        runId: run.id,
+        issueId: issue.id,
+        issueKey: run.issueKey!,
+        runNumber: run.runNumber!,
+        agentId: agent,
+        actorId: "user-1",
+        value: "sent_back",
+        note,
+        decidedAt: new Date(base - 60 * 60_000),
+      });
+    }
+    expect(await task.hasPending()).toBe(true);
+
+    await task.run(signal);
+    // The repair happened locally: the count caught up and the provider was
+    // not read a second time.
+    expect(providerDown.readScore).toHaveBeenCalledTimes(1);
+    const [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row!.sentBackCount).toBe(2);
+    expect(row!.score).toBeNull();
+    expect(row!.scoreSyncCheckedAt?.toISOString()).toBe("2026-12-04T11:56:00.000Z");
+    expect(await task.hasPending()).toBe(false);
+    expect(task.nextRunAt?.()).toBe(base + 60_000);
   });
 
   it("counts only stored sent-back verdicts", async () => {
@@ -646,6 +767,68 @@ describePostgres("M2 issue score sync", () => {
     clock = base + 60_000;
     await task.run(signal);
     expect(providerDown.readScore).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a publish failure as a local error rather than a provider failure", async () => {
+    const company = await makeCompany();
+    const agent = await makeAgent(company);
+    const first = await makeIssue(company);
+    const second = await makeIssue(company);
+    await makeRun(company, agent, first.id);
+    await makeRun(company, agent, second.id);
+    const base = new Date("2026-12-04T12:00:00.000Z").getTime();
+    // `first` is never claimed, so nulls-first selection puts it first;
+    // `second` is due but ordered after it.
+    await db.update(issues).set({
+      scoreSyncCheckedAt: new Date(base - 10 * 60_000),
+    }).where(eq(issues.id, second.id));
+
+    await db.execute(sql`create function m2_test_publish_failure() returns trigger language plpgsql as $$
+      begin
+        raise exception 'm2 test publish failure';
+      end
+    $$`);
+    await db.execute(sql`create trigger m2_test_publish_failure before update on issues
+      for each row when (new.score is distinct from old.score)
+      execute function m2_test_publish_failure()`);
+
+    let clock = base;
+    const scoreReader = reader({ score: 8, scoreAsOf: new Date("2026-12-04T11:30:00.000Z") });
+    const { tasks, coordinator } = makeCoordinator();
+    registerM2IssueSyncWork(db, coordinator, {
+      companyId: company,
+      reader: scoreReader,
+      canRun: () => true,
+      now: () => new Date(clock),
+    } satisfies M2IssueSyncWorkerOptions);
+    const task = tasks[0]!;
+    const signal = new AbortController().signal;
+
+    // The read succeeded; only the publish failed, and that failure reaches the
+    // coordinator instead of being folded into a provider failure.
+    const failure = await task.run(signal).then(
+      () => null,
+      (error: unknown) => error as Error & { cause?: Error },
+    );
+    // The aggregate error is the publish statement itself, not a provider
+    // read, so the coordinator sees a local database fault.
+    expect(failure?.message).toMatch(/Failed query: update "issues"/);
+    expect(failure?.cause?.message).toMatch(/m2 test publish failure/);
+    expect(scoreReader.readScore).toHaveBeenCalledTimes(1);
+    let [row] = await db.select().from(issues).where(eq(issues.id, first.id));
+    expect(row!.score).toBeNull();
+    expect(row!.scoreSyncCheckedAt?.toISOString()).toBe("2026-12-04T12:00:00.000Z");
+
+    // No cool-down was armed: five seconds later another due issue is read,
+    // exactly as it would be with no provider failure.
+    await db.execute(sql`drop trigger m2_test_publish_failure on issues`);
+    clock = base + 5_000;
+    await task.run(signal);
+    expect(scoreReader.readScore).toHaveBeenCalledTimes(2);
+    [row] = await db.select().from(issues).where(eq(issues.id, first.id));
+    expect(row!.score).toBeNull();
+    const [secondRow] = await db.select().from(issues).where(eq(issues.id, second.id));
+    expect(secondRow!.score).toBe(8);
   });
 
   it("does not query while draining", async () => {

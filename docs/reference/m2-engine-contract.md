@@ -272,19 +272,40 @@ cached the current value. If Langfuse is down or the latest finished run has no
 score yet, the row keeps the previous value and its timestamps. Before any score
 is known, these fields are null.
 
-The background worker looks up scores only for open-visibility board issues
-in the configured company. It skips private tasks, their descendants, and
-tasks in private projects. It uses each issue's latest finished, numbered
-run, even before a person has reviewed it. A new run in progress does not
-mask the last finished one. It checks the trace against that exact run before
-accepting a numeric critic score on the 0–10 scale, whether scored on the
-trace or an evaluator observation on that trace. Set
-`PAPERCLIP_M2_LANGFUSE_CRITIC_SCORE_NAME` to the critic's exact emitted name;
-the default is `paperclip.critic`. Categorical person verdicts and similarly
-named scores are not critic evidence.
+A score read sends the issue key to Langfuse as the session ID. The worker
+looks up scores only for a task in the configured company that meets all
+these checks:
 
-After a provider error, the worker waits one minute before another remote
-read. Local count repair continues during that pause.
+- board scope;
+- `open` visibility;
+- no recorded privacy root and no recorded privacy parent;
+- no project, or an open project in the same company.
+
+Board scope alone is not visibility: an open task inside a private project, or
+a private task on the board, is ineligible. The same predicate selects
+candidates, gates the claim and the publish CAS, and is probed again after the
+claim. A privacy transition between the claim and that probe prevents the
+provider read entirely.
+
+An open task with a recorded privacy parent or privacy root is ineligible.
+The worker does not traverse those edges to admit tasks. That would require
+separate privacy qualification.
+
+It uses each issue's latest finished, numbered run, even before a person has
+reviewed it. A new run in progress does not mask the last finished one. It
+checks the trace against that exact run before accepting a numeric critic score
+on the 0–10 scale, whether scored on the trace or an evaluator observation on
+that trace. Set `PAPERCLIP_M2_LANGFUSE_CRITIC_SCORE_NAME` to the critic's exact
+emitted name; the default is `paperclip.critic`. Categorical person verdicts and
+similarly named scores are not critic evidence.
+
+Local sent-back count repair runs first on every sweep, before any eligibility
+check, so it keeps counting verdicts for ineligible tasks too. Only the provider
+read is subject to the provider pause: after that read fails, the worker waits
+one minute before another remote read, and local count repair continues during
+that pause. A local database error while publishing a score is not a provider
+failure. It does not start the pause and surfaces to the delivery coordinator
+as a local error.
 
 `sentBackCount` comes from durable Paperclip verdicts and includes pending
 delivery. Retrying a verdict does not increase the count again.

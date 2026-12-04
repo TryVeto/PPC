@@ -88,6 +88,14 @@ function eligibleRunExistsSql(companyId: string) {
  * an open issue inside a private project, or a private issue on the board, is
  * still private. This mirrors the canonical issue-visibility predicate and is
  * shared by candidate selection, the claim, the publish CAS, and the probe.
+ *
+ * A recorded privacy edge blocks the read even when the referenced root or
+ * parent is itself open: exporting is not ancestry-aware, so an open task that
+ * carries `privacyRootIssueId` or `privacyParentIssueId` stays ineligible until
+ * that export path is separately qualified and tested. The guard is
+ * deliberately conservative; do not relax it to reachability here, because a
+ * reachability test would admit exactly the tasks whose ancestry this worker
+ * cannot prove safe.
  */
 function remoteEligibleIssueSql() {
   return sql`(${issues.scope} = 'board'
@@ -271,39 +279,14 @@ export async function syncM2IssueScores(
       continue;
     }
 
+    // Only the provider call may count as a failed refresh and move the
+    // worker's remote cool-down. A database error from the publish below is a
+    // local fault: it propagates to the delivery coordinator, which retries
+    // this queue on its own interval instead of treating every other remote
+    // read as unsafe.
+    let measured: Awaited<ReturnType<M2IssueScoreReader["readScore"]>>;
     try {
-      const measured = await reader.readScore(run);
-      if (!measured) {
-        unscored += 1;
-        continue;
-      }
-      const sameValue = claimed.score !== null &&
-        claimed.score === measured.score &&
-        claimed.scoreAsOf !== null &&
-        claimed.scoreAsOf.getTime() === measured.scoreAsOf.getTime();
-      if (sameValue) {
-        // The throttle mark already advanced at claim. The accepted value and
-        // its `scoreSyncedAt` stay exactly as they were, so a successful probe
-        // with no new data does not churn the row.
-        unchanged += 1;
-        continue;
-      }
-
-      const acceptedAt = clock();
-      const [written] = await db.update(issues).set({
-        score: measured.score,
-        scoreAsOf: measured.scoreAsOf,
-        scoreSyncedAt: acceptedAt,
-        scoreSyncCheckedAt: acceptedAt,
-      }).where(and(
-        eq(issues.id, candidate.id),
-        eq(issues.companyId, companyId),
-        remoteEligibleIssueSql(),
-        eq(issues.scoreSyncCheckedAt, claimAt),
-        sql`${latestEligibleRunSql(companyId, candidate.id)} = ${run.id}`,
-      )).returning({ id: issues.id });
-      if (written) refreshed += 1;
-      else raced += 1;
+      measured = await reader.readScore(run);
     } catch (error) {
       failed += 1;
       // The cached score and both of its timestamps stay. The throttle is due
@@ -327,7 +310,43 @@ export async function syncM2IssueScores(
         "M2 issue score refresh failed; cached score kept",
       );
       if (options.stopOnProviderFailure) break;
+      continue;
     }
+
+    if (!measured) {
+      unscored += 1;
+      continue;
+    }
+    const sameValue = claimed.score !== null &&
+      claimed.score === measured.score &&
+      claimed.scoreAsOf !== null &&
+      claimed.scoreAsOf.getTime() === measured.scoreAsOf.getTime();
+    if (sameValue) {
+      // The throttle mark already advanced at claim. The accepted value and
+      // its `scoreSyncedAt` stay exactly as they were, so a successful probe
+      // with no new data does not churn the row.
+      unchanged += 1;
+      continue;
+    }
+
+    // A single compare-and-set claim, then a single compare-and-set publish:
+    // no provider call runs inside a database transaction, and a failure here
+    // leaves the claim's throttle mark in place for the next window.
+    const acceptedAt = clock();
+    const [written] = await db.update(issues).set({
+      score: measured.score,
+      scoreAsOf: measured.scoreAsOf,
+      scoreSyncedAt: acceptedAt,
+      scoreSyncCheckedAt: acceptedAt,
+    }).where(and(
+      eq(issues.id, candidate.id),
+      eq(issues.companyId, companyId),
+      remoteEligibleIssueSql(),
+      eq(issues.scoreSyncCheckedAt, claimAt),
+      sql`${latestEligibleRunSql(companyId, candidate.id)} = ${run.id}`,
+    )).returning({ id: issues.id });
+    if (written) refreshed += 1;
+    else raced += 1;
   }
 
   return {
