@@ -2,7 +2,7 @@
 set -euo pipefail
 source "$(dirname "$0")/queue.sh"
 
-scratch=$(mktemp -d)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/ppc-queue.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export PPC_DEPLOY_QUEUE_DIR="$scratch/queue"
 queue=$PPC_DEPLOY_QUEUE_DIR
@@ -56,7 +56,7 @@ for response in 'err' '{}' '{"activeRuns":0}'; do
     exit 1
   fi
 done
-idle='{"draining":true,"quiescent":true,"activeRuns":0,"pendingWakes":0,
+idle='{"expiresAt":"2099-01-01T00:00:00.000Z","draining":true,"quiescent":true,"activeRuns":0,"pendingWakes":0,
   "upgradeReadiness":{"draining":true,"activeRuns":0,"pendingWakes":0,
     "handoff":{"unsavedWakes":0},"truncated":false}}'
 drain_status_valid <<< "$idle"
@@ -78,8 +78,10 @@ echo "deploy queue drain response checks passed"
 # zero, and a malformed response can contain a valid zero after garbage.
 (
   listener=123
-  store drain "$listener test-drain"
-  drained=$(jq -c '.startedAt = "test-drain"' <<< "$idle")
+  drain_pid=$listener
+  drain_started=test-drain
+  drain_owner=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+  drained=$(jq -c --arg owner "$drain_owner" '.startedAt = "test-drain" | .ownerId = $owner' <<< "$idle")
   step=0
   find_listener() { echo "$listener"; }
   drain_api() {

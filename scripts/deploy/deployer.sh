@@ -13,12 +13,15 @@ service="gui/$(id -u)/com.tryveto.ppc"
 auth_store="${PAPERCLIP_AUTH_STORE:-"$HOME/.paperclip/auth.json"}"
 drain_started=
 drain_pid=
+drain_owner=
+backup_file=
 listener=
 wrapper=
 target=
 restart_pid=
 failure_reported=false
 shutdown_timeout=${PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS:-165}
+drain_ttl_ms=300000
 
 log() { printf '%s %s\n' "$(timestamp)" "$*"; }
 result() {
@@ -54,17 +57,44 @@ find_listener() {
   if [[ -n "$pids" ]]; then sort -u <<< "$pids"; fi
 }
 
+owns_drain() {
+  [[ -n "$drain_owner" ]] && jq -e --arg started "$drain_started" --arg owner "$drain_owner" '
+    .draining and .startedAt == $started and .ownerId == $owner
+  ' >/dev/null
+}
+
+drain_has_cutover_time() {
+  jq -e '(.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) > (now + 30)' >/dev/null 2>&1
+}
+
 release_drain() {
-  local status
-  [[ -n "$drain_started" ]] || return 0
-  if [[ "$(find_listener)" == "$drain_pid" ]]; then
+  local status current
+  [[ -n "$drain_owner" ]] || return 0
+  current=$(find_listener) || return 1
+  if [[ "$current" == "$drain_pid" ]]; then
     status=$(drain_api) || return 1
-    if jq -e --arg started "$drain_started" '.draining and .startedAt == $started and (.ownerId == null)' <<< "$status" >/dev/null; then
-      drain_api -X DELETE >/dev/null || return 1
+    if owns_drain <<< "$status"; then
+      drain_query="?ownerId=$drain_owner" drain_api -X DELETE >/dev/null || return 1
     fi
   fi
+  rm -f "$queue/drain" || return 1
   drain_started=
-  rm -f "$queue/drain"
+  drain_owner=
+}
+
+recover_orphaned_drain() {
+  [[ -f "$queue/drain" ]] || return 0
+  read -r drain_pid drain_started drain_owner < "$queue/drain" ||
+    block "could not read saved task drain"
+  # The previous worker is gone because we acquired the exclusive queue lock.
+  # Legacy, unowned drains cannot be deleted with an ownership check.
+  if [[ -z "$drain_owner" ]]; then
+    drain_started=
+    return 0
+  fi
+  [[ "$drain_owner" =~ ^[0-9a-f-]{36}$ ]] || block "invalid saved task drain owner"
+  release_drain || block "could not clear the prior worker's task drain"
+  log "Cleared the prior worker's task drain record"
 }
 
 cleanup() {
@@ -114,16 +144,10 @@ drain_needs_recovery() {
 }
 
 wait_for_idle() {
-  local status remaining owned check_error last= last_logged=0
+  local status remaining owned foreign_owned check_error last= last_logged=0
   local errors_since= waiting_since= error_alerted= wait_alerted=
+  if [[ -z "$drain_owner" ]]; then recover_orphaned_drain; fi
   drain_pid=$listener
-  # Recover a drain from an interrupted worker only on the same server and start time.
-  if [[ -s "$queue/drain" ]]; then read -r drain_pid drain_started < "$queue/drain"; fi
-  if [[ "$drain_pid" != "$listener" ]]; then
-    drain_started=
-    drain_pid=$listener
-    rm -f "$queue/drain"
-  fi
   while true; do
     [[ "$(find_listener)" == "$listener" ]] || block "listener changed during drain"
     check_error=
@@ -146,24 +170,36 @@ wait_for_idle() {
       errors_since=
       error_alerted=
       owned=false
-      if jq -e --arg started "$drain_started" '.draining and .startedAt == $started and (.ownerId == null)' <<< "$status" >/dev/null; then
+      foreign_owned=false
+      if owns_drain <<< "$status"; then
         owned=true
+      elif jq -e '.draining and (.ownerId | type == "string")' <<< "$status" >/dev/null; then
+        foreign_owned=true
       elif ! jq -e '.draining == false' <<< "$status" >/dev/null; then
         block "another task drain is active"
       fi
-      if drain_needs_recovery <<< "$status"; then
+      if [[ "$foreign_owned" == true ]]; then
+        remaining="Waiting for another owned task drain to be released or expire"
+      elif drain_needs_recovery <<< "$status"; then
         if [[ "$owned" == true ]]; then
           release_drain || block "could not release task drain for preparation recovery"
         fi
         remaining="Waiting for Paperclip to recover restartable preparations with admission open"
       elif [[ "$owned" == false ]]; then
-        status=$(drain_api -X POST -H 'Content-Type: application/json' -d '{"ttlMs":86400000}') ||
+        status=$(drain_api -X POST -H 'Content-Type: application/json' \
+          -d "{\"ttlMs\":$drain_ttl_ms,\"purpose\":\"idle\"}") ||
           block "could not close new run admission"
         drain_started=$(jq -er '.startedAt | strings' <<< "$status") || block "task drain returned no start time"
-        store drain "$listener $drain_started"
+        drain_owner=$(jq -er '.ownerId | strings | select(test("^[0-9a-f-]{36}$"))' <<< "$status") ||
+          block "task drain returned no owner"
+        store drain "$listener $drain_started $drain_owner"
         log "Closed run admission on PID $listener"
         continue
       elif drain_is_empty <<< "$status"; then
+        if ! drain_has_cutover_time <<< "$status"; then
+          release_drain || block "could not replace a task drain close to expiry"
+          continue
+        fi
         log "Task drain has zero active runs and pending wakes"
         return
       else
@@ -255,18 +291,18 @@ identify_server() {
 }
 
 arm_restart() {
-  local rc
+  local sha=$1 rc
   identify_server
   if [[ -z "$listener" ]]; then return; fi
   while true; do
     wait_for_idle
     if (
-      cd "$checkout"
+      cd "$releases/$sha" || exit 1
       unset DATABASE_URL PAPERCLIP_API_KEY PAPERCLIP_RUN_ID
       PAPERCLIP_HOME="$data" PAPERCLIP_CONFIG="$data/instances/default/config.json" \
         PAPERCLIP_INSTANCE_ID=default PAPERCLIP_API_URL="$local_url" \
         PPC_DEPLOYER=1 node cli/node_modules/tsx/dist/cli.mjs \
-        "$scripts/../request-hot-restart.ts" --server-pid "$listener" --drain-required
+        scripts/request-hot-restart.ts --server-pid "$listener" --drain-required
     ); then
       break
     else
@@ -321,8 +357,37 @@ wait_for_shutdown() {
   log "Listener $listener and wrapper $wrapper exited after $((SECONDS - started)) seconds"
 }
 
+create_deploy_backup() {
+  local sha=$1 source_sha=$2 directory bytes config="$data/instances/default/config.json"
+  local -a archives
+  backup_file=
+  [[ -s "$config" ]] || return 1
+  mkdir -p "$data/deploy-backups" || return 1
+  directory=$(mktemp -d "$data/deploy-backups/$sha.XXXXXX") || return 1
+  if ! (
+    cd "$releases/$source_sha" || exit 1
+    unset DATABASE_URL PAPERCLIP_API_KEY PAPERCLIP_RUN_ID
+    PAPERCLIP_HOME="$data" PAPERCLIP_INSTANCE_ID=default \
+      node cli/node_modules/tsx/dist/cli.mjs cli/src/index.ts db:backup \
+      --config "$config" --dir "$directory"
+  ); then
+    return 1
+  fi
+  archives=("$directory"/*.sql.gz)
+  [[ ${#archives[@]} == 1 && -f "${archives[0]}" && ! -L "${archives[0]}" ]] || return 1
+  bytes=$(gzip -dc "${archives[0]}" | wc -c) || return 1
+  (( bytes > 0 )) || return 1
+  sync || return 1
+  backup_file=${archives[0]}
+  log "Verified database backup for $sha at $backup_file"
+}
+
 start_release() {
-  local sha=$1 marker listener_start wrapper_start
+  local sha=$1 backup_sha=${2:-$1} marker listener_start wrapper_start status
+  [[ "$backup_file" == "$data/deploy-backups/$backup_sha."*/*.sql.gz && -s "$backup_file" ]] ||
+    block "a fresh verified database backup is required before starting $sha"
+  [[ -f "$releases/$sha/.deploy-ready" && "$(cat "$releases/$sha/.paperclip-build-commit")" == "$sha" ]] ||
+    block "prepared release does not identify as $sha"
   restart_pid=$listener
   if [[ -n "$listener" ]]; then
     listener_start=$(process_start "$listener") && [[ -n "$listener_start" ]] ||
@@ -332,6 +397,11 @@ start_release() {
     [[ "$(find_listener)" == "$listener" &&
        "$(ps -p "$listener" -o ppid= | tr -d ' ')" == "$wrapper" ]] ||
       block "listener or wrapper changed before SIGTERM"
+    status=$(drain_query='?upgradeReadiness=1' drain_api) &&
+      drain_status_valid <<< "$status" && owns_drain <<< "$status" &&
+      drain_is_empty <<< "$status" &&
+      drain_has_cutover_time <<< "$status" ||
+      block "task drain is no longer safe for cutover"
     log "Sending SIGTERM to PPC listener $listener"
     kill -TERM "$listener" || block "SIGTERM failed for PPC listener $listener"
     wait_for_shutdown "$listener_start" "$wrapper_start"
@@ -350,32 +420,35 @@ check_checkout() {
     block "PPC master cannot fast-forward to $target"
 }
 
-acknowledge() {
-  local request sha
+select_requested_commit() {
+  local request sha time selected_time=
+  target=
   while IFS= read -r request; do
     sha=${request##*/}
-    if git -C "$checkout" merge-base --is-ancestor "${sha%.json}" "$1" 2>/dev/null; then
-      touch "$queue/done/$sha"
+    sha=${sha%.json}
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || block "invalid queued SHA filename"
+    time=$(jq -er --arg sha "$sha" '
+      select(.sha == $sha) | .time | fromdateiso8601 | todateiso8601
+    ' "$request") || block "queue record does not match $sha"
+    if [[ -z "$target" || "$time" < "$selected_time" ]]; then
+      target=$sha
+      selected_time=$time
     fi
   done < <(pending)
 }
 
 deploy_batch() {
-  local request sha good live ff
-  log "Fetching origin/master"
+  local good live ff
+  backup_file=
+  select_requested_commit
+  [[ -n "$target" ]] || return 0
+  log "Fetching origin/master to verify queued commit $target"
   git -C "$checkout" fetch origin refs/heads/master:refs/remotes/origin/master ||
     block "cannot fetch origin/master"
-  target=$(git -C "$checkout" rev-parse refs/remotes/origin/master)
+  [[ "$(git -C "$checkout" rev-parse --verify "$target^{commit}")" == "$target" ]] &&
+    git -C "$checkout" merge-base --is-ancestor "$target" refs/remotes/origin/master ||
+    block "queued SHA $target is not a commit on origin/master"
   store current "$target"
-  if [[ -f "$queue/bad/$target" ]]; then
-    log "Skipping previously failed $target until origin/master advances"
-    exit 0
-  fi
-  while IFS= read -r request; do
-    sha=${request##*/}
-    git -C "$checkout" merge-base --is-ancestor "${sha%.json}" "$target" ||
-      block "queued SHA ${sha%.json} is not included in fetched origin/master"
-  done < <(pending)
   check_checkout
 
   [[ -x "$launcher" ]] && grep -qF '/deploy-source' "$launcher" ||
@@ -397,13 +470,14 @@ deploy_batch() {
   log "Preparing $target from last good $good"
   prepare_release "$target" "$releases/$good" "$good" || block "build failed for $target"
   if [[ "$target" == "$good" ]] && healthy "$local_url" "$target" && healthy "$public_url" "$target"; then
-    acknowledge "$target"
+    touch "$queue/done/$target.json"
     result "HEALTHY $target already running"
     return
   fi
 
   identify_server
   if [[ -n "$listener" ]]; then wait_for_idle; fi
+  create_deploy_backup "$target" "$good" || block "could not create and verify a fresh database backup for $target"
   check_checkout
   log "Fast-forwarding PPC master to $target"
   if ! ff=$(git -C "$checkout" -c merge.autostash=false merge --ff-only "$target" 2>&1); then
@@ -411,11 +485,11 @@ deploy_batch() {
     block "git refused to fast-forward PPC master: $(head -n 1 <<< "$ff")"
   fi
   log "$ff"
-  arm_restart
+  arm_restart "$target"
   start_release "$target" || log "Launch attempt failed for $target"
   if verify_release "$target" "$restart_pid"; then
     store last-good "$target"
-    acknowledge "$target"
+    touch "$queue/done/$target.json"
     result "HEALTHY $target"
     return
   fi
@@ -425,8 +499,8 @@ deploy_batch() {
   log "Rolling back $target to verified build $good"
   # The immutable last-good build was prepared before cutover and already has
   # its own dependencies and build outputs. Reuse it even if master is dirty.
-  arm_restart
-  start_release "$good" || block "rollback launch failed for $good"
+  arm_restart "$good"
+  start_release "$good" "$target" || block "rollback launch failed for $good"
   verify_release "$good" "$restart_pid" || block "rollback health failed for $good"
   result "ROLLED-BACK $target to $good"
   exit 0
@@ -442,6 +516,7 @@ main() {
 
   [[ "$shutdown_timeout" =~ ^[1-9][0-9]{0,4}$ ]] ||
     block "PPC_DEPLOY_SHUTDOWN_TIMEOUT_SECONDS must be a positive integer of at most five digits"
+  recover_orphaned_drain
   launcher=$(command -v ppc) || block "ppc launcher is missing"
   mkdir -p "$releases"
   log "Deployer started (PID $$)"
