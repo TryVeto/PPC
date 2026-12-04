@@ -56,12 +56,15 @@ export type M2LangfuseConfiguration = {
 
 type Configuration = M2LangfuseConfiguration;
 
-type MatchingObservation = {
+/** The exact root observation a run resolves to, with the score subject metadata. */
+export type M2VerdictTraceMatch = {
   id: string;
   traceId: string;
   startTime: number;
   environment?: string;
 };
+
+type MatchingObservation = M2VerdictTraceMatch;
 
 type ValidatedDecision = {
   value: "accepted" | "sent_back";
@@ -339,6 +342,20 @@ async function findTrace(
   const match = latestMatch(matches);
   if (!match) throw noTrace();
   return match;
+}
+
+/**
+ * The exact company/issue/run/agent root-observation join used for verdict
+ * delivery. Shared, unchanged, with the issue score reader so both surfaces
+ * resolve a run's trace identically.
+ */
+export async function findM2VerdictTrace(
+  configuration: M2LangfuseConfiguration,
+  run: M2VerdictRun,
+  fetchImpl: typeof fetch,
+  deadline: AbortSignal,
+): Promise<M2VerdictTraceMatch> {
+  return findTrace(configuration, run, fetchImpl, deadline);
 }
 
 function scoreId(run: RunIdentity, decision: ValidatedDecision, actorId: string, traceId: string): string {

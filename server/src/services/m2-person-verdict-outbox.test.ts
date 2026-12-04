@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { activityLog, agents, companies, createDb, heartbeatRuns } from "@paperclipai/db";
+import { activityLog, agents, companies, createDb, heartbeatRuns, issues } from "@paperclipai/db";
 import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
@@ -44,6 +44,7 @@ describePostgres("M2 person verdict outbox", () => {
     await db.delete(personVerdicts);
     await db.delete(activityLog);
     await db.delete(heartbeatRuns);
+    await db.delete(issues);
     await db.delete(agents);
     await db.delete(companies);
   });
@@ -61,19 +62,33 @@ describePostgres("M2 person verdict outbox", () => {
     return row!.id;
   }
 
-  async function makeRun(companyId: string): Promise<M2VerdictRun & { issueId: string }> {
+  async function makeIssue(companyId: string) {
+    const suffix = randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase();
+    const [row] = await db.insert(issues)
+      .values({ companyId, title: `Verdict issue ${suffix}`, identifier: `PAP-${suffix}`, status: "in_review" })
+      .returning({ id: issues.id, identifier: issues.identifier, status: issues.status, updatedAt: issues.updatedAt });
+    return row!;
+  }
+
+  async function makeRun(companyId: string, boundIssueId?: string): Promise<M2VerdictRun & { issueId: string }> {
     const [agent] = await db.insert(agents)
       .values({ companyId, name: `Verdict agent ${randomUUID().slice(0, 8)}` })
       .returning({ id: agents.id });
     const [storedRun] = await db.insert(heartbeatRuns)
-      .values({ companyId, agentId: agent!.id, scopeKind: "issue", status: "succeeded" })
-      .returning({ id: heartbeatRuns.id });
+      .values({
+        companyId,
+        agentId: agent!.id,
+        scopeKind: "issue",
+        status: "succeeded",
+        ...(boundIssueId ? { issueId: boundIssueId } : {}),
+      })
+      .returning({ id: heartbeatRuns.id, issueKey: heartbeatRuns.issueKey, runNumber: heartbeatRuns.runNumber });
     return {
       id: storedRun!.id,
       companyId,
-      issueId: randomUUID(),
-      issueKey: "PAP-41",
-      runNumber: 3,
+      issueId: boundIssueId ?? randomUUID(),
+      issueKey: storedRun!.issueKey ?? "PAP-41",
+      runNumber: storedRun!.runNumber ?? 3,
       agentId: agent!.id,
     };
   }
@@ -216,6 +231,38 @@ describePostgres("M2 person verdict outbox", () => {
       actorId: "user-1",
     });
     expect(JSON.stringify(audit[0]!.details)).not.toContain("escrow");
+  });
+
+  it("updates the issue's durable sent-back count once and marks its score due", async () => {
+    const companyId = await makeCompany();
+    const issue = await makeIssue(companyId);
+    const run = await makeRun(companyId, issue.id);
+    await db.update(issues).set({ scoreSyncCheckedAt: new Date() }).where(eq(issues.id, issue.id));
+
+    const decision = decided();
+    await recordM2PersonVerdict(db, { run, decision, actorId: "user-1" });
+    let [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row!.sentBackCount).toBe(1);
+    expect(row!.scoreSyncCheckedAt).toBeNull();
+    expect(row!.status).toBe(issue.status);
+    expect(row!.updatedAt.getTime()).toBe(issue.updatedAt.getTime());
+
+    // The same normalized submission is the same verdict, not a second count.
+    await recordM2PersonVerdict(db, { run, decision, actorId: "user-1" });
+    [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row!.sentBackCount).toBe(1);
+    expect(row!.status).toBe(issue.status);
+    expect(row!.updatedAt.getTime()).toBe(issue.updatedAt.getTime());
+
+    await recordM2PersonVerdict(db, {
+      run,
+      decision: { value: "accepted", decidedAt: "2026-12-03T12:05:00.000Z" },
+      actorId: "user-1",
+    });
+    [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row!.sentBackCount).toBe(1);
+    expect(row!.status).toBe(issue.status);
+    expect(row!.updatedAt.getTime()).toBe(issue.updatedAt.getTime());
   });
 
   it("resolves a repeated submission to the same row, audit entry, and normalized instant", async () => {

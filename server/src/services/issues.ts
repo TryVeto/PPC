@@ -5372,6 +5372,14 @@ const issueListSelect = {
   // Keeps the internal issue row shape; never use this to number runs in the UI.
   runCounter: issues.runCounter,
   identifier: issues.identifier,
+  // Cached M2 measurements. HTTP rows serve these columns only; the internal
+  // worker claim time (`scoreSyncCheckedAt`) is never projected to callers.
+  score: issues.score,
+  scoreAsOf: issues.scoreAsOf,
+  scoreSyncedAt: issues.scoreSyncedAt,
+  // Internal worker claim mark: keep the row shape, never project the value.
+  scoreSyncCheckedAt: sql<Date | null>`null`,
+  sentBackCount: issues.sentBackCount,
   recipeId: issues.recipeId,
   recipeVersion: issues.recipeVersion,
   originKind: issues.originKind,
@@ -6899,6 +6907,7 @@ async function listBlockedInboxIssues(
       myLastTouchAt?: Date | null;
       lastExternalCommentAt?: Date | null;
       isUnreadForMe?: boolean;
+      unreadCount?: number;
     }
   >
 > {
@@ -6907,6 +6916,10 @@ async function listBlockedInboxIssues(
     companyId,
     filters,
   );
+  const readStateUserId = filters?.readStateForUserId?.trim() || undefined;
+  // Row read fields follow the requested viewer, never another user's unread
+  // filter. Same rule as the ordinary list.
+  const projectionUserId = readStateUserId ?? contextUserId;
 
   const rows = (
     await dbOrTx
@@ -6948,10 +6961,10 @@ async function listBlockedInboxIssues(
     liveDescendantCountByIssueId,
   ] = await Promise.all([
     contextUserId
-      ? userCommentStatsForIssues(dbOrTx, companyId, contextUserId, issueIds)
+      ? userCommentStatsForIssues(dbOrTx, companyId, projectionUserId!, issueIds)
       : Promise.resolve([]),
     contextUserId
-      ? userReadStatsForIssues(dbOrTx, companyId, contextUserId, issueIds)
+      ? userReadStatsForIssues(dbOrTx, companyId, projectionUserId!, issueIds)
       : Promise.resolve([]),
     lastActivityStatsForIssues(dbOrTx, companyId, issueIds),
     blockedByMapForIssues(dbOrTx, companyId, issueIds),
@@ -7039,14 +7052,27 @@ async function listBlockedInboxIssues(
               }
             : {}),
           ...(contextUserId
-            ? deriveIssueUserContext(row, contextUserId, {
-                isUnreadForMe: statsByIssueId.get(row.id)?.isUnreadForMe ?? false,
-                myLastCommentAt:
-                  statsByIssueId.get(row.id)?.myLastCommentAt ?? null,
-                myLastReadAt: readByIssueId.get(row.id) ?? null,
-                lastExternalCommentAt:
-                  statsByIssueId.get(row.id)?.lastExternalCommentAt ?? null,
-              })
+            ? (() => {
+                const userContext = deriveIssueUserContext(
+                  row,
+                  projectionUserId!,
+                  {
+                    isUnreadForMe:
+                      statsByIssueId.get(row.id)?.isUnreadForMe ?? false,
+                    myLastCommentAt:
+                      statsByIssueId.get(row.id)?.myLastCommentAt ?? null,
+                    myLastReadAt: readByIssueId.get(row.id) ?? null,
+                    lastExternalCommentAt:
+                      statsByIssueId.get(row.id)?.lastExternalCommentAt ?? null,
+                  },
+                );
+                return {
+                  ...userContext,
+                  ...(readStateUserId
+                    ? { unreadCount: userContext.isUnreadForMe ? 1 : 0 }
+                    : {}),
+                };
+              })()
             : {}),
         },
       ];
@@ -8717,6 +8743,17 @@ export function issueService(db: Db) {
       )).then((unread) => unread.map((row) => row.id));
     },
 
+    /** Canonical unread rule for one readable task, used by detail reads. */
+    isUnreadForUser: async (companyId: string, userId: string, issueId: string) => {
+      const [row] = await db.select({ id: issues.id }).from(issues).where(and(
+        eq(issues.companyId, companyId),
+        eq(issues.id, issueId),
+        visibleIssueCondition(),
+        unreadForUserCondition(companyId, userId),
+      )).limit(1);
+      return Boolean(row);
+    },
+
     list: async (companyId: string, filters?: IssueFilters, options?: IssueListOptions) => {
       const timePhase = options?.timePhase ?? untimedIssueListPhase;
       if (filters?.sortField === "id" && filters.attention) {
@@ -8783,8 +8820,13 @@ export function issueService(db: Db) {
       const inboxArchivedByUserId =
         filters?.inboxArchivedByUserId?.trim() || undefined;
       const unreadForUserId = filters?.unreadForUserId?.trim() || undefined;
+      const readStateUserId = filters?.readStateForUserId?.trim() || undefined;
       const contextUserId =
-        unreadForUserId ?? touchedByUserId ?? inboxArchivedByUserId ?? filters?.readStateForUserId;
+        unreadForUserId ?? touchedByUserId ?? inboxArchivedByUserId ?? readStateUserId;
+      // Row read fields describe the authenticated viewer when a read
+      // projection is requested, even if the caller asked to filter by someone
+      // else's unread state. Never borrow another user's unread projection.
+      const projectionUserId = readStateUserId ?? contextUserId;
       const includeBlockedBy = filters?.includeBlockedBy === true;
       const includeBlockedInboxAttention =
         filters?.includeBlockedInboxAttention === true;
@@ -9010,10 +9052,10 @@ export function issueService(db: Db) {
         liveDescendantCountByIssueId,
       ] = await Promise.all([
         contextUserId
-          ? timePhase("user_stats", () => userCommentStatsForIssues(db, companyId, contextUserId, issueIds))
+          ? timePhase("user_stats", () => userCommentStatsForIssues(db, companyId, projectionUserId!, issueIds))
           : Promise.resolve([]),
         contextUserId
-          ? timePhase("read_stats", () => userReadStatsForIssues(db, companyId, contextUserId, issueIds))
+          ? timePhase("read_stats", () => userReadStatsForIssues(db, companyId, projectionUserId!, issueIds))
           : Promise.resolve([]),
         timePhase("last_activity", () => lastActivityStatsForIssues(db, companyId, issueIds)),
         contextUserId
@@ -9113,6 +9155,13 @@ export function issueService(db: Db) {
             activity?.latestCommentAt ?? null,
             activity?.latestLogAt ?? null,
           ) ?? row.updatedAt;
+        const userContext = deriveIssueUserContext(row, projectionUserId!, {
+          isUnreadForMe: statsByIssueId.get(row.id)?.isUnreadForMe ?? false,
+          myLastCommentAt: statsByIssueId.get(row.id)?.myLastCommentAt ?? null,
+          myLastReadAt: readByIssueId.get(row.id) ?? null,
+          lastExternalCommentAt:
+            statsByIssueId.get(row.id)?.lastExternalCommentAt ?? null,
+        });
         return {
           ...row,
           ...archiveFields(row.id),
@@ -9143,14 +9192,10 @@ export function issueService(db: Db) {
                   liveDescendantCountByIssueId.get(row.id)?.running ?? 0,
               }
             : {}),
-          ...deriveIssueUserContext(row, contextUserId, {
-            isUnreadForMe: statsByIssueId.get(row.id)?.isUnreadForMe ?? false,
-            myLastCommentAt:
-              statsByIssueId.get(row.id)?.myLastCommentAt ?? null,
-            myLastReadAt: readByIssueId.get(row.id) ?? null,
-            lastExternalCommentAt:
-              statsByIssueId.get(row.id)?.lastExternalCommentAt ?? null,
-          }),
+          ...userContext,
+          ...(readStateUserId
+            ? { unreadCount: userContext.isUnreadForMe ? 1 : 0 }
+            : {}),
         };
       });
     },

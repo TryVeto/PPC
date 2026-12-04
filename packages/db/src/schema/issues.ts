@@ -12,6 +12,7 @@ import {
   unique,
   bigint,
   boolean,
+  doublePrecision,
   check,
 } from "drizzle-orm/pg-core";
 import { agents } from "./agents.js";
@@ -54,6 +55,19 @@ export const issues = pgTable(
     harnessKind: text("harness_kind"),
     priority: text("priority").notNull().default("medium"),
     reviewPolicy: text("review_policy").$type<IssueReviewPolicy>(),
+    // Cached M2 measurements. HTTP readers serve these columns only; they never
+    // call Langfuse. `score` is the critic's 0–10 numeric score (range enforced
+    // app-side so the migration stays online), `scoreAsOf` is the critic's own
+    // score time, and `scoreSyncedAt` is when Paperclip cached that value.
+    // A failed refresh keeps all three. `scoreSyncCheckedAt` is the internal
+    // throttle/claim mark, which can advance even if there is no score.
+    // `sentBackCount` counts durable sent-back verdicts,
+    // including ones still pending delivery.
+    score: doublePrecision("score"),
+    scoreAsOf: timestamp("score_as_of", { withTimezone: true }),
+    scoreSyncedAt: timestamp("score_synced_at", { withTimezone: true }),
+    scoreSyncCheckedAt: timestamp("score_sync_checked_at", { withTimezone: true }),
+    sentBackCount: integer("sent_back_count").notNull().default(0),
     assigneeAgentId: uuid("assignee_agent_id").references(() => agents.id),
     assigneeUserId: text("assignee_user_id"),
     checkoutRunId: uuid("checkout_run_id").references(() => heartbeatRuns.id, { onDelete: "set null" }),

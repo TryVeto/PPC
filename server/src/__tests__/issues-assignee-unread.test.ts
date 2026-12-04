@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { expect, it } from "vitest";
-import { activityLog, agents, authUsers, issues } from "@paperclipai/db";
+import { activityLog, agents, authUsers, companyMemberships, issues } from "@paperclipai/db";
 import { issueRoutes } from "../routes/issues.js";
 import { deriveIssueUserContext, issueService } from "../services/issues.js";
 import { describeEmbeddedPostgres, resetCompanyIssueFixtures, routeApp, seedCompanyWithBoardAccess, useEmbeddedPostgres } from "./helpers/route-test-harness.js";
@@ -77,6 +77,108 @@ describeEmbeddedPostgres("human assignee unread comments", () => {
     expect(result.body[0].isUnreadForMe).toBe(true);
     await request(app).post(`/api/issues/${issue.id}/read`).send({}).expect(200);
     expect(await svc.countUnreadTouchedByUser(companyId, userId)).toBe(0);
+  });
+
+  it("serves cached critic score and sent-back counts from list and detail without the internal claim time", async () => {
+    const { companyId, userId, actor } = await seedCompanyWithBoardAccess(ctx.db, "Cached M2 score");
+    const svc = issueService(ctx.db), app = routeApp(ctx.db, actor, issueRoutes);
+    const issue = await svc.create(companyId, {
+      title: "Scored task", status: "in_progress", createdByUserId: userId, assigneeUserId: userId,
+    });
+    const scoreAsOf = new Date("2026-12-04T09:00:00.000Z");
+    const scoreSyncedAt = new Date("2026-12-04T09:05:00.000Z");
+    await ctx.db.update(issues).set({
+      score: 7.5,
+      scoreAsOf,
+      scoreSyncedAt,
+      scoreSyncCheckedAt: new Date("2026-12-04T09:06:00.000Z"),
+      sentBackCount: 2,
+    }).where(eq(issues.id, issue.id));
+
+    const path = `/api/companies/${companyId}/issues`;
+    for (const projection of ["", "&view=index", "&view=rows", "&view=compact"]) {
+      const result = await request(app)
+        .get(`${path}?q=${encodeURIComponent(issue.title)}&limit=100${projection}`)
+        .expect(200);
+      expect(result.body).toHaveLength(1);
+      const row = result.body[0];
+      expect(row.score).toBe(7.5);
+      expect(row.sentBackCount).toBe(2);
+      expect(new Date(row.scoreAsOf).toISOString()).toBe(scoreAsOf.toISOString());
+      expect(new Date(row.scoreSyncedAt).toISOString()).toBe(scoreSyncedAt.toISOString());
+      expect(row).not.toHaveProperty("scoreSyncCheckedAt");
+    }
+
+    const detail = await request(app).get(`/api/issues/${issue.id}`).expect(200);
+    expect(detail.body.score).toBe(7.5);
+    expect(detail.body.sentBackCount).toBe(2);
+    expect(new Date(detail.body.scoreAsOf).toISOString()).toBe(scoreAsOf.toISOString());
+    expect(new Date(detail.body.scoreSyncedAt).toISOString()).toBe(scoreSyncedAt.toISOString());
+    expect(detail.body.unreadCount).toBe(0);
+    expect(detail.body).not.toHaveProperty("scoreSyncCheckedAt");
+
+    const core = await request(app).get(`/api/issues/${issue.id}?view=core`).expect(200);
+    expect(core.body.score).toBe(7.5);
+    expect(core.body.sentBackCount).toBe(2);
+    expect(core.body.unreadCount).toBe(0);
+    expect(core.body).not.toHaveProperty("scoreSyncCheckedAt");
+
+    // A public mutation response serializes through the same boundary.
+    const updated = await request(app)
+      .patch(`/api/issues/${issue.id}`)
+      .send({ title: "Scored task renamed" })
+      .expect(200);
+    expect(updated.body.score).toBe(7.5);
+    expect(updated.body).not.toHaveProperty("scoreSyncCheckedAt");
+  });
+
+  it("projects the viewer's unreadCount without borrowing another user's unread filter", async () => {
+    const { companyId, userId, actor } = await seedCompanyWithBoardAccess(ctx.db, "Viewer read state");
+    const svc = issueService(ctx.db), app = routeApp(ctx.db, actor, issueRoutes);
+    const otherUserId = `assignee-${randomUUID()}`;
+    await ctx.db.insert(companyMemberships).values({
+      companyId,
+      principalType: "user",
+      principalId: otherUserId,
+      status: "active",
+      membershipRole: "member",
+      updatedAt: new Date(),
+    });
+    const issue = await svc.create(companyId, {
+      title: "Viewer-scoped unread", status: "in_progress",
+      createdByUserId: userId, assigneeUserId: otherUserId,
+    });
+    await svc.addComment(issue.id, "Another person supplied an update", {
+      userId: `author-${randomUUID()}`,
+    });
+    const path = `/api/companies/${companyId}/issues`;
+    const list = (query: string) => request(app)
+      .get(`${path}?q=${encodeURIComponent(issue.title)}&limit=100&${query}`)
+      .expect(200);
+
+    const beforeRead = await list("includeReadState=true");
+    expect(beforeRead.body).toHaveLength(1);
+    expect(beforeRead.body[0].unreadCount).toBe(1);
+    const beforeReadCompact = await list("view=compact&includeReadState=true");
+    expect(beforeReadCompact.body[0].unreadCount).toBe(1);
+
+    await request(app).post(`/api/issues/${issue.id}/read`).send({}).expect(200);
+
+    // The row stays unread for the filter user, but read for the signed-in viewer.
+    const otherUnread = await list(`unreadForUserId=${otherUserId}&includeReadState=true`);
+    expect(otherUnread.body.map((row: { id: string }) => row.id)).toEqual([issue.id]);
+    expect(otherUnread.body[0].unreadCount).toBe(0);
+
+    const afterReadCompact = await list("view=compact&includeReadState=true");
+    expect(afterReadCompact.body[0].unreadCount).toBe(0);
+
+    const withoutReadState = await list("");
+    expect(withoutReadState.body[0]).not.toHaveProperty("unreadCount");
+
+    const detail = await request(app).get(`/api/issues/${issue.id}`).expect(200);
+    expect(detail.body.unreadCount).toBe(0);
+    const core = await request(app).get(`/api/issues/${issue.id}?view=core`).expect(200);
+    expect(core.body.unreadCount).toBe(0);
   });
 
   it("excludes deleted external comments but retains the historical touch from a deleted own reply", async () => {

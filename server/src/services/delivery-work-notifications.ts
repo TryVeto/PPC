@@ -168,6 +168,7 @@ export const DELIVERY_QUEUES = {
   issueAutoLabels: "issue-auto-labels",
   m2PersonVerdicts: "m2-person-verdicts",
   m2RecipeCases: "m2-recipe-cases",
+  m2IssueSync: "m2-issue-sync",
 } as const;
 export type DeliveryQueue = typeof DELIVERY_QUEUES[keyof typeof DELIVERY_QUEUES];
 

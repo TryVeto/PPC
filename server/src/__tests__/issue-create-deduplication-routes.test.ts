@@ -96,6 +96,8 @@ describeEmbeddedPostgres("issue create deduplication routes", () => {
       .post(`/api/companies/${companyId}/issues`)
       .send({ parentId: parent.id, title: "Prepare release", idempotencyKey: "run-1:prepare-release" })
       .expect(201);
+    await db.update(issues).set({ score: 7, scoreSyncCheckedAt: new Date() })
+      .where(eq(issues.id, first.body.id));
     const replay = await request(app)
       .post(`/api/companies/${companyId}/issues`)
       .send({
@@ -109,9 +111,11 @@ describeEmbeddedPostgres("issue create deduplication routes", () => {
     expect(replay.body).toMatchObject({
       id: first.body.id,
       title: "Prepare release",
+      score: 7,
       deduplicated: true,
       deduplicationReason: "idempotency_key",
     });
+    expect(replay.body).not.toHaveProperty("scoreSyncCheckedAt");
     expect(await db.select().from(issueCreateIdempotencyKeys)).toHaveLength(1);
   });
 

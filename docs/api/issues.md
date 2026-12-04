@@ -62,6 +62,16 @@ endpoint for its instruction and related content. Company and private-task acces
 checks apply before results are returned. The UI uses a lightweight index to
 establish list order, then enriches only visible rows in batches of at most 50.
 
+Issue rows include `score`, `scoreAsOf`, `scoreSyncedAt`, and `sentBackCount`
+from Paperclip. `score` is the last known critic score; `null` means no score
+has been recorded. `scoreAsOf` is when Langfuse recorded it and
+`scoreSyncedAt` is when Paperclip cached the current value. A Langfuse outage
+does not block a list or detail read or replace a known score with zero.
+
+Board callers using `includeReadState=true` also receive `unreadCount`, the
+current viewer's unread-issue indicator as `0` or `1`. Sum it to count unread
+issues, not unread messages. It is not a shared issue field.
+
 ## Navigation summaries
 
 `GET /api/companies/{companyId}/issues/summaries?ids={comma-separated UUIDs}`
@@ -82,6 +92,9 @@ GET /api/issues/{issueId}
 ```
 
 Returns the issue with `project`, `goal`, and `ancestors` (parent chain with their projects and goals).
+
+Detail reads use the same local score and sent-back fields as issue lists.
+Signed-in board viewers also get their own `unreadCount`.
 
 The response also includes:
 

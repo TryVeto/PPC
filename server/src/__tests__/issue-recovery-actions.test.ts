@@ -2980,7 +2980,11 @@ describeEmbeddedPostgres("issue recovery actions", () => {
 
   it("retries an exhausted disposition action once, preserving the owner and audit trail", async () => {
     const { companyId, coderId, sourceIssueId } = await seedCompany();
-    await db.update(issues).set({ status: "blocked", assigneeAgentId: coderId }).where(eq(issues.id, sourceIssueId));
+    await db.update(issues).set({
+      status: "blocked",
+      assigneeAgentId: coderId,
+      scoreSyncCheckedAt: new Date(),
+    }).where(eq(issues.id, sourceIssueId));
     const action = await issueRecoveryActionService(db).upsertSourceScoped({
       companyId, sourceIssueId, kind: "deliberate_wait_without_target", ownerType: "board",
       previousOwnerAgentId: coderId, returnOwnerAgentId: coderId, cause: "deliberate_wait_without_target",
@@ -2992,8 +2996,11 @@ describeEmbeddedPostgres("issue recovery actions", () => {
     const body = { actionId: action.id, outcome: "restored", sourceIssueStatus: "todo" };
     const first = await request(app).post(`/api/issues/${sourceIssueId}/recovery-actions/resolve`).send(body).expect(200);
     expect(first.body.issue).toMatchObject({ status: "todo", assigneeAgentId: coderId, activeRecoveryAction: null });
+    expect(first.body.issue).not.toHaveProperty("scoreSyncCheckedAt");
     expect(first.body.recoveryAction).toMatchObject({ id: action.id, status: "resolved", outcome: "handed_back" });
-    await request(app).post(`/api/issues/${sourceIssueId}/recovery-actions/resolve`).send(body).expect(200);
+    const replay = await request(app).post(`/api/issues/${sourceIssueId}/recovery-actions/resolve`).send(body).expect(200);
+    expect(replay.body.issue).toMatchObject({ id: sourceIssueId, status: "todo" });
+    expect(replay.body.issue).not.toHaveProperty("scoreSyncCheckedAt");
     expect(wake).toHaveBeenCalledTimes(1);
     const logs = await db.select().from(activityLog).where(eq(activityLog.entityId, sourceIssueId));
     expect(logs.filter(entry => entry.action === "issue.recovery_action_resolved")).toHaveLength(1);

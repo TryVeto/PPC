@@ -980,6 +980,17 @@ export interface Issue {
   issueNumber: number | null;
   identifier: string | null;
   /**
+   * Last known critic score, 0–10. Sync reads the task's latest finished run.
+   * Null means no score is recorded yet. Issue reads never query the provider.
+   */
+  score?: number | null;
+  /** When Langfuse recorded the cached critic score. */
+  scoreAsOf?: Date | null;
+  /** When Paperclip cached the current score value and source timestamp. */
+  scoreSyncedAt?: Date | null;
+  /** Durable sent-back verdicts, including ones still pending delivery. */
+  sentBackCount?: number;
+  /**
    * Recipe pin chosen explicitly on this task. Both are set or both are null;
    * a run pins the pair it started with. Optional for older plugin payloads.
    */
@@ -1051,6 +1062,12 @@ export interface Issue {
   lastExternalCommentAt?: Date | null;
   lastActivityAt?: Date | null;
   isUnreadForMe?: boolean;
+  /**
+   * Viewer-only unread indicator: 0 or 1 for the authenticated board viewer.
+   * Present on board detail and when list read state is explicitly requested.
+   * Never a stored, company-wide value.
+   */
+  unreadCount?: number;
   unreadMessageCount?: number;
   isArchivedForMe?: boolean;
   archivedAt?: Date | null;
@@ -1093,6 +1110,10 @@ export type CompactIssue = Pick<
   | "createdByUserId"
   | "issueNumber"
   | "identifier"
+  | "score"
+  | "scoreAsOf"
+  | "scoreSyncedAt"
+  | "sentBackCount"
   | "recipeId"
   | "recipeVersion"
   | "originKind"
@@ -1124,6 +1145,8 @@ export type CompactIssue = Pick<
   lastExternalCommentAt?: Date | null;
   lastActivityAt?: Date | null;
   isUnreadForMe?: boolean;
+  /** Viewer-only unread indicator, 0 or 1, when read state was requested. */
+  unreadCount?: number;
   isArchivedForMe?: boolean;
   archivedAt?: Date | null;
   archivedByActorType?: "user" | "agent" | null;

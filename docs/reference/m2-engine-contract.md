@@ -6,12 +6,12 @@ summary: Operator verdicts and explicit case capture on reviewed Paperclip runs
 # M2 verdict and case contract
 
 M2 records one person's decision about a finished run — accepted or sent back —
-as a categorical score on that run's Langfuse trace. The score is evidence for
-learning, not a control signal: it never changes an issue, an approval gate, or
-a review workflow.
+as a categorical score on that run's Langfuse trace. The verdict contributes to
+the issue's sent-back count without changing its status, approval gates, or
+review workflow.
 
-The critic's numeric score is separate. Nothing in this contract reads,
-averages, or writes it.
+The critic's numeric score is separate. A person verdict never changes or
+replaces it.
 
 ## Status of each piece
 
@@ -21,6 +21,7 @@ averages, or writes it.
 | `personVerdictApi.record(runId, input)` | `ui/src/api` | Ships in this revision |
 | `POST /api/heartbeat-runs/:runId/person-verdict` and delivery outbox | `server` | Saves in Paperclip; Langfuse delivery is asynchronous |
 | `POST /api/heartbeat-runs/:runId/cases` and delivery outbox | `server` | Saves only on an explicit Add to cases action |
+| Cached critic score and sent-back count | `packages/db`, `server` | Updated in the background; issue reads use Paperclip only |
 | Wiring the operator actions in Inbox, Reviews, and Run View | build lane | Not part of the engine slice |
 
 Verdict and case read APIs are outside this slice. An endpoint only becomes
@@ -260,9 +261,50 @@ note. This keeps the same `verdictId`. Do not resend with a new timestamp.
   called after the person's review action, not instead of it.
 - No change to Inbox or Reviews workflow, and no new page.
 - `0536` adds the outbox table. Deploy with a verified backup and a drain.
-- No critic score is read, averaged, or altered.
-- Issue summary sync, Cookbook reads, and recipe-change experiments are
-  later M2 slices. Do not call or render them as available yet.
+- Recording or delivering a verdict does not write a critic score.
+- Cookbook reads and recipe-change experiments are later M2 slices.
+
+## Issue summary sync
+
+Paperclip issue rows never call Langfuse. They serve a cached `score`
+and its source timestamp, `scoreAsOf`. `scoreSyncedAt` records when Paperclip
+cached the current value. If Langfuse is down or the latest finished run has no
+score yet, the row keeps the previous value and its timestamps. Before any score
+is known, these fields are null.
+
+The background worker looks up scores only for open-visibility board issues
+in the configured company. It skips private tasks, their descendants, and
+tasks in private projects. It uses each issue's latest finished, numbered
+run, even before a person has reviewed it. A new run in progress does not
+mask the last finished one. It checks the trace against that exact run before
+accepting a numeric critic score on the 0–10 scale, whether scored on the
+trace or an evaluator observation on that trace. Set
+`PAPERCLIP_M2_LANGFUSE_CRITIC_SCORE_NAME` to the critic's exact emitted name;
+the default is `paperclip.critic`. Categorical person verdicts and similarly
+named scores are not critic evidence.
+
+After a provider error, the worker waits one minute before another remote
+read. Local count repair continues during that pause.
+
+`sentBackCount` comes from durable Paperclip verdicts and includes pending
+delivery. Retrying a verdict does not increase the count again.
+`unreadCount` is `0` or `1` for the signed-in board viewer under Paperclip's
+existing unread rules. Do not share or persist it as a company-wide issue
+property. `includeReadState=true` requests it on list rows.
+
+Migration `0538` adds the cached issue fields. The worker does not move an
+issue or advance its ordinary `updatedAt` just because measurement data was
+checked or refreshed.
+
+The sync and outage tests use disposable Paperclip data and a fake provider:
+
+```sh
+pnpm exec vitest run server/src/services/m2-langfuse-issue-score.test.ts \
+  server/src/services/m2-issue-sync.test.ts \
+  server/src/services/m2-person-verdict-outbox.test.ts \
+  server/src/__tests__/issues-user-context.test.ts \
+  server/src/__tests__/issues-assignee-unread.test.ts
+```
 
 ## Add to cases
 

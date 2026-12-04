@@ -71,6 +71,7 @@ import { DELIVERY_QUEUES } from "./services/delivery-work-notifications.js";
 import { registerBudgetEnforcementWork, registerCostAccountingWork } from "./services/budget-enforcement-worker.js";
 import { registerConfiguredM2PersonVerdictDeliveryWork } from "./services/m2-person-verdict-outbox.js";
 import { registerConfiguredM2RecipeCaseDeliveryWork } from "./services/m2-recipe-case-outbox.js";
+import { registerConfiguredM2IssueSyncWork } from "./services/m2-issue-sync.js";
 import { startAgentRoomEngine } from "./services/agent-rooms.js";
 import { startChannelThreadEngine } from "./services/channel-thread-engine.js";
 import { startIssueAutoLabeler } from "./services/issue-auto-labels.js";
@@ -1553,6 +1554,12 @@ async function startServerWithDatabaseTeardown(
     canRun: () => !isWarmStandby() && !isIdleTaskDrainActive() && !heartbeatSchedulerStopped,
   });
   if (recipeCaseDelivery) server.on("close", () => { void recipeCaseDelivery.stop(); });
+  // Issue rows only ever serve a cached critic score. This worker is the sole
+  // Langfuse reader, scoped to the configured company's board tasks.
+  const issueScoreSync = registerConfiguredM2IssueSyncWork(db, deliveryWork, {
+    canRun: () => !isWarmStandby() && !isIdleTaskDrainActive() && !heartbeatSchedulerStopped,
+  });
+  if (issueScoreSync) server.on("close", () => { void issueScoreSync.stop(); });
   const personCommentWaitWorker = registerPersonCommentWaitWork(db, deliveryWork);
   server.on("close", personCommentWaitWorker.stop);
   skillSourceSync.start(deliveryWork);

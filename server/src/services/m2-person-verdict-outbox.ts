@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
-import { personVerdicts, type Db } from "@paperclipai/db";
+import { issues, personVerdicts, type Db } from "@paperclipai/db";
 import {
   isUuidLike,
   personVerdictInputSchema,
@@ -145,8 +145,11 @@ export async function recordM2PersonVerdict(
 
   const outcome = await db.transaction(async tx => {
     // Register intent before the write so a crash after commit still leaves a
-    // durable wake, never a verdict nobody looks at.
+    // durable wake, never a verdict nobody looks at. A new verdict is also the
+    // cheapest moment to refresh the issue's cached critic score; the score
+    // worker wakes on the same commit and performs the only Langfuse read.
     await notifyDeliveryWork(tx, DELIVERY_QUEUES.m2PersonVerdicts, `verdict:${id}`);
+    await notifyDeliveryWork(tx, DELIVERY_QUEUES.m2IssueSync, `issue:${run.issueId}`);
 
     const [inserted] = await tx.insert(personVerdicts).values({
       id,
@@ -169,6 +172,35 @@ export async function recordM2PersonVerdict(
       )).limit(1);
       if (!existing) throw new HttpError(409, "The verdict identity belongs to another company.");
       return { row: existing, inserted: false as const, publication: null };
+    }
+
+    // The durable row is the source of truth for the local sent-back count, so
+    // that count is useful even while Langfuse is unreachable. Only a newly
+    // inserted sent-back verdict increments it, and the issue row serializes
+    // concurrent submissions. The lower bound is the immutable count of stored
+    // sent-back verdicts, which repairs a stale counter without ever lowering
+    // one. The same write clears the score throttle so the new review is read
+    // promptly; it never changes the issue's status or `updatedAt`.
+    if (decision.value === "sent_back") {
+      await tx.update(issues).set({
+        scoreSyncCheckedAt: null,
+        sentBackCount: sql`greatest(${issues.sentBackCount} + 1, (
+          select count(*)::int from ${personVerdicts}
+          where ${personVerdicts.companyId} = ${run.companyId}
+            and ${personVerdicts.issueId} = ${run.issueId}
+            and ${personVerdicts.value} = 'sent_back'
+        ))`,
+      }).where(and(
+        eq(issues.id, run.issueId),
+        eq(issues.companyId, run.companyId),
+      ));
+    } else {
+      await tx.update(issues).set({
+        scoreSyncCheckedAt: null,
+      }).where(and(
+        eq(issues.id, run.issueId),
+        eq(issues.companyId, run.companyId),
+      ));
     }
 
     // One audit row, written atomically with the verdict, and only when the

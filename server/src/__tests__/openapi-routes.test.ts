@@ -1419,6 +1419,27 @@ describe("openapi routes", () => {
     expect(operation.description).toContain("save_api_response");
   });
 
+  it("documents local issue measurements and viewer-only unread state", () => {
+    const { spec } = loadSpecRoutes();
+    const list = spec.paths["/api/companies/{companyId}/issues"].get;
+    const detail = spec.paths["/api/issues/{id}"].get;
+    expect(list.parameters).toContainEqual(expect.objectContaining({
+      in: "query", name: "includeReadState", required: false,
+    }));
+    const listRow = list.responses["200"].content["application/json"].schema.items;
+    const detailRow = detail.responses["200"].content["application/json"].schema;
+    for (const row of [listRow, detailRow]) {
+      expect(row).toMatchObject({ properties: {
+        score: { type: "number", nullable: true },
+        scoreAsOf: { type: "string", format: "date-time", nullable: true },
+        scoreSyncedAt: { type: "string", format: "date-time", nullable: true },
+        sentBackCount: { type: "integer", minimum: 0 },
+        unreadCount: { type: "integer", minimum: 0, maximum: 1 },
+      } });
+      expect(row.required).not.toContain("unreadCount");
+    }
+  });
+
   it("documents the operator verdict contract for a numbered run", () => {
     const { spec } = loadSpecRoutes();
     const operation = spec.paths["/api/heartbeat-runs/{runId}/person-verdict"]?.post;

@@ -4676,13 +4676,21 @@ registry.registerPath({
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 429: r.tooManyRequests },
 });
 
+const localIssueMeasurementsSchema = z.object({
+  score: z.number().min(0).max(10).nullable(),
+  scoreAsOf: z.string().datetime().nullable(),
+  scoreSyncedAt: z.string().datetime().nullable(),
+  sentBackCount: z.number().int().nonnegative(),
+  unreadCount: z.number().int().min(0).max(1).optional(),
+}).passthrough();
+
 registry.registerPath({
   method: "get",
   path: "/api/companies/{companyId}/issues",
   tags: ["issues"],
   summary: "List issues in a company",
   description:
-    "Use view=index for collection membership/order without task bodies or diagnostic enrichment; view=rows enriches visible rows without task bodies. These responses include listProjection and cannot stand in for a full issue. view=compact retains the board row compatibility contract. The default response remains the broad compatibility contract. All projections enforce company and task access. Results are paged: limit defaults to 500 (maximum 1000) and offset to 0. For actors who can read the whole company's task list, every page sets X-Paperclip-Has-More (true when more results exist) and X-Paperclip-Limit; a capped page also sets X-Paperclip-Next-Offset, or X-Paperclip-Next-After-Id for sortField=id&sortDir=asc cursor paging (not with oneChildPerParent). Actors whose rows are filtered by task access, such as low-trust agents, get no pagination headers. Agent call_api results carry these as pagination.hasMore/nextOffset/nextAfterId. A page whose hasMore is true is not the complete list: repeat the request with the same filters and the next offset or afterId until hasMore is false.",
+    "Use view=index for collection membership/order without task bodies or diagnostic enrichment; view=rows enriches visible rows without task bodies. These responses include listProjection and cannot stand in for a full issue. view=compact retains the board row compatibility contract. The default response remains the broad compatibility contract. All projections enforce company and task access. Results are paged: limit defaults to 500 (maximum 1000) and offset to 0. For actors who can read the whole company's task list, every page sets X-Paperclip-Has-More (true when more results exist) and X-Paperclip-Limit; a capped page also sets X-Paperclip-Next-Offset, or X-Paperclip-Next-After-Id for sortField=id&sortDir=asc cursor paging (not with oneChildPerParent). Actors whose rows are filtered by task access, such as low-trust agents, get no pagination headers. Agent call_api results carry these as pagination.hasMore/nextOffset/nextAfterId. A page whose hasMore is true is not the complete list: repeat the request with the same filters and the next offset or afterId until hasMore is false. Score, scoreAsOf, scoreSyncedAt and sentBackCount are local issue measurements; the request never queries Langfuse.",
   request: {
     params: z.object({ companyId: z.string() }),
     query: z.object({
@@ -4690,6 +4698,7 @@ registry.registerPath({
       ids: z.string().optional().describe("One to 100 comma-separated task UUIDs; requires index or rows without attention."),
       parentIds: z.string().optional().describe("One to 100 comma-separated parent UUIDs; requires index or rows without attention."),
       oneChildPerParent: z.boolean().optional().describe("Return at most one readable child per parent; requires view=index and parentIds."),
+      includeReadState: z.enum(["true", "false"]).optional().describe("Board only when true. Includes the current viewer's unreadCount (0 for read, 1 for unread)."),
       limit: z.number().int().min(1).max(1000).optional().describe("Page size; defaults to 500, at most 1000. Check X-Paperclip-Has-More (call_api: pagination.hasMore) for more results."),
       offset: z.number().int().min(0).optional().describe("Rows to skip; use X-Paperclip-Next-Offset (call_api: pagination.nextOffset) from the previous page."),
       sortField: z.enum(["updated", "created", "id"]).optional(),
@@ -4698,9 +4707,10 @@ registry.registerPath({
     }).passthrough(),
   },
   responses: {
-    200: r.ok(),
+    200: r.ok(z.array(localIssueMeasurementsSchema)),
     304: { description: "Not Modified" },
     401: r.unauthorized,
+    403: r.forbidden,
   },
 });
 
@@ -4766,8 +4776,9 @@ registry.registerPath({
   path: "/api/issues/{id}",
   tags: ["issues"],
   summary: "Get an issue",
+  description: "Includes the last known critic score and timestamps plus sentBackCount from Paperclip. For a signed-in board viewer, unreadCount is the personal unread-issue indicator (0 or 1). This request does not call Langfuse.",
   request: { params: z.object({ id: z.string() }), query: z.object({ view: z.literal("core").optional().describe("Task fields with saved document and work-product cards, without recovery or related-task enrichment and without provider refresh.") }) },
-  responses: { 200: r.ok(), 401: r.unauthorized, 404: r.notFound },
+  responses: { 200: r.ok(localIssueMeasurementsSchema), 401: r.unauthorized, 404: r.notFound },
 });
 
 registry.registerPath({

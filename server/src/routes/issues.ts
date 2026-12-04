@@ -3069,8 +3069,10 @@ class AutoApprovalIssueMissingError extends Error {
   }
 }
 
-function issueWithoutRunCounter<T extends { id: string; runCounter?: unknown }>(issue: T): Omit<T, "runCounter"> {
-  const { runCounter: _runCounter, ...response } = issue;
+function issueWithoutRunCounter<T extends { id: string; runCounter?: unknown; scoreSyncCheckedAt?: unknown }>(
+  issue: T,
+): Omit<T, "runCounter" | "scoreSyncCheckedAt"> {
+  const { runCounter: _runCounter, scoreSyncCheckedAt: _scoreSyncCheckedAt, ...response } = issue;
   return response;
 }
 
@@ -3102,6 +3104,10 @@ function toCompactIssue(issue: any): CompactIssue {
     createdByUserId: issue.createdByUserId,
     issueNumber: issue.issueNumber,
     identifier: issue.identifier,
+    score: issue.score ?? null,
+    scoreAsOf: issue.scoreAsOf ?? null,
+    scoreSyncedAt: issue.scoreSyncedAt ?? null,
+    sentBackCount: issue.sentBackCount ?? 0,
     recipeId: issue.recipeId ?? null,
     recipeVersion: issue.recipeVersion ?? null,
     originKind: issue.originKind,
@@ -3145,6 +3151,9 @@ function toCompactIssue(issue: any): CompactIssue {
       : {}),
     ...(issue.isUnreadForMe !== undefined
       ? { isUnreadForMe: issue.isUnreadForMe }
+      : {}),
+    ...(issue.unreadCount !== undefined
+      ? { unreadCount: issue.unreadCount }
       : {}),
     ...(issue.isArchivedForMe !== undefined
       ? { isArchivedForMe: issue.isArchivedForMe }
@@ -8840,6 +8849,10 @@ export function issueRoutes(
       res.status(403).json({ error: "includeReadState requires board authentication" });
       return;
     }
+    if (includeReadState && !req.actor.userId) {
+      res.status(403).json({ error: "includeReadState requires a signed-in board user" });
+      return;
+    }
     const assigneeUserId =
       assigneeUserFilterRaw === "me" && req.actor.type === "board"
         ? req.actor.userId
@@ -9095,7 +9108,7 @@ export function issueRoutes(
         ? { mode: inboxArchive, userId: req.actor.userId }
         : undefined,
       unreadForUserId,
-      readStateForUserId: includeReadState ? getActorInfo(req).actorId : undefined,
+      readStateForUserId: includeReadState ? req.actor.userId : undefined,
       projectId: uuidFilters.projectId,
       workspaceId: uuidFilters.workspaceId,
       executionWorkspaceId: uuidFilters.executionWorkspaceId,
@@ -9153,7 +9166,9 @@ export function issueRoutes(
       requestKey,
       // The new collection projections must reflect read/archive/undo mutations
       // immediately. Keep in-flight coalescing and ETags, without a stale TTL body.
-      allowTtlCache: view === "compact" && !inboxArchive,
+      // Read state must reflect read/undo mutations immediately, even in the
+      // legacy compact projection.
+      allowTtlCache: view === "compact" && !inboxArchive && !includeReadState,
       diagnostics: opts.issueListDiagnostics,
       compute: async () => {
         return prepareIssueListForActor(req, companyId, listFilters, view, { reportPagination: true, includeCostPricing: includeCostPricing === true });
@@ -9967,14 +9982,29 @@ export function issueRoutes(
     );
     if (!issue) return;
     if (!(await timing.time("authorization", () => assertIssueReadAllowed(req, res, issue, { allowBreakGlass: true, finalForAgents: true })))) return;
+    // Detail read state is viewer-only. Agents and anonymous callers get no
+    // unread indicator; they never inherit another user's read receipt. Start
+    // the read only inside a branch that awaits it, so a fast failure cannot
+    // surface as an unhandled rejection while later enrichment runs.
+    const readViewerUnreadCount = (): Promise<number | undefined> =>
+      req.actor.type === "board" && req.actor.userId
+        ? svc.isUnreadForUser(issue.companyId, req.actor.userId!, issue.id)
+            .then((unread) => (unread ? 1 : 0))
+        : Promise.resolve(undefined);
     // Saved cards are structural conversation data. Include their local
     // projection before first paint, independently of slow recovery, workspace
     // and related-task enrichment. This never refreshes external providers.
     if (req.query.view === "core") {
-      const core = await readIssueCore(issue, timing.time);
+      const [core, unreadCount] = await Promise.all([
+        readIssueCore(issue, timing.time),
+        readViewerUnreadCount(),
+      ]);
       await recordAgentChildTaskRead(db, req, issue);
       res.setHeader("Server-Timing", timing.header());
-      res.json(core);
+      res.json({
+        ...core,
+        ...(unreadCount !== undefined ? { unreadCount } : {}),
+      });
       return;
     }
     const inboxArchiveFieldsPromise =
@@ -9998,6 +10028,7 @@ export function issueRoutes(
       currentExecutionWorkspace,
       workProducts,
       createdFrom,
+      unreadCount,
     ] = await Promise.all([
       timing.time("project_goal", () => resolveIssueProjectAndGoal(issue, { workspaceProvider: false })),
       timing.time("ancestors", () => svc.getAncestors(issue.id, { parentId: issue.parentId })),
@@ -10021,6 +10052,7 @@ export function issueRoutes(
         : Promise.resolve(null)),
       timing.time("work_products", () => workProductsSvc.listForIssue(issue.id)),
       timing.time("created_from", () => resolveVisibleIssueCreationSource(req, issue)),
+      readViewerUnreadCount(),
     ]);
     const [recoveryActionsByRelationIssue, revalidatedActiveRecoveryAction, mentionedProjects, stalledDependencies] = await Promise.all([
       timing.time("relation_recovery", () => relationRecoveryActionMap(recoveryActionsSvc, issue.companyId, relations)),
@@ -10058,6 +10090,7 @@ export function issueRoutes(
     res.setHeader("Server-Timing", timing.header());
     res.json({
       ...issueWithoutRunCounter(issue),
+      ...(unreadCount !== undefined ? { unreadCount } : {}),
       ...inboxArchiveFields,
       goalId: goal?.id ?? issue.goalId,
       ancestors,
@@ -11176,8 +11209,8 @@ export function issueRoutes(
       if (result.replayed) {
         res.json({
           issue: "workspaceRepairOnly" in result
-            ? { ...result.issue, activeRecoveryAction: await recoveryActionsSvc.getActiveForIssue(result.issue.companyId, result.issue.id) }
-            : result.issue,
+            ? { ...issueWithoutRunCounter(result.issue), activeRecoveryAction: await recoveryActionsSvc.getActiveForIssue(result.issue.companyId, result.issue.id) }
+            : issueWithoutRunCounter(result.issue),
           recoveryAction: result.recoveryAction,
         });
         return;
@@ -11286,7 +11319,7 @@ export function issueRoutes(
 
       res.json({
         issue: {
-          ...result.issue,
+          ...issueWithoutRunCounter(result.issue),
           activeRecoveryAction: "workspaceRepairOnly" in result
             ? await recoveryActionsSvc.getActiveForIssue(result.issue.companyId, result.issue.id)
             : null,
@@ -13782,7 +13815,7 @@ export function issueRoutes(
       const referenceSummary = await issueReferencesSvc.listIssueReferenceSummary(issue.id);
       const visibleReferenceSummary = await redactIssueReferenceEdges(req, companyId, referenceSummary);
         res.status(200).json({
-          ...issue,
+          ...issueWithoutRunCounter(issue),
           deduplicated: true,
           deduplicationReason,
         relatedWork: visibleReferenceSummary,
