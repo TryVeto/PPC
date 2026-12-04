@@ -328,6 +328,7 @@ function resultItemFromTurn(
         .find(
           (value) =>
             text(value.type) === "agentMessage" &&
+            (value as Record<PropertyKey, unknown>)[RUNNERD_CANONICAL_ITEM] !== true &&
             !(state.result !== null && state.resultTurnId === text(turn.id)
               && (value as Record<PropertyKey, unknown>)[RUNNERD_CODEX_TERMINAL_FALLBACK] === true) &&
             isRetainableCodexPayload(value.text) &&

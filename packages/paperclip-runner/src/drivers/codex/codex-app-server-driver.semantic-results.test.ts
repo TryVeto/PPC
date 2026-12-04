@@ -915,12 +915,20 @@ describe("Codex app-server Codex driver", () => {
       turn: {
         id: "turn-1",
         status: "completed",
-        items: scenario === "terminal replay of runner fallback" ? [{
-          [RUNNERD_CODEX_TERMINAL_FALLBACK]: true,
-          id: "runner-result-1",
-          type: "agentMessage",
-          text: JSON.stringify(result),
-        }] : [],
+        items: scenario === "terminal replay of runner fallback" ? [
+          {
+            [RUNNERD_CANONICAL_ITEM]: true,
+            id: "older-assistant-message",
+            type: "agentMessage",
+            text: JSON.stringify(result),
+          },
+          {
+            [RUNNERD_CODEX_TERMINAL_FALLBACK]: true,
+            id: "runner-result-1",
+            type: "agentMessage",
+            text: JSON.stringify(blocked),
+          },
+        ] : [],
       },
     });
     const events = await collectUntilTerminal(session.events());
