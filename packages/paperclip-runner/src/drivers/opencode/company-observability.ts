@@ -10,6 +10,14 @@ interface Turn {
   joinContext: OpenCodeRunJoinContext | null;
 }
 
+/** Provider-reported identity for the exact turn that issued the response. */
+export interface OpenCodeObservedUpstream {
+  runId: string;
+  turnId: string;
+  observedModel: string | null;
+  observedProvider: string | null;
+}
+
 /** The five join values the controller projects for one OpenCode turn. */
 export interface OpenCodeRunJoinContext {
   issueKey: string;
@@ -158,6 +166,16 @@ export function createOpenCodeCompanyObservability(input: {
     while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
     return bytes.subarray(0, end).toString("utf8");
   };
+  // Observed identity is an identifier, not free text: provider-reported model
+  // IDs and vendor names only, and never a redacted or secret-bearing value.
+  const observedIdentifier = (value: unknown, kind: "model" | "provider"): string | null => {
+    if (typeof value !== "string") return null;
+    const text = value.trim();
+    const syntax = kind === "model" ? /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,239}$/ : /^[A-Za-z0-9][A-Za-z0-9 ._:/@+-]{0,239}$/;
+    if (!syntax.test(text) || /redacted/i.test(text) || text.includes("***")) return null;
+    for (const secret of input.sensitiveValues) if (secret && text.includes(secret)) return null;
+    return text;
+  };
   const pending = new Set<Promise<void>>();
   let current: Turn | undefined;
   let closed = false;
@@ -283,6 +301,26 @@ export function createOpenCodeCompanyObservability(input: {
         } else turn.truncated = true;
       }
       if (["turn.completed", "turn.failed", "turn.cancelled", "turn.interrupted"].includes(event.eventType)) finish(event.eventType !== "turn.completed", time);
+    },
+    /**
+     * Attach the provider's own model and vendor to the exact turn whose request
+     * produced the response. A late response for an earlier turn, or one from a
+     * warm reattach, no longer matches `current` and is dropped. Unknown values
+     * stay absent; the configured request model and usage accounting are untouched.
+     */
+    observeUpstreamServed(identity: OpenCodeObservedUpstream): void {
+      if (closed) return;
+      const turn = current;
+      if (!turn || turn.runId !== identity.runId || turn.turnId !== identity.turnId) return;
+      const observedProvider = observedIdentifier(identity.observedProvider, "provider");
+      const observedModel = observedIdentifier(identity.observedModel, "model");
+      if (observedProvider === null && observedModel === null) return;
+      // The current response replaces the previous pair. Never attach a
+      // vendor that only appeared on a different response to this model.
+      delete turn.root.attributes["langfuse.trace.metadata.observedProvider"];
+      delete turn.root.attributes["langfuse.trace.metadata.observedModel"];
+      if (observedProvider !== null) turn.root.attributes["langfuse.trace.metadata.observedProvider"] = observedProvider;
+      if (observedModel !== null) turn.root.attributes["langfuse.trace.metadata.observedModel"] = observedModel;
     },
     async close() {
       if (closed) return;

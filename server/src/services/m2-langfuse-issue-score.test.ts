@@ -177,6 +177,30 @@ describe("M2 issue critic score reader", () => {
     expect(new URL(calls[0]!.url).pathname).toBe("/api/public/v2/observations");
   });
 
+  it("reads the score after an earlier read found no indexed trace", async () => {
+    // Langfuse indexes asynchronously. A read that lands before the trace does
+    // not stick: the same reader must return the score on its next call.
+    const phases: Array<() => Response> = [
+      () => page([]),
+      () => page([observation()]),
+      () => page([score()]),
+    ];
+    const { fetchImpl, calls } = harness(() => phases.shift()!());
+
+    const reader = createM2IssueScoreReader(env, fetchImpl);
+    await expect(reader.readScore(run)).resolves.toBeNull();
+    await expect(reader.readScore(run)).resolves.toEqual({
+      score: 7.5,
+      scoreAsOf: new Date("2026-12-03T12:30:00.000Z"),
+    });
+
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
+      "/api/public/v2/observations",
+      "/api/public/v2/observations",
+      "/api/public/v3/scores",
+    ]);
+  });
+
   it("returns null when the trace has no critic score", async () => {
     const { fetchImpl, calls } = happyHarness([]);
 

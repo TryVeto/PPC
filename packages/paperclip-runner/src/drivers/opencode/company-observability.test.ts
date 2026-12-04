@@ -280,3 +280,79 @@ it("never reads join identity from submitted model text", async () => {
   await observer.close();
   expect(JSON.stringify(bodies)).not.toContain("langfuse");
 });
+
+const observed = (overrides: Record<string, unknown> = {}) => ({
+  runId: "run-one", turnId: "turn-run-one", observedModel: "deepseek-v4.1-flash", observedProvider: null, ...overrides,
+});
+it("records a model-only observed identity on the exact run root without changing the request model or usage", async () => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted"));
+  observer.observeUpstreamServed(observed());
+  observer.observe(event("item.completed", { kind: "usage", usageMessageId: "message", usage: { input: 1, output: 2 } }));
+  observer.observe(event("turn.completed"));
+  await observer.close();
+  const spans = bodies[0].resourceSpans[0].scopeSpans[0].spans;
+  const root = spanAttributes(spans[0]);
+  expect(root).toMatchObject({
+    "gen_ai.request.model": "openrouter/test-model",
+    "langfuse.trace.metadata.observedModel": "deepseek-v4.1-flash",
+  });
+  // No vendor was asserted, so the gateway name is not substituted.
+  expect(root).not.toHaveProperty("langfuse.trace.metadata.observedProvider");
+  expect(spanAttributes(spans[1])).toMatchObject({ "gen_ai.usage.input_tokens": 1, "gen_ai.usage.output_tokens": 2 });
+  expect(spanAttributes(spans[1])).not.toHaveProperty("langfuse.trace.metadata.observedModel");
+});
+it("does not pair a model with the serving vendor from an earlier response", async () => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted"));
+  observer.observeUpstreamServed(observed({ observedModel: "old-model", observedProvider: "Novita" }));
+  observer.observeUpstreamServed(observed({ observedModel: "new-model" }));
+  observer.observe(event("turn.completed"));
+  await observer.close();
+  const root = spanAttributes(bodies[0].resourceSpans[0].scopeSpans[0].spans[0]);
+  expect(root["langfuse.trace.metadata.observedModel"]).toBe("new-model");
+  expect(root).not.toHaveProperty("langfuse.trace.metadata.observedProvider");
+});
+
+it("drops an observed identity from another run, another turn, or a turn that already finished", async () => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted", {}, "run-one"));
+  observer.observeUpstreamServed(observed({ runId: "run-other" }));
+  observer.observeUpstreamServed(observed({ turnId: "turn-run-other" }));
+  observer.observe(event("turn.completed", {}, "run-one"));
+  observer.observeUpstreamServed(observed({ observedModel: "late/model" }));
+  observer.observe(event("turn.submitted", {}, "run-two"));
+  observer.observeUpstreamServed(observed({ observedModel: "late/model" }));
+  observer.observe(event("turn.completed", {}, "run-two"));
+  await observer.close();
+  expect(JSON.stringify(bodies)).not.toContain("langfuse.trace.metadata.observed");
+});
+it.each([
+  { model: "paperclip/deepseek-v***REDACTED***.1-flash", provider: null, expected: {} },
+  { model: "[REDACTED]", provider: "Novita", expected: { "langfuse.trace.metadata.observedProvider": "Novita" } },
+  { model: "deepseek-v4.1-flash", provider: "provider-secret", expected: { "langfuse.trace.metadata.observedModel": "deepseek-v4.1-flash" } },
+  { model: "deepseek v4.1 flash", provider: "Novita", expected: { "langfuse.trace.metadata.observedProvider": "Novita" } },
+  { model: "deepseek-v4.1-flash", provider: "Novita!", expected: { "langfuse.trace.metadata.observedModel": "deepseek-v4.1-flash" } },
+])("drops only the unsafe observed identifier in %j", async ({ model, provider, expected }) => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted"));
+  observer.observeUpstreamServed(observed({ observedModel: model, observedProvider: provider }));
+  observer.observe(event("turn.completed"));
+  await observer.close();
+  const root = spanAttributes(bodies[0].resourceSpans[0].scopeSpans[0].spans[0]);
+  expect(root).toMatchObject(expected);
+  for (const key of ["langfuse.trace.metadata.observedModel", "langfuse.trace.metadata.observedProvider"])
+    if (!Object.hasOwn(expected, key)) expect(root).not.toHaveProperty(key);
+});
+it("drops an observed identity that overlaps the provider key", async () => {
+  const bodies: any[] = [];
+  const apiKey = "sk-or-v1-provider-key-canary";
+  const observer = createOpenCodeCompanyObservability({ environment, model: "openrouter/test-model", sensitiveValues: [apiKey],
+    fetch: async (_url, init) => { bodies.push(JSON.parse(String(init?.body))); return new Response("{}"); } })!;
+  observer.observe(event("turn.submitted"));
+  observer.observeUpstreamServed(observed({ observedModel: apiKey, observedProvider: apiKey }));
+  observer.observe(event("turn.completed"));
+  await observer.close();
+  expect(JSON.stringify(bodies)).not.toContain(apiKey);
+  expect(JSON.stringify(bodies)).not.toContain("langfuse.trace.metadata.observed");
+});

@@ -148,6 +148,58 @@ stable tiebreak. A match requires all of:
 Any mismatch means no trace, and no score. A child observation or another run's
 trace is never a fallback.
 
+### Read a trace from a run UUID without saving a verdict
+
+1. On the Paperclip instance that ran the task, fetch
+   `GET /api/heartbeat-runs/{runId}`. Take `id`, `companyId`, `issueId`,
+   `issueKey`, `runNumber`, `agentId`, `recipeId`, and `recipeVersion` from
+   that response. For the escrow qualification, check the pre-wake
+   `GET /api/issues/{issueId}` and terminal run both show
+   `escrow-prospect-pack`, integer `3`.
+2. With the Langfuse project key, send the following URL-encoded parameters
+   to `GET /api/public/v2/observations`. Replace the placeholders from the
+   run response:
+
+   ```text
+   sessionId={issueKey}
+   isRootObservation=true
+   fields=basic,metadata,trace_context
+   limit=100
+   filter=[{"type":"stringObject","column":"metadata","key":"attributes.paperclip.run.id","operator":"=","value":"{runId}"},{"type":"stringObject","column":"metadata","key":"attributes.paperclip.company.id","operator":"=","value":"{companyId}"}]
+   ```
+
+3. Pass each returned cursor as `cursor` (the engine caps this at 20 pages
+   and 2,000 observations) and independently recheck the complete join
+   above. Pick the latest matching root by
+   `startTime`, then descending observation ID, then descending trace ID.
+   Use that root's `traceId`, not its observation ID. Check its recipe
+   metadata against the run's pin for qualification. A healthy empty lookup
+   immediately after termination can mean indexing is still pending. The dev
+   checker retries the same query after 1, 2, 4, then up to 8 seconds between
+   attempts, with a 120-second cap that includes requests. It never falls
+   back to a different run in the session. Cookbook rechecks on the next
+   request; issue-score sync keeps the existing score and rechecks on the
+   next five-minute refresh. Neither production read waits for indexing.
+
+Check attachments separately with `GET /api/issues/{issueId}/attachments`:
+only rows whose `originatingRunId` equals the terminal run count as that run's
+artifacts. Verify their bytes and hashes separately. Requested model is not
+proof of the actual provider/model. Use observed provider or generation
+evidence, and keep unknown usage and unpriced cost distinct from measured zero.
+
+For the escrow recipe's `evidence.json`, use the terminal run UUID as
+`runs[].receiptId`, the persisted ordinal as `runs[].runNumber`, and the exact
+Langfuse root's `traceId`. Verify the issue pin before the wake separately.
+Use `startedAt`, `finishedAt`, and `agentId` from the run, and retain
+`cachedInputTokens` as well as uncached `inputTokens` when
+`rawInputIncludesCached` is false. Do not turn a null `costUsd` or an unpriced
+cost status into zero. Attachments are matched by `originatingRunId`; verify
+the asset bytes against the returned hash outside the trace lookup. On a
+new native OpenCode run with a managed provider route, read `observedModel`
+and `observedProvider` from the exact root's Langfuse metadata. These are
+reported by the provider response, not copied from the configured route.
+If the vendor is absent, record it as unknown. Older traces are not backfilled.
+
 ## Score write
 
 ```

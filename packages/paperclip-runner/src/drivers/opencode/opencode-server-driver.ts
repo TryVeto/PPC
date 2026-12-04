@@ -414,7 +414,9 @@ export class OpenCodeServerDriver implements HarnessDriver {
           cwd,
           trace,
           onRejectedCall: (call, error) => session?.observeRejectedToolCall(call, error),
-          onUpstreamServed: (served) => session?.observeUpstreamServed(served),
+          onObservedUpstream: (served, turn) => session?.observeObservedUpstream(served, turn),
+          onUpstreamServed: (served, turn) => session?.observeUpstreamServed(served, turn),
+          beginUpstreamRequest: () => session?.upstreamTurnIdentity() ?? null,
           dispatch: (call) => {
             if (session === null)
               throw new Error("OpenCode session is not ready for tool calls");
@@ -502,6 +504,12 @@ export interface OpenCodeTurnStartInput {
   reasoningMode?: OpenCodeReasoningMode;
   /** Per-turn controller projection; absent or null clears the previous value. */
   runJoinContext?: OpenCodeRunJoinContext | null;
+}
+
+/** The turn a provider request was issued for, captured when the request starts. */
+interface UpstreamTurnIdentity {
+  runId: string;
+  turnId: string;
 }
 
 /**
@@ -739,7 +747,7 @@ class OpenCodeHarnessSession implements HarnessSession {
     this.#outputLimitedMessageIds.clear();
     this.#upstreamServed = null;
     if (this.#usage) {
-      const { upstreamProvider: _upstreamProvider, providerRequestId: _providerRequestId, ...usage } = this.#usage;
+      const { upstreamProvider: _upstreamProvider, providerRequestId: _providerRequestId, observedModel: _observedModel, ...usage } = this.#usage;
       this.#usage = usage;
     }
     // `#terminalTurns` clears here for its own persisted-snapshot bookkeeping.
@@ -1262,8 +1270,35 @@ class OpenCodeHarnessSession implements HarnessSession {
     );
   }
 
-  observeUpstreamServed(served: UpstreamServed | null): void {
-    if (!this.#closed) this.#upstreamServed = served;
+  /**
+   * Bind a provider request to the turn that was active when it started, so a
+   * response that lands after a later turn or a warm reattach is never attributed
+   * to the wrong turn.
+   */
+  upstreamTurnIdentity(): UpstreamTurnIdentity | null {
+    const turnId = this.#activeTurnId;
+    return !this.#closed && turnId ? { runId: this.#runId, turnId } : null;
+  }
+
+  /**
+   * Trace-only early observation from the tap. It never touches usage, so a
+   * next request already in flight cannot overwrite the finished call's host.
+   */
+  observeObservedUpstream(served: UpstreamServed, turn: UpstreamTurnIdentity | null): void {
+    if (this.#closed) return;
+    if (!turn || turn.runId !== this.#runId || turn.turnId !== this.#activeTurnId) return;
+    this.#companyObservability?.observeUpstreamServed({
+      runId: turn.runId, turnId: turn.turnId,
+      observedModel: served.observedModel, observedProvider: served.upstreamProvider,
+    });
+  }
+
+  observeUpstreamServed(served: UpstreamServed | null, turn: UpstreamTurnIdentity | null): void {
+    if (this.#closed) return;
+    // A response that started in an earlier turn or run must not update this
+    // turn's usage either, even though the trace observer would drop it.
+    if (turn && (turn.runId !== this.#runId || turn.turnId !== this.#activeTurnId)) return;
+    this.#upstreamServed = served;
   }
 
   observeRejectedToolCall(call: { tool: string; callId: string; arguments: unknown }, error: string): void {
@@ -2030,7 +2065,14 @@ class OpenCodeHarnessSession implements HarnessSession {
           driverVersion: this.#runtime.version,
         });
         const usageFingerprint = canonicalJson(measuredUsage);
-        this.#usage = this.#upstreamServed ? { ...measuredUsage, ...this.#upstreamServed } : measuredUsage;
+        // Observed provider/request id still annotate usage, but the observed
+        // model is trace metadata only: no usage accounting or schema expansion.
+        const served = this.#upstreamServed;
+        this.#usage = served
+          ? { ...measuredUsage,
+              ...(served.upstreamProvider !== null ? { upstreamProvider: served.upstreamProvider } : {}),
+              ...(served.providerRequestId !== null ? { providerRequestId: served.providerRequestId } : {}) }
+          : measuredUsage;
         const hasMeaningfulUsage =
           hasPositiveNumber(tokens) ||
           (typeof info.cost === "number" && info.cost > 0);
@@ -2554,7 +2596,7 @@ class OpenCodeHarnessSession implements HarnessSession {
 }
 
 /** Retain the reusable gateway key in the runner; the harness gets a session-scoped capability. */
-async function startOpenCodeProviderProxy(baseUrl: string, key: string, model: string, environment: NodeJS.ProcessEnv, onServed?: (served: UpstreamServed | null) => void, secretValues: readonly string[] = []) {
+async function startOpenCodeProviderProxy(baseUrl: string, key: string, model: string, environment: NodeJS.ProcessEnv, onServed?: (served: UpstreamServed | null, turn: UpstreamTurnIdentity | null) => void, secretValues: readonly string[] = [], beginRequest?: () => UpstreamTurnIdentity | null, onObserved?: (served: UpstreamServed, turn: UpstreamTurnIdentity | null) => void) {
   const upstreamUrl = new URL(`${baseUrl.replace(/\/+$/, "")}/chat/completions`);
   const token = randomBytes(32).toString("base64url");
   // Agent-local settings keep one runtime's transport configuration out of other sessions.
@@ -2588,6 +2630,10 @@ async function startOpenCodeProviderProxy(baseUrl: string, key: string, model: s
         response.writeHead(404).end();
         return;
       }
+      // Capture the owning turn before reading the request: if the response lands
+      // after this turn ends and a later turn or run starts, it stays attributed
+      // to the turn that issued it and is dropped by the exact observer.
+      const requestTurn = beginRequest?.() ?? null;
       const chunks: Buffer[] = [];
       let bytes = 0;
       for await (const chunk of request) {
@@ -2616,6 +2662,12 @@ async function startOpenCodeProviderProxy(baseUrl: string, key: string, model: s
         if (redacted) body = redacted;
       }
       let served: UpstreamServed | null = null;
+      // The tap reads identity before forwarding bytes; that observation is
+      // trace-only. Usage is still committed once, at pipeline completion.
+      const record = (value: UpstreamServed) => {
+        served = value;
+        try { onObserved?.(value, requestTurn); } catch { /* Recording never affects the response. */ }
+      };
       try {
         const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
           const outgoing = (upstreamUrl.protocol === "https:" ? requestHttps : requestHttp)(upstreamUrl, {
@@ -2639,12 +2691,12 @@ async function startOpenCodeProviderProxy(baseUrl: string, key: string, model: s
           if (typeof value === "string") headers[name] = value;
         }
         response.writeHead(status, headers);
-        if (onServed && status >= 200 && status < 300) {
+        if ((onServed || onObserved) && status >= 200 && status < 300) {
           await pipeline(upstream, createUpstreamServedTap({ contentType: headers["content-type"], contentEncoding: headers["content-encoding"],
-            onServed: value => { served = value; } }), response);
+            onServed: record }), response);
         } else await pipeline(upstream, response);
       } finally {
-        try { onServed?.(served); } catch { /* Recording never affects the response. */ }
+        try { onServed?.(served, requestTurn); } catch { /* Recording never affects the response. */ }
       }
     })().catch(() => {
       if (!response.headersSent) response.writeHead(502).end("Provider request failed");
@@ -2680,7 +2732,9 @@ async function startRuntime(input: {
   cwd: string;
   trace: ProviderTraceFileSink | null;
   onRejectedCall?: OpenCodeMcpBridgeOptions["onRejectedCall"];
-  onUpstreamServed?: (served: UpstreamServed | null) => void;
+  onObservedUpstream?: (served: UpstreamServed, turn: UpstreamTurnIdentity | null) => void;
+  onUpstreamServed?: (served: UpstreamServed | null, turn: UpstreamTurnIdentity | null) => void;
+  beginUpstreamRequest?: () => UpstreamTurnIdentity | null;
   dispatch: (call: {
     tool: string;
     callId: string;
@@ -2782,7 +2836,7 @@ async function startRuntime(input: {
       ? { baseUrl: input.options.environment.PAPERCLIP_AI_PROVIDER_URL, key: input.options.environment.PAPERCLIP_AI_PROVIDER_KEY ?? "" }
       : null;
   const providerProxy = providerRoute
-    ? await startOpenCodeProviderProxy(providerRoute.baseUrl, providerRoute.key, providerModelId, providerEnvironment, input.onUpstreamServed, outputCustody?.values ?? []).catch(async error => {
+    ? await startOpenCodeProviderProxy(providerRoute.baseUrl, providerRoute.key, providerModelId, providerEnvironment, input.onUpstreamServed, outputCustody?.values ?? [], input.beginUpstreamRequest, input.onObservedUpstream).catch(async error => {
         await bridge.close().catch(() => {});
         await removeIsolatedHome(isolatedHome).catch(() => {});
         throw error;

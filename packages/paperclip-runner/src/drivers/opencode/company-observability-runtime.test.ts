@@ -26,7 +26,7 @@ it.skipIf(!enabled).each([true, false])("exports the current request through ins
     modelRequests.push(Buffer.concat(chunks).toString());
     response.writeHead(200, { "Content-Type": "text/event-stream" });
     for (const [delta, finish_reason] of [[{ role: "assistant", content: "observability-runtime-answer" }, null], [{}, "stop"]]) {
-      response.write(`data: ${JSON.stringify({ id: "chatcmpl-local", object: "chat.completion.chunk", created: 1, model: "qualification", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+      response.write(`data: ${JSON.stringify({ id: "chatcmpl-local", object: "chat.completion.chunk", created: 1, model: "fixture/served-revision", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
     }
     response.end("data: [DONE]\n\n");
   });
@@ -64,6 +64,9 @@ it.skipIf(!enabled).each([true, false])("exports the current request through ins
     expect(exports).toHaveLength(1);
     const attrs = Object.fromEntries(exports[0].resourceSpans[0].scopeSpans[0].spans[0].attributes.map((a: any) => [a.key, a.value.stringValue ?? a.value.boolValue]));
     expect(attrs["braintrust.output"]).toBe("observability-runtime-answer");
+    expect(attrs["gen_ai.request.model"]).toBe("paperclip/qualification");
+    expect(attrs["langfuse.trace.metadata.observedModel"]).toBe("fixture/served-revision");
+    expect(attrs).not.toHaveProperty("langfuse.trace.metadata.observedProvider");
     if (capture) {
       expect(attrs["braintrust.input"]).toContain("current-runtime-request-canary");
       expect(attrs["braintrust.input"]).not.toContain("old history");

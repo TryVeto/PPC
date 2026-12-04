@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -199,6 +199,82 @@ describe("opencode remote environment diagnostics", () => {
     expect(discoverOpenCodeModels).toHaveBeenCalledOnce();
     expect(ensureOpenCodeModelConfiguredAndAvailable).toHaveBeenCalledOnce();
     expect(runAdapterExecutionTargetProcess).toHaveBeenCalledOnce();
+  });
+
+  it("does not inherit the host OpenCode config for a native probe", async () => {
+    vi.stubEnv("OPENCODE_CONFIG", "/host/unrelated.json");
+    vi.stubEnv("OPENCODE_CONFIG_DIR", "/host/unrelated");
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", JSON.stringify({ hostInlineMarker: true }));
+    const hostConfigDir = path.join(configHome, "opencode");
+    await mkdir(hostConfigDir, { recursive: true });
+    await writeFile(
+      path.join(hostConfigDir, "opencode.json"),
+      JSON.stringify({ paperclipHostMarker: true }),
+      "utf8",
+    );
+    const successfulProbe = await runAdapterExecutionTargetProcess.getMockImplementation()!();
+    let runtimeConfig: Record<string, unknown> | null = null;
+    runAdapterExecutionTargetProcess.mockImplementationOnce(async (...args: unknown[]) => {
+      const options = args[4] as { env: Record<string, string> };
+      expect(options.env.OPENCODE_CONFIG).toBe("");
+      expect(options.env.OPENCODE_CONFIG_DIR).toBe("");
+      expect(JSON.parse(options.env.OPENCODE_CONFIG_CONTENT)).not.toHaveProperty("hostInlineMarker");
+      runtimeConfig = JSON.parse(await readFile(
+        path.join(options.env.XDG_CONFIG_HOME, "opencode", "opencode.json"),
+        "utf8",
+      ));
+      return successfulProbe;
+    });
+
+    const result = await testEnvironment({
+      companyId: "company-1",
+      adapterType: "paperclip_runner",
+      config: { model: "paperclip/model", env: {
+        XDG_CONFIG_HOME: configHome,
+        PAPERCLIP_OPENCODE_PROVIDERS: JSON.stringify({
+          paperclip: { npm: "@ai-sdk/openai-compatible", models: { model: { name: "Model" } } },
+        }),
+      } },
+    });
+
+    expect(result.status).toBe("pass");
+    expect(runtimeConfig).not.toBeNull();
+    // The native run composes its own config; the probe must not resurrect the
+    // host's MCP configuration, which stalls the qualified CLI's startup.
+    expect(runtimeConfig).not.toHaveProperty("paperclipHostMarker");
+    expect(runtimeConfig).toHaveProperty("provider.paperclip.models.model.name", "Model");
+  });
+
+  it("keeps the host OpenCode config for the legacy local adapter", async () => {
+    const hostConfigDir = path.join(configHome, "opencode");
+    await mkdir(hostConfigDir, { recursive: true });
+    await writeFile(
+      path.join(hostConfigDir, "opencode.json"),
+      JSON.stringify({ paperclipHostMarker: true }),
+      "utf8",
+    );
+    vi.mocked(discoverOpenCodeModels).mockResolvedValueOnce([{ id: "provider/model", label: "Model" }]);
+    vi.mocked(ensureOpenCodeModelConfiguredAndAvailable).mockResolvedValueOnce([{ id: "provider/model", label: "Model" }]);
+    const successfulProbe = await runAdapterExecutionTargetProcess.getMockImplementation()!();
+    let runtimeConfig: Record<string, unknown> | null = null;
+    runAdapterExecutionTargetProcess.mockImplementationOnce(async (...args: unknown[]) => {
+      const options = args[4] as { env: Record<string, string> };
+      runtimeConfig = JSON.parse(await readFile(
+        path.join(options.env.XDG_CONFIG_HOME, "opencode", "opencode.json"),
+        "utf8",
+      ));
+      return successfulProbe;
+    });
+
+    await testEnvironment({
+      companyId: "company-1",
+      adapterType: "opencode_local",
+      config: { model: "provider/model", env: { XDG_CONFIG_HOME: configHome } },
+    });
+
+    // The legacy adapter owns its login and provider config, so its probe keeps
+    // the host config above.
+    expect(runtimeConfig).toHaveProperty("paperclipHostMarker", true);
   });
 
   it.each([false, true])("stages remote runtime config assets for sandbox hello probes (managed=%s)", async (managed) => {

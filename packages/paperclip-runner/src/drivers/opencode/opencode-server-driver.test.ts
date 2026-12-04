@@ -1367,6 +1367,96 @@ describe("OpenCodeServerDriver", () => {
     }
   });
 
+  it("records the provider-reported model on the active turn and drops a stale in-flight response across a run attach", async () => {
+    await chmod(fixture, 0o755);
+    const model = "deepseek/deepseek-v4.1-flash-1017";
+    let releaseStale: (() => void) | undefined;
+    let call = 0;
+    const upstream = createHttpServer((request, response) => {
+      void (async () => {
+        for await (const _chunk of request) void _chunk;
+        call += 1;
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        if (call === 1) {
+          response.end('data: {"id":"gen-valid","model":"deepseek-v4.1-flash","choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n');
+          return;
+        }
+        // The request is bound to the active turn now, but its identity only
+        // arrives after that turn has ended and a later run has attached. A
+        // comment flushes headers without revealing an identity to the tap.
+        response.write(": OPENROUTER PROCESSING\n\n");
+        await new Promise<void>(resolve => { releaseStale = resolve; });
+        response.end('data: {"id":"gen-stale","provider":"Chutes","model":"deepseek-v4.1-flash-1017","choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n');
+      })().catch(() => response.destroy());
+    });
+    await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+    const address = upstream.address();
+    if (!address || typeof address === "string") throw new Error("Missing fixture address");
+    upstreamTransport.endpoint = `http://127.0.0.1:${address.port}/chat/completions`;
+    upstreamTransport.urls = [];
+    const exports: any[] = [];
+    const receiver = createHttpServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      exports.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      response.end("{}");
+    });
+    await new Promise<void>(resolve => receiver.listen(0, "127.0.0.1", resolve));
+    const receiverAddress = receiver.address();
+    if (!receiverAddress || typeof receiverAddress === "string") throw new Error("Missing receiver address");
+    const root = await mkdtemp(join(tmpdir(), "paperclip-openrouter-observed-"));
+    roots.push(root);
+    let session: Awaited<ReturnType<OpenCodeServerDriver["openSession"]>> | undefined;
+    try {
+      const driver = new OpenCodeServerDriver({ model: `openrouter/${model}`, runtimeDirectory: root, command: fixture,
+        environment: { PATH: process.env.PATH, OPENROUTER_API_KEY: "synthetic-observed-key",
+          PAPERCLIP_OBSERVABILITY_OPENCODE: "1",
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `http://127.0.0.1:${receiverAddress.port}/v1/traces` } });
+      session = await driver.openSession({ runId: "observed", normalizedSessionId: "observed", workingDirectory: root });
+      const config = JSON.parse(await readFile(join(root, "observed", "config", "opencode", "opencode.json"), "utf8"));
+      const { baseURL, apiKey } = config.provider.openrouter.options;
+      const send = () => fetch(`${baseURL}/chat/completions`, { method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, stream: true, messages: [{ role: "user", content: "synthetic" }] }) });
+      await session.startTurn({ message: { role: "user", text: "late-straggler-source-delay-3" } });
+      await (await send()).arrayBuffer();
+      const stale = await send();
+      expect(stale.status).toBe(200);
+      await collectTurnEvents(session.events());
+      session.attachRun!({ runId: "next" });
+      await session.startTurn({ message: { role: "user", text: "finish" } });
+      releaseStale?.();
+      await stale.arrayBuffer();
+      const secondEvents = await collectTurnEvents(session.events());
+      const secondUsage = secondEvents.find(event => event.eventType === "item.completed"
+        && event.payload.kind === "usage")?.payload.usage;
+      expect(secondUsage).toBeDefined();
+      expect(secondUsage).not.toHaveProperty("upstreamProvider");
+      expect(secondUsage).not.toHaveProperty("providerRequestId");
+      await session.close({ reason: "test" });
+      session = undefined;
+      const attributes = exports.map(body => Object.fromEntries(
+        body.resourceSpans[0].scopeSpans[0].spans[0].attributes.map((a: any) => [a.key, a.value.stringValue ?? a.value.boolValue])));
+      const observed = attributes.find(attrs => attrs["langfuse.trace.metadata.observedModel"]);
+      expect(observed).toMatchObject({
+        "gen_ai.request.model": `openrouter/${model}`,
+        "langfuse.trace.metadata.observedModel": "deepseek-v4.1-flash",
+        "paperclip.run.id": "observed",
+      });
+      expect(observed).not.toHaveProperty("langfuse.trace.metadata.observedProvider");
+      const next = attributes.find(attrs => attrs["paperclip.run.id"] === "next");
+      expect(next).toBeDefined();
+      expect(next).not.toHaveProperty("langfuse.trace.metadata.observedModel");
+      expect(next).not.toHaveProperty("langfuse.trace.metadata.observedProvider");
+    } finally {
+      releaseStale?.();
+      await session?.close({ reason: "test" });
+      upstreamTransport.endpoint = "";
+      await new Promise<void>(resolve => { upstream.close(() => resolve()); upstream.closeAllConnections(); });
+      await new Promise<void>(resolve => { receiver.close(() => resolve()); receiver.closeAllConnections(); });
+    }
+  }, 15_000);
+
   it.each([["HTTP_PROXY", "file"], ["ALL_PROXY", "directory"]] as const)("uses the runtime's %s, %s trust, and NO_PROXY without changing global transport", async (proxySetting, trust) => {
     const requests: string[] = [];
     const outgoingProxy = createHttpServer((request, response) => {

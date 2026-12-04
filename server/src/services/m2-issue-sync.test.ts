@@ -7,6 +7,7 @@ import {
   startEmbeddedPostgresTestDatabase,
 } from "../__tests__/helpers/embedded-postgres.js";
 import {
+  hasDueM2IssueSync,
   registerConfiguredM2IssueSyncWork,
   registerM2IssueSyncWork,
   repairM2SentBackCounts,
@@ -240,6 +241,57 @@ describePostgres("M2 issue score sync", () => {
       scoreSyncedAt: cached.scoreSyncedAt,
     });
     expect(row!.updatedAt.getTime()).toBe(issue.updatedAt.getTime());
+  });
+
+  it("retries a healthy no-trace run on the normal window and publishes once its trace is indexed", async () => {
+    const company = await makeCompany();
+    const agent = await makeAgent(company);
+    const issue = await makeIssue(company);
+    const run = await makeRun(company, agent, issue.id);
+    const cached = {
+      score: 6,
+      scoreAsOf: new Date("2026-12-03T09:00:00.000Z"),
+      scoreSyncedAt: new Date("2026-12-03T09:05:00.000Z"),
+    };
+    await db.update(issues).set(cached).where(eq(issues.id, issue.id));
+
+    // The run has finished but Langfuse has not indexed its trace. That is a
+    // missing score, not an outage: the cache is untouched and no cool-down
+    // arms, so the next attempt follows the normal window.
+    const indexing = reader(null);
+    const miss = await syncM2IssueScores(db, { companyId: company, reader: indexing, now: fixedNow(), limit: 10 });
+    expect(miss).toMatchObject({ candidates: 1, unscored: 1, refreshed: 0, failed: 0 });
+    let [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row).toMatchObject(cached);
+    expect(row!.scoreSyncCheckedAt?.toISOString()).toBe("2026-12-04T12:00:00.000Z");
+    expect(row!.updatedAt.getTime()).toBe(issue.updatedAt.getTime());
+
+    // A missing score waits the full five-minute window. A minute later there is
+    // nothing to do, so indexing cannot turn into a retry loop.
+    expect(await hasDueM2IssueSync(db, company, new Date("2026-12-04T12:01:00.000Z"))).toBe(false);
+    expect(await syncM2IssueScores(db, {
+      companyId: company,
+      reader: indexing,
+      now: fixedNow("2026-12-04T12:04:59.000Z"),
+      limit: 10,
+    })).toMatchObject({ candidates: 0 });
+    expect(indexing.readScore).toHaveBeenCalledTimes(1);
+
+    // The window reopens and the now-indexed score publishes.
+    const indexed = reader({ score: 9, scoreAsOf: new Date("2026-12-04T12:03:00.000Z") });
+    expect(await syncM2IssueScores(db, {
+      companyId: company,
+      reader: indexed,
+      now: fixedNow("2026-12-04T12:05:00.000Z"),
+      limit: 10,
+    })).toMatchObject({ candidates: 1, refreshed: 1 });
+    expect(indexed.readScore).toHaveBeenCalledWith(runFor(company, agent, issue.id, run));
+    [row] = await db.select().from(issues).where(eq(issues.id, issue.id));
+    expect(row).toMatchObject({
+      score: 9,
+      scoreAsOf: new Date("2026-12-04T12:03:00.000Z"),
+      scoreSyncedAt: new Date("2026-12-04T12:05:00.000Z"),
+    });
   });
 
   it("makes a failed refresh due 60 seconds after the failure, not after a full window", async () => {

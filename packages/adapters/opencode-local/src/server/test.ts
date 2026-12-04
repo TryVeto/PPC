@@ -128,7 +128,29 @@ export async function testEnvironment(
 
   // Prevent OpenCode from writing an opencode.json into the working directory.
   env.OPENCODE_DISABLE_PROJECT_CONFIG = "true";
-  const preparedRuntimeConfig = await prepareOpenCodeRuntimeConfig({ env, config });
+  // The local native runner generates its own config rather than starting
+  // the operator's MCP servers. Keep the probe's explicit provider bindings
+  // without loading the host config that can exhaust the hello-probe budget.
+  let nativeProbeConfigSourceDir: string | null = null;
+  if (!targetIsRemote && ctx.adapterType === "paperclip_runner") {
+    nativeProbeConfigSourceDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "paperclip-opencode-native-probe-config-"),
+    );
+    env.XDG_CONFIG_HOME = nativeProbeConfigSourceDir;
+    // Empty overrides suppress inherited paths during the process.env merge.
+    // Keep the agent's explicit inline config, but not the host fallback.
+    env.OPENCODE_CONFIG = "";
+    env.OPENCODE_CONFIG_DIR = "";
+    env.OPENCODE_CONFIG_CONTENT ??= "{}";
+  }
+  const preparedRuntimeConfig = await prepareOpenCodeRuntimeConfig({ env, config }).catch(
+    async (error) => {
+      if (nativeProbeConfigSourceDir) {
+        await fs.rm(nativeProbeConfigSourceDir, { recursive: true, force: true }).catch(() => {});
+      }
+      throw error;
+    },
+  );
   const localRuntimeConfigHome =
     preparedRuntimeConfig.notes.length > 0 ? preparedRuntimeConfig.env.XDG_CONFIG_HOME : "";
   if (asBoolean(config.dangerouslySkipPermissions, true)) {
@@ -457,7 +479,9 @@ export async function testEnvironment(
             level: "warn",
             message: "OpenCode is installed, but provider authentication is not ready.",
             ...(detail ? { detail } : {}),
-            hint: "Run `opencode auth login` or set provider credentials, then retry the probe.",
+            hint: ctx.adapterType === "paperclip_runner"
+              ? "Check the agent's AI connection or configured provider credentials, then retry the probe."
+              : "Run `opencode auth login` or set provider credentials, then retry the probe.",
           });
         } else {
           checks.push({
@@ -479,7 +503,7 @@ export async function testEnvironment(
       }
     }
   } finally {
-    for (const dir of [nativeProbeWorkspaceLocalDir, nativeProbeHomeLocalDir]) {
+    for (const dir of [nativeProbeConfigSourceDir, nativeProbeWorkspaceLocalDir, nativeProbeHomeLocalDir]) {
       if (dir) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
     await restoreWorkspace?.();

@@ -596,6 +596,41 @@ describePostgres("M2 cookbook stats", () => {
     expect(stats).toMatchObject({ accepted: 1, firstPass: null, costPerAcceptedCents: null, window: { runs: 2 } });
   });
 
+  it("counts a run once its trace is indexed and never caches the miss", async () => {
+    const companyId = await makeCompany();
+    const agentId = await makeAgent(companyId);
+    const run = await makeRun(companyId, agentId, await makeIssue(companyId));
+    const traceId = "8".repeat(32);
+    await makeVerdict(run, { value: "accepted", traceId });
+
+    // First GET: the run is in the window but Langfuse has not indexed its
+    // trace. The run stays sampled and uncounted, and its spend is unknown
+    // rather than zero.
+    const missing = upstream({ companyId, entries: [{ run, traceId: null }] });
+    expect(await read(companyId, missing.fetchImpl)).toEqual({
+      costPerAcceptedCents: null,
+      accepted: 0,
+      firstPass: null,
+      asOf: NOW.toISOString(),
+      source: "Langfuse",
+      window: { runs: 1 },
+    });
+
+    // The next GET asks the provider again: indexing is not a negative cache.
+    const indexed = upstream({
+      companyId,
+      entries: [{ run, traceId, usage: () => page([generation(0.25)]) }],
+    });
+    expect(await read(companyId, indexed.fetchImpl)).toEqual({
+      costPerAcceptedCents: 25,
+      accepted: 1,
+      firstPass: 1,
+      asOf: NOW.toISOString(),
+      source: "Langfuse",
+      window: { runs: 1 },
+    });
+  });
+
   it("fails closed with a sanitized 503 for provider failures and bounded scans", async () => {
     const companyId = await makeCompany();
     const agentId = await makeAgent(companyId);
@@ -614,6 +649,13 @@ describePostgres("M2 cookbook stats", () => {
     const error = await read(companyId, failure.fetchImpl).catch((caught: unknown) => caught);
     expect(error).toMatchObject({ status: 503 });
     expect(String((error as Error).message)).not.toContain("private upstream body");
+
+    const traceFailure = upstream({
+      companyId,
+      entries: [{ run, traceId }],
+      intercept: url => url.searchParams.has("sessionId") ? new Response(null, { status: 500 }) : undefined,
+    });
+    await expect(read(companyId, traceFailure.fetchImpl)).rejects.toMatchObject({ status: 503 });
 
     const loop = upstream({
       companyId,
