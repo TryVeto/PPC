@@ -192,6 +192,42 @@ describe("configured environment authority", () => {
   });
 });
 
+describe("run join context is reserved and OpenCode-only", () => {
+  const join = { issueKey: "ORG-1822", runNumber: 3, agentId: "agent-1", recipeId: null, recipeVersion: null };
+  const raw = JSON.stringify(join);
+
+  it("cannot be minted by user-configured environment", () => {
+    const projected = configuredEnvironmentProjection({ PAPERCLIP_RUN_JOIN_CONTEXT: raw, CUSTOM_SETTING: "value" });
+    expect(JSON.parse(projected[CONFIGURED_ENVIRONMENT_KEYS]!)).toEqual(["CUSTOM_SETTING"]);
+    expect(projected.PAPERCLIP_RUN_JOIN_CONTEXT).toBeUndefined();
+    expect(() => configuredEnvironment({
+      [CONFIGURED_ENVIRONMENT_KEYS]: '["PAPERCLIP_RUN_JOIN_CONTEXT"]',
+      PAPERCLIP_RUN_JOIN_CONTEXT: raw,
+    })).toThrow("Invalid configured environment projection");
+  });
+
+  it("reaches the OpenCode runner but never Codex", () => {
+    const opencode = createCapabilityRunnerdProviderEnvironment({
+      provider: "opencode",
+      options: { environment: { PAPERCLIP_RUN_JOIN_CONTEXT: raw } },
+      identity,
+      codexHome: "/isolated/codex-home",
+      runtimeContextPath: "/isolated/runtime-context.json",
+      hasRuntimeContext: false,
+    });
+    expect(opencode.PAPERCLIP_RUN_JOIN_CONTEXT).toBe(raw);
+    const codex = createCapabilityRunnerdProviderEnvironment({
+      provider: "codex",
+      options: { environment: { PAPERCLIP_RUN_JOIN_CONTEXT: raw } },
+      identity,
+      codexHome: "/isolated/codex-home",
+      runtimeContextPath: "/isolated/runtime-context.json",
+      hasRuntimeContext: false,
+    });
+    expect(codex.PAPERCLIP_RUN_JOIN_CONTEXT).toBeUndefined();
+  });
+});
+
 describe("configured secret names", () => {
   const secretSource: NodeJS.ProcessEnv = { ...configuredEnvironmentProjection({ PUBLISHING_API_KEY: "delivered-secret-value", PLAIN_SETTING: "plain-value" }, ["PUBLISHING_API_KEY", "NOT_CONFIGURED"]), PATH: "/bin" };
 

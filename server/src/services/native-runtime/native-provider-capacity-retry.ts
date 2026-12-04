@@ -173,6 +173,7 @@ async function materializeNativeFreshSessionRetry(input: NativeRetryTarget, lane
   }).returning({ id: agentWakeupRequests.id });
   await input.tx.insert(heartbeatRuns).values({
     id: retryId, companyId: run.companyId, agentId: run.agentId,
+    scopeKind: "issue", issueId: input.issueId,
     invocationSource: "automation", triggerDetail: "system", status: "scheduled_retry",
     responsibleUserId: run.responsibleUserId, wakeupRequestId: wake.id,
     retryOfRunId: run.id, scheduledRetryReason: lane.reason,

@@ -74,6 +74,10 @@ const heartbeatRunListColumns = {
   agentId: heartbeatRuns.agentId,
   scopeKind: heartbeatRuns.scopeKind,
   issueId: heartbeatRuns.issueId,
+  issueKey: heartbeatRuns.issueKey,
+  runNumber: heartbeatRuns.runNumber,
+  recipeId: heartbeatRuns.recipeId,
+  recipeVersion: heartbeatRuns.recipeVersion,
   invocationSource: heartbeatRuns.invocationSource,
   triggerDetail: heartbeatRuns.triggerDetail,
   status: heartbeatRuns.status,
@@ -386,6 +390,10 @@ const heartbeatRunIssueControlColumns = {
 
 const heartbeatRunIssueSummaryColumns = {
   id: heartbeatRuns.id,
+  issueKey: heartbeatRuns.issueKey,
+  runNumber: heartbeatRuns.runNumber,
+  recipeId: heartbeatRuns.recipeId,
+  recipeVersion: heartbeatRuns.recipeVersion,
   runtimeMode: heartbeatRuns.runtimeMode,
   wakeupRequestId: heartbeatRuns.wakeupRequestId,
   queuedCommentSourceWakeIds: sql<string[] | null>`${heartbeatRuns.contextSnapshot} -> 'queuedCommentSourceWakeIds'`.as("queuedCommentSourceWakeIds"),

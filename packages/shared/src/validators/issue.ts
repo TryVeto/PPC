@@ -763,6 +763,93 @@ const issueRequestDepthInputSchema = z
   .nonnegative()
   .transform((value) => clampIssueRequestDepth(value));
 
+/**
+ * Recipe identifiers are selected from the git cookbook. The native runner
+ * transports them as printable ASCII, so reject anything it would drop instead
+ * of storing a pin a run cannot report.
+ */
+export const ISSUE_RECIPE_ID_MAX_LENGTH = 240;
+/** PostgreSQL `integer` upper bound; Zod integers alone admit larger values. */
+export const ISSUE_RECIPE_VERSION_MAX = 2_147_483_647;
+export const issueRecipeIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ISSUE_RECIPE_ID_MAX_LENGTH)
+  .regex(/^[\x21-\x7e]+$/, "recipeId must be printable ASCII without spaces");
+export const issueRecipeVersionSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(ISSUE_RECIPE_VERSION_MAX);
+
+export type IssueRecipePairInput = {
+  recipeId?: string | null;
+  recipeVersion?: number | null;
+};
+
+export type IssueRecipePairError = {
+  path: "recipeId" | "recipeVersion";
+  message: string;
+};
+
+/**
+ * Writes choose the pair explicitly. A caller either supplies both values,
+ * both null (clear), or neither (no change). A half-supplied pair is rejected
+ * rather than silently paired with a stale stored value. The HTTP schema and
+ * the service both use this so internal callers get the same rule.
+ */
+export function issueRecipePairError(
+  value: IssueRecipePairInput,
+): IssueRecipePairError | null {
+  const hasRecipeId = value.recipeId !== undefined;
+  const hasRecipeVersion = value.recipeVersion !== undefined;
+  if (!hasRecipeId && !hasRecipeVersion) return null;
+  if (!hasRecipeId || !hasRecipeVersion) {
+    return {
+      path: !hasRecipeId ? "recipeId" : "recipeVersion",
+      message: "recipeId and recipeVersion must be provided together",
+    };
+  }
+  if ((value.recipeId === null) !== (value.recipeVersion === null)) {
+    return {
+      path: value.recipeId === null ? "recipeId" : "recipeVersion",
+      message: "recipeId and recipeVersion must both be null or both be set",
+    };
+  }
+  if (value.recipeId !== null && !issueRecipeIdSchema.safeParse(value.recipeId).success) {
+    return {
+      path: "recipeId",
+      message:
+        "recipeId must be printable ASCII without spaces and at most 240 characters",
+    };
+  }
+  if (
+    value.recipeVersion !== null &&
+    !issueRecipeVersionSchema.safeParse(value.recipeVersion).success
+  ) {
+    return {
+      path: "recipeVersion",
+      message: "recipeVersion must be a positive 32-bit integer",
+    };
+  }
+  return null;
+}
+
+export function refineIssueRecipePair(
+  value: IssueRecipePairInput,
+  ctx: z.RefinementCtx,
+): void {
+  const error = issueRecipePairError(value);
+  if (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [error.path],
+      message: error.message,
+    });
+  }
+}
+
 type IssueCreateStatusDefaultInput = {
   status?: unknown;
   assigneeAgentId?: unknown;
@@ -851,6 +938,13 @@ const createIssueBaseSchema = z.object({
   createdByUserId: z.string().optional().nullable(),
   responsibleUserId: z.string().optional().nullable(),
   billingCode: z.string().optional().nullable(),
+  /**
+   * The recipe this task runs under. The pair is chosen together: a caller
+   * provides both a recipeId and a positive integer recipeVersion, or both
+   * null to clear it. Omitting both leaves the stored pair unchanged.
+   */
+  recipeId: issueRecipeIdSchema.optional().nullable(),
+  recipeVersion: issueRecipeVersionSchema.optional().nullable(),
   assigneeAdapterOverrides: issueAssigneeAdapterOverridesSchema
     .optional()
     .nullable(),
@@ -941,7 +1035,7 @@ export const createIssueSchema = withCreateIssueStatusDefault(
     ...createIssueDuplicateGuardSchema,
     ...onboardingFirstTaskMarkerSchema,
   }),
-).superRefine(requireBlockedStatusForUnblockDescriptor).superRefine(requireTitleOrDescription);
+).superRefine(requireBlockedStatusForUnblockDescriptor).superRefine(requireTitleOrDescription).superRefine(refineIssueRecipePair);
 
 export const setIssueTitleSchema = z.object({
   title: z.string().trim().min(1).max(240),
@@ -977,7 +1071,7 @@ export const createChildIssueSchema = withCreateIssueStatusDefault(
         .optional(),
       blockParentUntilDone: z.boolean().optional().default(false),
     }),
-).superRefine(requireBlockedStatusForUnblockDescriptor).superRefine(requireTitleOrDescription);
+).superRefine(requireBlockedStatusForUnblockDescriptor).superRefine(requireTitleOrDescription).superRefine(refineIssueRecipePair);
 
 export type CreateChildIssue = z.infer<typeof createChildIssueSchema>;
 
@@ -1037,7 +1131,7 @@ const issueCommentAttachmentIdsSchema = z
     message: "Attachment ids must be unique",
   });
 
-export const updateIssueSchema = objectWithoutDefaults(
+export const updateIssueBaseSchema = objectWithoutDefaults(
   createIssueBaseSchema.omit({
     workspaceSelection: true,
     createdByUserId: true,
@@ -1066,6 +1160,13 @@ export const updateIssueSchema = objectWithoutDefaults(
     deferWakeForGoal: z.boolean().optional(),
     hiddenAt: z.string().datetime().nullable().optional(),
   });
+
+/**
+ * The write contract used by the public task update route. `updateIssueBaseSchema`
+ * is the same shape without the cross-field refinement, for callers that must
+ * extend, pick, or partial the object.
+ */
+export const updateIssueSchema = updateIssueBaseSchema.superRefine(refineIssueRecipePair);
 
 export type UpdateIssue = z.infer<typeof updateIssueSchema>;
 export type IssueExecutionWorkspaceSettings = z.infer<

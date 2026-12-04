@@ -45,6 +45,42 @@ request. These are separate observations, not correlated calls. The
 `paperclip.tool.source` attribute distinguishes dispatch and provider records.
 Native tools retain their provider spans without submitted-argument diagnostics. OpenCode's performance-only OTLP sink stays separate.
 
+### Joining native OpenCode traces to Paperclip issues
+
+Set the issue's `recipeId` and positive integer `recipeVersion` together
+before running it. They reference a versioned recipe external to Paperclip
+(for Tuolomne, the git Cookbook). A run pins the pair at creation so editing
+the issue does not rewrite past runs. Never use the recipe manifest version
+string as an integer without a recorded mapping to the Cookbook artifact.
+
+For an issue run with a persisted key and ordinal, the Runner sends the active
+run's context at turn start, including when an idle provider is retained for
+the next run. The OpenCode Company Observability exporter sets the issue key
+as `langfuse.session.id` on each observation and includes `runNumber`,
+`agentId`, `recipeId`, and `recipeVersion` as trace metadata. Recipe-less runs
+omit recipe metadata. Company-only runs and historical runs without a key do
+not claim an issue session. Observability remains opt-in; the legacy direct
+OpenCode adapter does not use this exporter. An issue key is snapped on the
+run: changing a company prefix does not move its earlier external traces.
+Keep the company prefix fixed if the deployment expects one historical
+Langfuse session per issue.
+
+For a self-hosted Langfuse OTLP destination, use the base URL ending in
+`/api/public/otel` and supply scoped credentials in the existing header
+configuration. If the deployment requires observation-first ingestion, set
+`x-langfuse-ingestion-version: 4` there. No stock OpenCode Langfuse plugin is
+needed.
+
+The opt-in qualification uses an isolated database, a real OpenCode agent and
+the local Langfuse `paperclip` project. Build the worktree's daemon with
+`cargo build --manifest-path packages/paperclip-runner/runner/Cargo.toml --locked -p paperclip-runner-core --bin paperclip-runnerd`.
+Provide a development OpenAI credential with completion quota in
+`PAPERCLIP_LIVE_OPENAI_KEY` and run
+`PAPERCLIP_LIVE_OPENCODE_RUN_JOIN=1 pnpm exec vitest run server/src/services/native-runtime/open-code-run-join.live.test.ts`.
+It checks two persisted run ordinals and the provider's retained process
+generation, then reads the grouped traces back. Prompt and response capture
+are off for that run.
+
 For known native task envelopes, OpenCode selects the task identifier, title and
 prompt before the 8 KiB limit. A valid leading fresh-session handoff packet is
 omitted from this excerpt so earlier history cannot hide the current request.

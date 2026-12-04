@@ -230,3 +230,54 @@ it("shows steering before recovery guidance and omits request references when pr
     }
   }
 });
+
+const joinContext = (runNumber: number, recipe: { id: string | null; version: number | null } = { id: null, version: null }) => ({
+  issueKey: "ORG-1792", runNumber, agentId: "agent-1", recipeId: recipe.id, recipeVersion: recipe.version,
+});
+it("groups an issue's warm runs in one Langfuse session and clears identity when a later turn has none", async () => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted", { text: "first", runJoinContext: joinContext(1) }, "run-one"));
+  observer.observe(event("tool.execution.completed", { name: "read", output: "ok" }, "run-one", "tool"));
+  observer.observe(event("turn.completed", {}, "run-one"));
+  observer.observe(event("turn.submitted", { text: "second", runJoinContext: joinContext(2, { id: "cookbook.pilot", version: 3 }) }, "run-two"));
+  observer.observe(event("turn.completed", {}, "run-two"));
+  observer.observe(event("turn.submitted", { text: "third" }, "run-three"));
+  observer.observe(event("turn.completed", {}, "run-three"));
+  await observer.close();
+  const [first, second, third] = bodies.map(b => b.resourceSpans[0].scopeSpans[0].spans);
+  expect(spanAttributes(first[0])).toMatchObject({
+    "langfuse.session.id": "ORG-1792", "langfuse.trace.metadata.runNumber": 1, "langfuse.trace.metadata.agentId": "agent-1",
+  });
+  expect(spanAttributes(first[0])).not.toHaveProperty("langfuse.trace.metadata.recipeId");
+  expect(spanAttributes(first[0])).not.toHaveProperty("langfuse.trace.metadata.recipeVersion");
+  expect(spanAttributes(first[1])["langfuse.session.id"]).toBe("ORG-1792");
+  expect(spanAttributes(second[0])).toMatchObject({
+    "langfuse.session.id": "ORG-1792", "langfuse.trace.metadata.runNumber": 2,
+    "langfuse.trace.metadata.recipeId": "cookbook.pilot", "langfuse.trace.metadata.recipeVersion": 3,
+  });
+  expect(second[0].traceId).not.toBe(first[0].traceId);
+  for (const span of third) expect(spanAttributes(span)).not.toHaveProperty("langfuse.session.id");
+  expect(JSON.stringify(third)).not.toContain("langfuse");
+});
+it.each([
+  { issueKey: "ORG-1792", runNumber: 0, agentId: "agent-1", recipeId: null, recipeVersion: null },
+  { issueKey: "ORG-1792", runNumber: 1, agentId: "", recipeId: null, recipeVersion: null },
+  { issueKey: "ORG 1792", runNumber: 1, agentId: "agent-1", recipeId: null, recipeVersion: null },
+  { issueKey: "ORG-1792", runNumber: 1, agentId: "agent-1", recipeId: null, recipeVersion: null, extra: "private" },
+])("does not export a malformed or untrusted join context %j", async value => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted", { runJoinContext: value }));
+  observer.observe(event("turn.completed"));
+  await observer.close();
+  expect(JSON.stringify(bodies)).not.toContain("langfuse");
+  expect(JSON.stringify(bodies)).not.toContain("private");
+});
+it("never reads join identity from submitted model text", async () => {
+  const { observer, bodies } = setup();
+  observer.observe(event("turn.submitted", { text: JSON.stringify({
+    schema: "paperclip.native-model-envelope.v3", task: { prompt: "current request" }, runJoinContext: joinContext(1),
+  }) }));
+  observer.observe(event("turn.completed"));
+  await observer.close();
+  expect(JSON.stringify(bodies)).not.toContain("langfuse");
+});

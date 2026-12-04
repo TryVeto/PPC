@@ -64,7 +64,15 @@ export const issues = pgTable(
     createdByUserId: text("created_by_user_id"),
     responsibleUserId: text("responsible_user_id"),
     issueNumber: integer("issue_number"),
+    // Monotonic ordinal source for `heartbeat_runs.run_number`. The run-join
+    // trigger increments it on the same `UPDATE issues` statement that reads
+    // the identifier and recipe pin, so one issue serializes its own runs.
+    runCounter: integer("run_counter").notNull().default(0),
     identifier: text("identifier"),
+    // The recipe and version this task runs under, chosen explicitly on the
+    // task. Both null means no recipe. A run pins the pair it started with.
+    recipeId: text("recipe_id"),
+    recipeVersion: integer("recipe_version"),
     originKind: text("origin_kind").notNull().default("manual"),
     originId: text("origin_id"),
     originRunId: text("origin_run_id"),
@@ -106,6 +114,15 @@ export const issues = pgTable(
   (table) => ({
     visibilityCheck: check("issues_visibility_check", sql`${table.visibility} in ('open', 'private')`),
     scopeCheck: check("issues_scope_check", sql`${table.scope} in ('board', 'channel', 'agent', 'chat')`),
+    recipePairCheck: check(
+      "issues_recipe_pair_check",
+      sql`(${table.recipeId} is null) = (${table.recipeVersion} is null)`,
+    ),
+    recipeVersionCheck: check(
+      "issues_recipe_version_check",
+      sql`${table.recipeVersion} is null or ${table.recipeVersion} > 0`,
+    ),
+    runCounterCheck: check("issues_run_counter_check", sql`${table.runCounter} >= 0`),
     conversationIdentityIdx: uniqueIndex("issues_persistent_conversation_idx").on(table.companyId, table.conversationAgentId, table.conversationUserId).where(sql`${table.conversationThreadId} is null`),
     conversationThreadIdx: uniqueIndex("issues_conversation_thread_idx").on(table.companyId, table.conversationAgentId, table.conversationUserId, table.conversationThreadId).where(sql`${table.conversationThreadId} is not null`),
     conversationIdentityCheck: check("issues_conversation_identity_check", sql`(

@@ -39,6 +39,13 @@ export const heartbeatRuns = pgTable(
       .notNull()
       .default("company"),
     issueId: uuid("issue_id").references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
+    // Join identity persisted at insert by `paperclip_assign_heartbeat_run_join`.
+    // `run_number` is the issue's ordinal for this execution; continuations
+    // update the same row, retries take a new ordinal and keep the recipe pin.
+    runNumber: integer("run_number"),
+    issueKey: text("issue_key"),
+    recipeId: text("recipe_id"),
+    recipeVersion: integer("recipe_version"),
     invocationSource: text("invocation_source").notNull().default("on_demand"),
     triggerDetail: text("trigger_detail"),
     status: text("status").notNull().default("queued"),
@@ -157,6 +164,18 @@ export const heartbeatRuns = pgTable(
       sql`(${table.scopeKind} = 'company' AND ${table.issueId} IS NULL)
         OR ${table.scopeKind} = 'issue'`,
     ),
+    runNumberCheck: check(
+      "heartbeat_runs_run_number_check",
+      sql`${table.runNumber} is null or ${table.runNumber} > 0`,
+    ),
+    recipePairCheck: check(
+      "heartbeat_runs_recipe_pair_check",
+      sql`(${table.recipeId} is null) = (${table.recipeVersion} is null)`,
+    ),
+    recipeVersionCheck: check(
+      "heartbeat_runs_recipe_version_check",
+      sql`${table.recipeVersion} is null or ${table.recipeVersion} > 0`,
+    ),
     scheduledRetryCancellationIdx: index("heartbeat_runs_scheduled_retry_cancellation_idx").on(table.id)
       .where(sql`${table.status} = 'scheduled_retry' and jsonb_typeof(${table.resultJson}->'startupCancellation') = 'object'`),
     // Committed budget Stops that are not delivered yet. The predicate must stay
@@ -201,6 +220,11 @@ export const heartbeatRuns = pgTable(
       table.nativeIssueId,
       table.id,
     ),
+    // One ordinal per issue execution. Partial because legacy, unkeyed and
+    // issue-less rows keep a null ordinal.
+    companyIssueRunNumberUq: uniqueIndex("heartbeat_runs_company_issue_run_number_uq")
+      .on(table.companyId, table.issueId, table.runNumber)
+      .where(sql`${table.runNumber} is not null`),
     companyNativeIssueRunContractUq: unique(
       "heartbeat_runs_company_native_issue_contract_id_uq",
     ).on(

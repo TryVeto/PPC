@@ -815,6 +815,8 @@ export async function reconcileSafeNativeReplacements(
           id: successorRunId,
           companyId: run.companyId,
           agentId: run.agentId,
+          scopeKind: "issue",
+          issueId: task.id,
           invocationSource: "automation",
           triggerDetail: "system",
           status: "scheduled_retry",

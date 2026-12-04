@@ -55,17 +55,15 @@ describe("run titles", () => {
 });
 
 describe("run numbers", () => {
-  it("numbers all loaded runs per task in start order, including retries and queued runs", () => {
-    const createdAt = new Date("2026-12-01T09:00:00Z");
-    const later = new Date("2026-12-01T10:00:00Z");
-    const queuedAt = new Date("2026-12-01T11:00:00Z");
+  it("reads only the persisted ordinal and never derives one from the loaded window", () => {
     const runs = [
-      { id: "retry", issueId: "a", startedAt: later, createdAt, contextSnapshot: null },
-      { id: "another", issueId: "b", startedAt: createdAt, createdAt, contextSnapshot: null },
-      { id: "first", issueId: "a", startedAt: createdAt, createdAt: later, contextSnapshot: null },
-      { id: "queued", issueId: null, startedAt: null, createdAt: queuedAt, contextSnapshot: { taskId: "a" } },
-      { id: "standalone", issueId: null, startedAt: later, createdAt, contextSnapshot: null },
+      { id: "first", runNumber: 1 },
+      { id: "later", runNumber: 2 },
+      { id: "legacy", runNumber: null },
+      { id: "unkeyed" },
+      { id: "zero", runNumber: 0 },
+      { id: "fraction", runNumber: 1.5 },
     ];
-    expect(numberTaskRuns(runs)).toEqual(new Map([["first", 1], ["another", 1], ["retry", 2], ["queued", 3]]));
+    expect(numberTaskRuns(runs)).toEqual(new Map([["first", 1], ["later", 2]]));
   });
 });

@@ -27,7 +27,7 @@ import { parseOpenCodeReasoningMode, type OpenCodeReasoningMode } from "./reason
 import { attributeUnsupportedToolMedia } from "./tool-media-attribution.js";
 import { createUpstreamServedTap, type UpstreamServed } from "./upstream-served.js";
 import { openCodeProviderFailure } from "./provider-failure.js";
-import { createOpenCodeCompanyObservability } from "./company-observability.js";
+import { createOpenCodeCompanyObservability, type OpenCodeRunJoinContext } from "./company-observability.js";
 import { startOpenCodePerformanceDiagnostics } from "./performance-diagnostics.js";
 import { PROVIDER_PERFORMANCE_ENV } from "../../contracts/provider-performance.js";
 import { annotateOmittedProviderText, parseOpenCodeSseFrames } from "./sse-frames.js";
@@ -497,6 +497,26 @@ export class OpenCodeServerDriver implements HarnessDriver {
   }
 }
 
+export interface OpenCodeTurnStartInput {
+  message: NativeUserMessage;
+  reasoningMode?: OpenCodeReasoningMode;
+  /** Per-turn controller projection; absent or null clears the previous value. */
+  runJoinContext?: OpenCodeRunJoinContext | null;
+}
+
+/**
+ * The shared session contract carries no join field, so the OpenCode proxy
+ * narrows the concrete session for its typed per-turn projection.
+ */
+export function startOpenCodeTurn(
+  session: HarnessSession,
+  input: OpenCodeTurnStartInput,
+): Promise<{ turnId: string }> {
+  if (!(session instanceof OpenCodeHarnessSession))
+    throw new Error("OpenCode run join context is unavailable for this session");
+  return session.startTurn(input);
+}
+
 class OpenCodeHarnessSession implements HarnessSession {
   readonly #runtime: OpenCodeRuntime;
   readonly #fetch: typeof globalThis.fetch;
@@ -753,6 +773,11 @@ class OpenCodeHarnessSession implements HarnessSession {
   async startTurn(input: {
     message: NativeUserMessage;
     reasoningMode?: OpenCodeReasoningMode;
+    /**
+     * Controller-projected join identity for this turn only. Absent or null
+     * clears it, so a warm session never carries the previous task's values.
+     */
+    runJoinContext?: OpenCodeRunJoinContext | null;
   }): Promise<{ turnId: string }> {
     if (this.#activeTurnId !== null)
       throw new Error("OpenCode session already has an active turn");
@@ -768,9 +793,11 @@ class OpenCodeHarnessSession implements HarnessSession {
     this.#emptyResponseRecovery = null;
     this.#interruptedTurnId = null;
     this.#runningNativeToolParts.clear();
+    const runJoinContext = input.runJoinContext ?? null;
     this.#emit("turn.submitted", {
       envelopeSchema: this.#taskEnvelope.schema,
       text: input.message.text,
+      ...(runJoinContext ? { runJoinContext } : {}),
     }, { turnId });
     this.#emit("turn.accepted", { turnId }, { turnId });
     this.#emit("turn.started", { status: "inProgress" }, { turnId });

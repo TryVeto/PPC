@@ -95,6 +95,8 @@ export interface CodexAppServerTransport {
     currentRunGrant?: NativeRunRuntimeGrant;
     /** The attaching run's own completion contract. */
     completionContract?: { revision: string; criterionIds: readonly string[] };
+    /** Trusted controller JSON for this run's OpenCode issue join; null clears it. */
+    openCodeRunJoinContext?: string | null;
   }): Promise<void>;
   /** Records post-rehydration driver mapping without affecting run authority. */
   recordTraceInterpretation?(input: CodexTraceInterpretation): void;

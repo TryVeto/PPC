@@ -502,6 +502,7 @@ class HarnessNativeSession implements NativeSession {
     identity: OpenNativeSessionInput["identity"];
     currentRunGrant?: NativeRunRuntimeGrant;
     completionContract?: { revision: string; criterionIds: readonly string[] };
+    openCodeRunJoinContext?: string | null;
   }): Promise<void> {
     this.#assertProtocolIntegrity();
     const currentIdentity = this.#input.identity;
@@ -520,6 +521,9 @@ class HarnessNativeSession implements NativeSession {
       await this.#session.attachRun({ runId: input.identity.runId,
         ...(input.currentRunGrant ? { currentRunGrant: structuredClone(input.currentRunGrant) } : {}),
         ...(input.completionContract ? { completionContract: structuredClone(input.completionContract) } : {}),
+        ...(input.openCodeRunJoinContext !== undefined
+          ? { openCodeRunJoinContext: input.openCodeRunJoinContext }
+          : {}),
       });
       this.#assertProtocolIntegrity();
     } catch (error) {

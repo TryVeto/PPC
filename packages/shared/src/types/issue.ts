@@ -979,6 +979,12 @@ export interface Issue {
   responsibleUserId: string | null;
   issueNumber: number | null;
   identifier: string | null;
+  /**
+   * Recipe pin chosen explicitly on this task. Both are set or both are null;
+   * a run pins the pair it started with. Optional for older plugin payloads.
+   */
+  recipeId?: string | null;
+  recipeVersion?: number | null;
   originKind?: IssueOriginKind;
   originId?: string | null;
   originRunId?: string | null;
@@ -1087,6 +1093,8 @@ export type CompactIssue = Pick<
   | "createdByUserId"
   | "issueNumber"
   | "identifier"
+  | "recipeId"
+  | "recipeVersion"
   | "originKind"
   | "originId"
   | "originRunId"

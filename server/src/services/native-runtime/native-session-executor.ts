@@ -12991,6 +12991,9 @@ async function executePaperclipNativeSessionAttempt(
               });
             },
             existingSession: existingWarmSession,
+            openCodeRunJoinContext: input.execution.provider.kind === "opencode"
+              ? input.runnerEnvironment?.PAPERCLIP_RUN_JOIN_CONTEXT ?? null
+              : undefined,
             persistedSession: persistedWarmSession,
             replaceAfterConfirmedProviderStateLoss: stateLossCheckpoint
               ? providerSessionReplaceableAfterStateLoss(stateLossCheckpoint, input.execution) : false,

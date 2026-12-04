@@ -5288,9 +5288,11 @@ export function createHeartbeatQueue(db: Db, dependencies: HeartbeatQueueDepende
             ownsReconstructionContinuation: Boolean(ownsReconstructionContinuation),
             conversationResetCommentId: recovery.conversationResetCommentId,
             explicitContinuationRunId: explicitContinuation ? explicitContinuationRunId : null,
-            retryOfRunId: failedChatRetry
+            // The insert pins the predecessor's recipe. Use the same source
+            // the continuation-delivery callback records below.
+            retryOfRunId: continuationToDeliver?.sourceRunId ?? (failedChatRetry
               ? durableRequest!.failedRunRetry!.failedRunId
-              : opts.failedRunId ?? automaticParentRunId,
+              : opts.failedRunId ?? automaticParentRunId),
             contextSnapshot: enrichedContextSnapshot,
             resolveSessionIdBefore: () => resolveSessionBefore(tx),
             continuationAttempt,

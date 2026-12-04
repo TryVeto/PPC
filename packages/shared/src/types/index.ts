@@ -1036,6 +1036,7 @@ export type {
   GitWorktreeBranchIncoherenceEvidence,
   GitWorktreeInProgressOperation,
   HeartbeatRun,
+  PaperclipRunJoinContext,
   HeartbeatRunEvent,
   HeartbeatRunStatusPhase,
   HeartbeatRunStartupStageEvent,

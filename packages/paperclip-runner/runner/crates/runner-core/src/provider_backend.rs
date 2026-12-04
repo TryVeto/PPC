@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::codex_provider::{
     CodexProvider, CodexProviderConfig, CodexProviderEvent, CodexSkillInput, CodexTurnOptions,
-    ProviderStartupObservation, ProviderStartupStage, RejectedAcceptedTurn,
+    ProviderStartupObservation, ProviderStartupStage, RejectedAcceptedTurn, RunJoinContext,
     MAX_SETTLED_PROVIDER_TURN_IDS,
 };
 use crate::codex_usage::CodexRunUsage;
@@ -343,6 +343,27 @@ fn completion_contract(
             "run.prepare completionContract is malformed or oversized",
         ));
     }
+    Ok(Some(binding))
+}
+
+/// The controller-projected issue join for this run, or `None` when the run
+/// has no numbered issue binding. Absent or explicit null clears any join a
+/// retained OpenCode proxy carried from the run it served before.
+fn run_join_context(payload: &Value) -> Result<Option<RunJoinContext>, DurableRunnerError> {
+    let Some(value) = payload.get("paperclipRunJoinContext") else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let binding: RunJoinContext = serde_json::from_value(value.clone()).map_err(|error| {
+        DurableRunnerError::invalid(format!(
+            "run.attach paperclipRunJoinContext is invalid: {error}"
+        ))
+    })?;
+    binding.validate().map_err(|_| {
+        DurableRunnerError::invalid("run.attach paperclipRunJoinContext is malformed or oversized")
+    })?;
     Ok(Some(binding))
 }
 
@@ -1306,6 +1327,10 @@ struct CodexProviderState {
     previous_accounting_origin: Option<CodexAccountingOrigin>,
     #[serde(default)]
     completion_contract: Option<CompletionContractBinding>,
+    /// Controller-projected issue join for the attached run. It stays separate
+    /// from the provider profile because it changes with every run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run_join_context: Option<RunJoinContext>,
     #[serde(default)]
     tool_bridge: ProviderToolBridge,
     #[serde(default)]
@@ -1401,6 +1426,21 @@ fn remember_settled_provider_turn(
 }
 
 impl CodexProviderState {
+    /// Bind (or clear) this run's issue join from the controller-written
+    /// payload. Every OpenCode prepare and attach calls this, so a fresh
+    /// provider process starts with the current run and a retained proxy drops
+    /// the prior run's binding when the new run has none.
+    fn bind_run_join_context(&mut self, payload: &Value) -> Result<bool, DurableRunnerError> {
+        let next = if self.config.provider == "opencode" {
+            run_join_context(payload)?
+        } else {
+            None
+        };
+        let changed = self.run_join_context != next;
+        self.run_join_context = next;
+        Ok(changed)
+    }
+
     fn new(
         config: CodexProviderConfig,
         completion_contract: Option<CompletionContractBinding>,
@@ -1424,6 +1464,7 @@ impl CodexProviderState {
             rate_limit_notice_seq: 0,
             previous_accounting_origin: None,
             completion_contract,
+            run_join_context: None,
             tool_bridge,
             thread_id,
             provider_session_id: None,
@@ -2377,6 +2418,7 @@ impl CodexCommandExecutor {
             },
         )
         .and_then(|mut provider| {
+            provider.set_run_join_context(state.run_join_context.clone());
             provider.restore_descendant_thread_identities(&state.descendant_thread_ids);
             if state.config.provider == "cursor_cloud" && state.active_provider_turn_id.is_none() {
                 if let Some(receipt) = &state.cursor_cloud_terminal_receipt {
@@ -3243,11 +3285,19 @@ impl CodexCommandExecutor {
         let cursor_cloud_launch_profile_digest = self.bind_cursor_cloud_launch_profile(&config)?;
         let completion_contract = completion_contract(payload)?;
         let tool_set = authorized_tool_set(payload)?;
+        let mut run_join_changed = false;
         if let Some(state) = self.state.as_mut() {
             if state.config != config || state.completion_contract != completion_contract {
                 return Err(DurableRunnerError::invalid(
                     "Codex provider or completion contract changed across the durable run",
                 ));
+            }
+            // The controller re-sends the run join with every prepare. Bind it
+            // here as well as on attach so the first provider process of a
+            // fresh session starts with this run's issue, not null and not the
+            // prior run's retained binding.
+            if payload.get("paperclipRunJoinContext").is_some() {
+                run_join_changed = state.bind_run_join_context(payload)?;
             }
             if state.opencode_launch_profile_digest != opencode_launch_profile_digest {
                 return Err(DurableRunnerError::invalid(
@@ -3287,10 +3337,14 @@ impl CodexCommandExecutor {
                 DurableRunnerError::invalid(format!("run.prepare tool contract rejected: {error}"))
             })?;
             let mut state = CodexProviderState::new(config, completion_contract, tool_bridge);
+            state.bind_run_join_context(payload)?;
             state.opencode_launch_profile_digest = opencode_launch_profile_digest;
             state.opencode_release_digest = self.opencode_release_digest(&state.config);
             state.cursor_cloud_launch_profile_digest = cursor_cloud_launch_profile_digest;
             self.state = Some(state);
+            self.save_state()?;
+        }
+        if run_join_changed {
             self.save_state()?;
         }
         Ok(CommandExecution::result(json!({
@@ -3635,6 +3689,9 @@ impl CodexCommandExecutor {
         };
         let completion_contract = completion_contract(payload)?;
         let tool_set = authorized_tool_set(payload)?;
+        // Every OpenCode attach re-binds the run join, including a run with no
+        // join, so a retained proxy never keeps the earlier run's issue.
+        next_state.bind_run_join_context(payload)?;
         next_state
             .tool_bridge
             .attach_run(tool_set)
@@ -3667,6 +3724,7 @@ impl CodexCommandExecutor {
         next_state.active_provider_result_disposition = None;
         next_state.active_terminal_tool_rejected = false;
         next_state.last_agent_message = None;
+        let run_join_context = next_state.run_join_context.clone();
         let mut attachment_accounting = Vec::new();
         let retention = if let Some(provider) = self.provider.as_mut() {
             if runtime_launch_changed || upgraded_skill_config {
@@ -3681,6 +3739,7 @@ impl CodexCommandExecutor {
                                 contract.criterion_ids.as_slice(),
                             )
                         }),
+                        run_join_context,
                         &mut attachment_accounting,
                     )
                     .map_err(|error| {
@@ -6957,6 +7016,99 @@ mod tests {
     }
     use super::*;
 
+    #[test]
+    fn prepare_binds_the_opencode_run_join_and_a_new_run_clears_it() {
+        let directory = std::env::temp_dir().join(format!(
+            "paperclip-run-join-prepare-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        let artifact = |path: &str| crate::durable::QualifiedLaunchArtifact {
+            path: PathBuf::from(path),
+            sha256: format!("sha256:{}", "a".repeat(64)),
+        };
+        let profile = OpenCodeLaunchProfile {
+            command: artifact("/usr/bin/node"),
+            proxy_script: artifact("/tmp/opencode-proxy.cjs"),
+            executable: artifact("/tmp/opencode"),
+        };
+        let provider = json!({
+            "provider": "opencode", "driver": "opencode_server",
+            "providerVersion": "1.18.34", "command": "/usr/bin/node",
+            "args": ["/tmp/opencode-proxy.cjs"], "cwd": "/tmp",
+            "model": "openrouter/model",
+        });
+        let join = json!({
+            "issueKey": "ORG-1822", "runNumber": 1, "agentId": "agent-1",
+            "recipeId": null, "recipeVersion": null,
+        });
+        let mut executor = CodexCommandExecutor::new(&directory);
+        executor.opencode_launch_profile = Some(profile);
+        executor
+            .prepare(&json!({"provider": provider, "paperclipRunJoinContext": join}))
+            .unwrap();
+        let stored: CodexProviderState =
+            serde_json::from_slice(&fs::read(executor.state_path()).unwrap()).unwrap();
+        assert_eq!(
+            stored.run_join_context.as_ref().unwrap().issue_key,
+            "ORG-1822"
+        );
+        assert_eq!(stored.run_join_context.as_ref().unwrap().run_number, 1);
+        // The next run's prepare carries its own join, including null for a
+        // run with no numbered issue.
+        executor
+            .prepare(&json!({"provider": provider, "paperclipRunJoinContext": null}))
+            .unwrap();
+        let cleared: CodexProviderState =
+            serde_json::from_slice(&fs::read(executor.state_path()).unwrap()).unwrap();
+        assert!(cleared.run_join_context.is_none());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn run_join_binding_round_trips_through_the_durable_provider_state() {
+        let payload = json!({
+            "paperclipRunJoinContext": {
+                "issueKey": "ORG-1822",
+                "runNumber": 2,
+                "agentId": "agent-1",
+                "recipeId": "recipe-1",
+                "recipeVersion": 4,
+            }
+        });
+        let mut state = opencode_result_state();
+        assert!(state.bind_run_join_context(&payload).unwrap());
+        assert_eq!(
+            state.run_join_context.as_ref().unwrap().issue_key,
+            "ORG-1822"
+        );
+        // A fresh prepare binds exactly what its payload carries; rebinding the
+        // same payload is a no-op for persistence.
+        assert!(!state.bind_run_join_context(&payload).unwrap());
+        // Recovery replays the same binding from the durable state.
+        let serialized = serde_json::to_value(&state).unwrap();
+        assert_eq!(serialized["runJoinContext"]["runNumber"], 2);
+        assert_eq!(serialized["runJoinContext"]["recipeVersion"], 4);
+        let mut restored: CodexProviderState = serde_json::from_value(serialized).unwrap();
+        assert_eq!(
+            restored.run_join_context.as_ref().unwrap().agent_id,
+            "agent-1"
+        );
+        // The next attach with no join clears the prior run's binding instead
+        // of letting a retained proxy keep it.
+        assert!(restored
+            .bind_run_join_context(&json!({"paperclipRunJoinContext": null}))
+            .unwrap());
+        assert!(restored.run_join_context.is_none());
+        assert!(run_join_context(&json!({})).unwrap().is_none());
+        assert!(run_join_context(&json!({"paperclipRunJoinContext": {"issueKey": "X"}})).is_err());
+        // Other providers never accept the OpenCode-only binding.
+        let mut codex = restored.clone();
+        codex.config.provider = "codex".to_owned();
+        assert!(!codex.bind_run_join_context(&payload).unwrap());
+        assert!(codex.run_join_context.is_none());
+    }
+
     fn schema_rejection(operation_id: &str, input: Value) -> ToolResult {
         let operation = crate::provider_bridge::AuthorizedTool {
             operation_id: operation_id.to_owned(),
@@ -8401,6 +8553,7 @@ done
             rate_limit_notice_seq: 0,
             previous_accounting_origin: None,
             completion_contract: None,
+            run_join_context: None,
             tool_bridge: ProviderToolBridge::default(),
             thread_id: Some("thread-1".to_owned()),
             provider_session_id: None,

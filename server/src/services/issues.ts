@@ -180,6 +180,7 @@ import {
   normalizeIssueIdentifier as normalizeIssueReferenceIdentifier,
 } from "@paperclipai/shared";
 import { conflict, forbidden, HttpError, notFound, unprocessable } from "../errors.js";
+import { issueRecipePairError } from "@paperclipai/shared/validators/issue";
 import { checkTaskCompletion } from "../modules/task-contracts/index.js";
 import { isForeignKeyViolation } from "../db-errors.js";
 import { logger } from "../middleware/logger.js";
@@ -1997,6 +1998,7 @@ type IssueWithLabels = IssueRow & {
   labelIds: string[];
   watchdog?: IssueWatchdogSummary | null;
 };
+
 type IssueWithLabelsAndRun = IssueWithLabels & {
   activeRun: IssueActiveRunRow | null;
 };
@@ -5367,7 +5369,11 @@ const issueListSelect = {
   createdByUserId: issues.createdByUserId,
   responsibleUserId: issues.responsibleUserId,
   issueNumber: issues.issueNumber,
+  // Keeps the internal issue row shape; never use this to number runs in the UI.
+  runCounter: issues.runCounter,
   identifier: issues.identifier,
+  recipeId: issues.recipeId,
+  recipeVersion: issues.recipeVersion,
   originKind: issues.originKind,
   originId: issues.originId,
   originRunId: issues.originRunId,
@@ -7199,6 +7205,20 @@ async function lockIssueForCommentMutation(tx: DbTransaction, commentId: string)
     eq(issues.id, comment.issueId), eq(issues.companyId, comment.companyId),
   )).for("no key update");
   return Boolean(issue);
+}
+
+/**
+ * Writes choose the recipe pair explicitly: both values, both null to clear,
+ * or neither to leave the stored pin alone. HTTP callers are validated by the
+ * shared schema; internal callers reach the service directly, so enforce the
+ * same shared rule here, including the printable-ASCII bound and int32 max.
+ */
+export function assertIssueRecipePair(
+  recipeId: string | null | undefined,
+  recipeVersion: number | null | undefined,
+): void {
+  const error = issueRecipePairError({ recipeId, recipeVersion });
+  if (error) throw unprocessable(error.message);
 }
 
 export function issueService(db: Db) {
@@ -10681,6 +10701,8 @@ export function issueService(db: Db) {
       const pluginOrigin = currentPluginInteractionOrigin();
       if (pluginOrigin) data = { ...data, createdByAgentId: pluginOrigin.agentId,
         createdByUserId: null, actorRunId: pluginOrigin.runId ?? data.actorRunId };
+      assertIssueRecipePair(data.recipeId, data.recipeVersion);
+      if (data.recipeId != null) data.recipeId = data.recipeId.trim();
       const {
         workspaceSelection, workspaceSelectionSource = "explicit", workspaceSelectionActor,
         initialPlan,
@@ -11801,6 +11823,8 @@ export function issueService(db: Db) {
       postCommitActions?: IssuePostCommitAction[],
       options: { bindRuntimeSharedWorkspace?: boolean } = {},
     ) => {
+      assertIssueRecipePair(data.recipeId, data.recipeVersion);
+      if (data.recipeId != null) data.recipeId = data.recipeId.trim();
       const ownedActivityPublications: ActivityPublication[] = [];
       const activityPublications =
         postCommitActivityPublications ?? ownedActivityPublications;

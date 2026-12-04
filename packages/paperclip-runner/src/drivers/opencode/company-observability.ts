@@ -7,6 +7,60 @@ interface Span { id: string; name: string; start: number; end: number; failed: b
 interface Turn {
   runId: string; turnId: string; traceId: string; root: Span;
   tools: Map<string, Span>; usage: Map<string, Span>; truncated: boolean;
+  joinContext: OpenCodeRunJoinContext | null;
+}
+
+/** The five join values the controller projects for one OpenCode turn. */
+export interface OpenCodeRunJoinContext {
+  issueKey: string;
+  runNumber: number;
+  agentId: string;
+  recipeId: string | null;
+  recipeVersion: number | null;
+}
+
+const runJoinContextFields = new Set(["issueKey", "runNumber", "agentId", "recipeId", "recipeVersion"]);
+const joinText = (value: unknown, field: string, limit = 199): string => {
+  // Langfuse session IDs are US-ASCII under 200 characters. Paperclip
+  // identifiers are printed prefix-number values with no whitespace.
+  if (typeof value !== "string" || !/^[\x21-\x7e]+$/.test(value) || value.length > limit)
+    throw new Error(`invalid_run_join_context_${field}`);
+  return value;
+};
+/**
+ * Parse the trusted controller projection for one turn. Provider output and
+ * model text never reach this parser; an absent value clears the identity.
+ */
+export function parseOpenCodeRunJoinContext(value: unknown): OpenCodeRunJoinContext | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_run_join_context");
+  const fields = value as Record<string, unknown>;
+  if (Object.keys(fields).some(key => !runJoinContextFields.has(key))) throw new Error("invalid_run_join_context");
+  const runNumber = fields.runNumber;
+  if (!Number.isSafeInteger(runNumber) || Number(runNumber) < 1) throw new Error("invalid_run_join_context_runNumber");
+  const recipeId = fields.recipeId === undefined || fields.recipeId === null ? null : joinText(fields.recipeId, "recipeId", 256);
+  const recipeVersion = fields.recipeVersion === undefined || fields.recipeVersion === null ? null : fields.recipeVersion;
+  if (recipeVersion !== null && (!Number.isSafeInteger(recipeVersion) || Number(recipeVersion) < 1))
+    throw new Error("invalid_run_join_context_recipeVersion");
+  return {
+    issueKey: joinText(fields.issueKey, "issueKey"),
+    runNumber: Number(runNumber),
+    agentId: joinText(fields.agentId, "agentId"),
+    recipeId,
+    recipeVersion: recipeVersion === null ? null : Number(recipeVersion),
+  };
+}
+
+/** Langfuse groups this issue's runs under one session and stamps the trace. */
+function joinContextAttributes(context: OpenCodeRunJoinContext): Attributes {
+  const values: Attributes = {
+    "langfuse.session.id": context.issueKey,
+    "langfuse.trace.metadata.runNumber": context.runNumber,
+    "langfuse.trace.metadata.agentId": context.agentId,
+  };
+  if (context.recipeId !== null) values["langfuse.trace.metadata.recipeId"] = context.recipeId;
+  if (context.recipeVersion !== null) values["langfuse.trace.metadata.recipeVersion"] = context.recipeVersion;
+  return values;
 }
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -113,11 +167,14 @@ export function createOpenCodeCompanyObservability(input: {
     turn.root.end = Math.max(turn.root.start, time);
     turn.root.failed = failed;
     turn.root.attributes["paperclip.observability.truncated"] = turn.truncated;
+    // Both the root trace and its observations carry the issue session; the
+    // trace metadata rides with them so a child never loses the join.
+    const identity = turn.joinContext ? joinContextAttributes(turn.joinContext) : {};
     const spans = [turn.root, ...turn.tools.values(), ...turn.usage.values()].map(span => ({
       traceId: turn.traceId, spanId: span.id, ...(span !== turn.root ? { parentSpanId: turn.root.id } : {}),
       name: span.name, kind: 0, startTimeUnixNano: String(BigInt(Math.trunc(span.start)) * 1_000_000n),
       endTimeUnixNano: String(BigInt(Math.trunc(Math.max(span.start, span.end))) * 1_000_000n),
-      status: { code: span.failed ? 2 : 1 }, attributes: attributes({ ...resource, ...span.attributes,
+      status: { code: span.failed ? 2 : 1 }, attributes: attributes({ ...resource, ...identity, ...span.attributes,
         "paperclip.run.id": turn.runId, "paperclip.turn.id": turn.turnId }),
     }));
     // One bounded request per terminal turn, no idle worker, retries or durable secret-bearing queue.
@@ -161,9 +218,13 @@ export function createOpenCodeCompanyObservability(input: {
       if (!Number.isFinite(time)) return;
       if (event.eventType === "turn.submitted" && event.turnId) {
         if (current) finish(true, time);
+        // The driver snapshots the controller projection with the submission,
+        // so warm turns never inherit an earlier turn's identity.
+        let joinContext: OpenCodeRunJoinContext | null = null;
+        try { joinContext = parseOpenCodeRunJoinContext(record(event.payload).runJoinContext); } catch {}
         current = { runId: event.runId, turnId: event.turnId, traceId: randomBytes(16).toString("hex"),
           root: makeSpan("paperclip.opencode.turn", time, { "gen_ai.operation.name": "invoke_agent", "gen_ai.request.model": input.model }),
-          tools: new Map(), usage: new Map(), truncated: false };
+          tools: new Map(), usage: new Map(), truncated: false, joinContext };
         if (capture("OTEL_LOG_USER_PROMPTS")) {
           const request = requestText(record(event.payload).text);
           current.root.attributes["braintrust.input"] = clean(request.text);

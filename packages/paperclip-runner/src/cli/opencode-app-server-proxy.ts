@@ -9,7 +9,8 @@ import type {
   HarnessSession,
   PersistedHarnessSession,
 } from "../contracts/harness-driver.js";
-import { OpenCodeServerDriver } from "../drivers/opencode/opencode-server-driver.js";
+import { OpenCodeServerDriver, startOpenCodeTurn } from "../drivers/opencode/opencode-server-driver.js";
+import { parseOpenCodeRunJoinContext } from "../drivers/opencode/company-observability.js";
 import { parseNativeRuntimeContext } from "../contracts/runtime-context.js";
 import {
   openCodeProxyCompletionContract,
@@ -393,9 +394,15 @@ async function handle(message: RpcMessage): Promise<void> {
         .map((entry) => text(entry.text))
         .filter(Boolean)
         .join("\n");
-      const turn = await session.startTurn({
+      // Runnerd projects the current run's binding on every turn/start. An
+      // absent or null value clears the previous warm-session identity.
+      const runJoinContext = parseOpenCodeRunJoinContext(
+        params.paperclipRunJoinContext,
+      );
+      const turn = await startOpenCodeTurn(session, {
         message: { role: "user", text: messageText },
         ...(params.reasoningMode === undefined ? {} : { reasoningMode: parseOpenCodeReasoningMode(params.reasoningMode) }),
+        runJoinContext,
       });
       activeTurnId = turn.turnId;
       // OpenCode normally publishes session/turn startup over SSE, but a fast

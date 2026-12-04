@@ -143,6 +143,8 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       id: issueId,
       companyId,
       identifier: "RPR-1",
+      recipeId: "private-triage",
+      recipeVersion: 3,
       title: "Confidential email triage",
       description: "private@example.test",
       visibility: "private",
@@ -315,6 +317,9 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       usageJson: { inputTokens: 11, cachedInputTokens: 2, outputTokens: 7 },
     });
     expect(privateStub).not.toHaveProperty("issueId");
+    for (const field of ["issueKey", "runNumber", "recipeId", "recipeVersion"]) {
+      expect(privateStub).not.toHaveProperty(field);
+    }
     expect(privateStub).not.toHaveProperty("contextSnapshot");
     expect(privateStub).not.toHaveProperty("resultJson");
     expect(JSON.stringify(privateStub)).not.toContain("Confidential email triage");
@@ -324,6 +329,9 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       .get(`/api/companies/${fixture.companyId}/heartbeat-runs?summary=true`);
     const summarizedStub = summarizedHistory.body.find((run: { id: string }) => run.id === fixture.privateRunId);
     expect(summarizedStub).toMatchObject({ redacted: true, durationMs: 60_000, costUsd: 0.42 });
+    for (const field of ["issueKey", "runNumber", "recipeId", "recipeVersion"]) {
+      expect(summarizedStub).not.toHaveProperty(field);
+    }
     expect(summarizedStub.usageJson).toMatchObject({ inputTokens: 11, outputTokens: 7 });
 
     const live = await request(app).get(`/api/companies/${fixture.companyId}/live-runs`);
@@ -333,6 +341,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
 
     const maintenance = await request(app).get(`/api/heartbeat-runs/${fixture.maintenanceRunId}`);
     expect(maintenance.status).toBe(200);
+    expect(maintenance.body).toMatchObject({ issueKey: null, runNumber: null, recipeId: null, recipeVersion: null });
     expect(maintenance.body.resultJson.summary).toBe("Maintenance complete");
   });
 
@@ -394,7 +403,10 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       const app = createApp(fixture.companyId, agentId);
       const detail = await request(app).get(`/api/heartbeat-runs/${fixture.privateRunId}`);
       expect(detail.status).toBe(200);
-      expect(detail.body).toMatchObject({ issueId: fixture.issueId });
+      expect(detail.body).toMatchObject({
+        issueId: fixture.issueId, issueKey: "RPR-1", runNumber: 1,
+        recipeId: "private-triage", recipeVersion: 3,
+      });
       expect(detail.body.resultJson.summary).toBe("Read the confidential email");
 
       const events = await request(app).get(`/api/heartbeat-runs/${fixture.privateRunId}/events`);

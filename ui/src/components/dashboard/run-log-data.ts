@@ -66,25 +66,24 @@ export function runTaskTitle(run: RunTitleFields, issue?: RunTaskFields, agentNa
   return `${readableTitle(agentName) ?? "Agent"} · ${kind}`;
 }
 
-type RunNumberFields = Pick<HeartbeatRun, "id" | "issueId" | "contextSnapshot" | "redacted" | "startedAt" | "createdAt">;
+type RunNumberFields = Pick<HeartbeatRun, "id" | "runNumber">;
 
 export function runStartTime(run: Pick<HeartbeatRun, "startedAt" | "createdAt">): number {
   return new Date(run.startedAt ?? run.createdAt).getTime();
 }
 
-/** Number each task across the loaded window, before filters and pagination. */
+/**
+ * The persisted issue-run ordinal, keyed by run id. This is never derived from
+ * the loaded window: a legacy, unkeyed, or redacted run has no ordinal and the
+ * surface shows that absence instead of inventing one.
+ */
 export function numberTaskRuns(runs: readonly RunNumberFields[]): Map<string, number> {
   const numbers = new Map<string, number>();
-  const counts = new Map<string, number>();
-  const ordered = [...runs].sort((a, b) => runStartTime(a) - runStartTime(b)
-    || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    || a.id.localeCompare(b.id));
-  for (const run of ordered) {
-    const taskId = runTaskId(run);
-    if (!taskId) continue;
-    const count = (counts.get(taskId) ?? 0) + 1;
-    counts.set(taskId, count);
-    numbers.set(run.id, count);
+  for (const run of runs) {
+    const runNumber = run.runNumber;
+    if (typeof runNumber === "number" && Number.isInteger(runNumber) && runNumber > 0) {
+      numbers.set(run.id, runNumber);
+    }
   }
   return numbers;
 }

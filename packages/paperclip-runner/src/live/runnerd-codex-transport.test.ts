@@ -71,6 +71,8 @@ import {
   withCodexCollaborationRuntimeInstructions,
   controllerAcceptedTurnStartId,
   committedEventWindowComplete,
+  runnerdRunJoinContext,
+  runnerdAttachedRunJoinContext,
 } from "./runnerd-codex-transport.js";
 import {
   defaultCapabilityRunnerdBinary,
@@ -79,6 +81,56 @@ import {
   fakeCodexArgs,
   assignedRuntimeContext,
 } from "../../test/support/runnerd-transport.js";
+
+describe("runnerdRunJoinContext", () => {
+  const join = { issueKey: "ORG-1822", runNumber: 3, agentId: "agent-1", recipeId: null, recipeVersion: null };
+
+  it("reads the trusted controller projection and keeps null recipe values", () => {
+    expect(runnerdRunJoinContext({ PAPERCLIP_RUN_JOIN_CONTEXT: JSON.stringify(join) })).toEqual(join);
+    expect(runnerdRunJoinContext({ PAPERCLIP_RUN_JOIN_CONTEXT: JSON.stringify({ ...join, recipeId: "recipe-1", recipeVersion: 4 }) }))
+      .toEqual({ ...join, recipeId: "recipe-1", recipeVersion: 4 });
+    expect(runnerdRunJoinContext({})).toBeNull();
+    expect(runnerdRunJoinContext(undefined)).toBeNull();
+  });
+
+  it.each([
+    ["not json", "{"],
+    ["array", "[]"],
+    ["missing field", JSON.stringify({ issueKey: "ORG-1822", runNumber: 3, agentId: "agent-1" })],
+    ["extra field", JSON.stringify({ ...join, extra: true })],
+    ["empty issue key", JSON.stringify({ ...join, issueKey: "" })],
+    ["zero ordinal", JSON.stringify({ ...join, runNumber: 0 })],
+    ["fractional ordinal", JSON.stringify({ ...join, runNumber: 1.5 })],
+    ["unsafe ordinal", JSON.stringify({ ...join, runNumber: 9_007_199_254_740_992 })],
+    ["string ordinal", JSON.stringify({ ...join, runNumber: "3" })],
+    ["empty recipe id", JSON.stringify({ ...join, recipeId: "" })],
+    ["zero recipe version", JSON.stringify({ ...join, recipeVersion: 0 })],
+    ["control character", JSON.stringify({ ...join, agentId: "agent\u0000" })],
+  ])("fails closed on a malformed projection (%s)", (_name, raw) => {
+    expect(() => runnerdRunJoinContext({ PAPERCLIP_RUN_JOIN_CONTEXT: raw })).toThrow("native_runner_run_join_context_invalid");
+  });
+});
+
+describe("runnerdAttachedRunJoinContext", () => {
+  const raw = (runNumber: number) => JSON.stringify({ issueKey: "ORG-1822", runNumber, agentId: "agent-1", recipeId: null, recipeVersion: null });
+  const parsed = (runNumber: number) => ({ issueKey: "ORG-1822", runNumber, agentId: "agent-1", recipeId: null, recipeVersion: null });
+
+  it("uses the attaching run's controller value instead of the transport's first environment", () => {
+    expect(runnerdAttachedRunJoinContext(raw(2), undefined)).toEqual(parsed(2));
+    expect(runnerdAttachedRunJoinContext(null, undefined)).toBeNull();
+  });
+
+  it("clears on an omitted value unless a staged attachment for this exact target carries one", () => {
+    expect(runnerdAttachedRunJoinContext(undefined, undefined)).toBeNull();
+    const staged = { paperclipRunJoinContext: parsed(1) };
+    expect(runnerdAttachedRunJoinContext(undefined, staged)).toEqual(parsed(1));
+    expect(runnerdAttachedRunJoinContext(raw(3), staged)).toEqual(parsed(3));
+  });
+
+  it("fails closed on a malformed controller value", () => {
+    expect(() => runnerdAttachedRunJoinContext("{", undefined)).toThrow("native_runner_run_join_context_invalid");
+  });
+});
 
 describe("committedEventWindowComplete", () => {
   const events = (...seqs: number[]) => seqs.map(sourceSeq => ({ sourceSeq }));

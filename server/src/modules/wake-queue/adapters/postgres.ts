@@ -623,6 +623,8 @@ function buildTransaction(tx: Db, deps: WakeQueuePostgresAdapterDeps, db: Db, ru
         .values({
           companyId: input.deferredAgent.companyId,
           agentId: input.deferredAgent.id,
+          scopeKind: "issue",
+          issueId: input.issue.id,
           invocationSource: input.source,
           triggerDetail: input.triggerDetail,
           status: "queued",
@@ -781,6 +783,8 @@ function buildTransaction(tx: Db, deps: WakeQueuePostgresAdapterDeps, db: Db, ru
         .values({
           companyId,
           agentId: recoveryAgent.id,
+          scopeKind: "issue",
+          issueId: issue.id,
           invocationSource: "automation",
           triggerDetail: "system",
           status: "queued",
@@ -860,6 +864,8 @@ function buildTransaction(tx: Db, deps: WakeQueuePostgresAdapterDeps, db: Db, ru
         .values({
           companyId,
           agentId: recoveryAgent.id,
+          scopeKind: "issue",
+          issueId: issue.id,
           invocationSource: "automation",
           triggerDetail: "system",
           status: "queued",

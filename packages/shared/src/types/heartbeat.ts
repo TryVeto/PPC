@@ -154,6 +154,20 @@ export interface GitWorktreeBranchIncoherenceEvidence {
   };
 }
 
+/**
+ * Controller-projected identity for one numbered issue run. Paperclip's native
+ * runner exports it as `PAPERCLIP_RUN_JOIN_CONTEXT`; runnerd replays it to the
+ * OpenCode proxy on every turn so a warm process never keeps an earlier
+ * binding. Recipe values are absent when the task has no recipe pin.
+ */
+export interface PaperclipRunJoinContext {
+  issueKey: string;
+  runNumber: number;
+  agentId: string;
+  recipeId: string | null;
+  recipeVersion: number | null;
+}
+
 export interface HeartbeatRun {
   /** Persisted native driver identity; older servers may omit this field. */
   driverKind?: string | null;
@@ -163,6 +177,15 @@ export interface HeartbeatRun {
   agentId: string;
   scopeKind: "company" | "issue";
   issueId: string | null;
+  /**
+   * Persisted issue join allocated at insert. Null for legacy runs, unkeyed
+   * tasks, and work with no numbered issue; a continuation keeps the same row
+   * and ordinal, while a retry takes a new ordinal and keeps the recipe pin.
+   */
+  runNumber?: number | null;
+  issueKey?: string | null;
+  recipeId?: string | null;
+  recipeVersion?: number | null;
   invocationSource: HeartbeatInvocationSource;
   triggerDetail: WakeupTriggerDetail | null;
   status: HeartbeatRunStatus;

@@ -394,6 +394,12 @@ export interface ExecuteNativeSessionOptions {
   /** Observes why a retained session was removed from warm reuse. */
   onSessionQuarantined?: (reason: string) => Promise<void> | void;
   existingSession?: NativeSession;
+  /**
+   * Trusted controller projection (canonical JSON) of this run's issue join.
+   * Required for a retained OpenCode session so a warm attachment never keeps
+   * the first run's environment. `null` explicitly clears the binding.
+   */
+  openCodeRunJoinContext?: string | null;
   persistedSession?: PersistedNativeSession | null;
   replaceAfterConfirmedProviderStateLoss?: boolean;
   keepSessionOpen?: boolean;
@@ -2679,6 +2685,9 @@ export async function executeNativeSession(
           revision: input.completionContract.contract.revision,
           criterionIds: input.completionContract.contract.criteria.map((criterion) => criterion.id),
         },
+        ...(options.openCodeRunJoinContext !== undefined
+          ? { openCodeRunJoinContext: options.openCodeRunJoinContext }
+          : {}),
         ...(input.provider.kind === "acpx" && input.provider.agent === "copilot"
           ? { currentRunGrant: { runtimeContext: "runtimeContext" in input ? input.runtimeContext : null,
               instructions: nativeSystemInstructions(input) } }

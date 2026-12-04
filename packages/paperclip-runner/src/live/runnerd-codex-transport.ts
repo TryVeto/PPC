@@ -4050,7 +4050,91 @@ export const OPEN_CODE_RUNNER_ENVIRONMENT_KEYS = new Set([
   "OPENROUTER_API_KEY",
   "PAPERCLIP_OPENROUTER_PROXY_URL",
   "PAPERCLIP_OPENROUTER_PROXY_TOKEN",
+  "PAPERCLIP_RUN_JOIN_CONTEXT",
 ]);
+
+export const RUN_JOIN_CONTEXT_ENVIRONMENT_KEY = "PAPERCLIP_RUN_JOIN_CONTEXT";
+
+/** The controller's per-run issue binding, projected through the trusted environment. */
+export interface PaperclipRunJoinContext {
+  issueKey: string;
+  runNumber: number;
+  agentId: string;
+  recipeId: string | null;
+  recipeVersion: number | null;
+}
+
+const RUN_JOIN_CONTEXT_FIELDS = new Set(["issueKey", "runNumber", "agentId", "recipeId", "recipeVersion"]);
+const MAX_RUN_JOIN_TEXT = 240;
+const MAX_RUN_JOIN_ORDINAL = Number.MAX_SAFE_INTEGER;
+
+function runJoinText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_RUN_JOIN_TEXT
+    && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+function runJoinOrdinal(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= MAX_RUN_JOIN_ORDINAL;
+}
+
+/**
+ * Read the trusted controller projection for this run. It is reserved (a
+ * configured environment can never mint it) and only OpenCode receives it. A
+ * malformed projection fails closed rather than silently detaching the run.
+ */
+export function runnerdRunJoinContext(environment: NodeJS.ProcessEnv | undefined): PaperclipRunJoinContext | null {
+  const raw = environment?.[RUN_JOIN_CONTEXT_ENVIRONMENT_KEY];
+  if (raw === undefined || raw === "") return null;
+  const invalid = () => new Error("native_runner_run_join_context_invalid");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw invalid();
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw invalid();
+  const value = parsed as Record<string, unknown>;
+  const keys = Object.keys(value);
+  if (keys.length !== RUN_JOIN_CONTEXT_FIELDS.size || keys.some(key => !RUN_JOIN_CONTEXT_FIELDS.has(key))) throw invalid();
+  const { issueKey, runNumber, agentId, recipeId, recipeVersion } = value;
+  if (!runJoinText(issueKey) || !runJoinOrdinal(runNumber) || !runJoinText(agentId)
+    || !(recipeId === null || runJoinText(recipeId))
+    || !(recipeVersion === null || runJoinOrdinal(recipeVersion))) throw invalid();
+  return { issueKey, runNumber, agentId, recipeId, recipeVersion };
+}
+
+/** Attach payloads carry the join for OpenCode only; every attach re-binds it, including an explicit null. */
+function withRunJoinContext(
+  payload: Record<string, unknown>,
+  provider: string,
+  join: PaperclipRunJoinContext | null,
+): Record<string, unknown> {
+  return provider === "opencode"
+    ? { ...payload, paperclipRunJoinContext: join }
+    : payload;
+}
+
+/** Validate the join a staged attachment already carries for this exact target. */
+function runJoinContextFromPayload(payload: Record<string, unknown>): PaperclipRunJoinContext | null {
+  const value = payload.paperclipRunJoinContext;
+  if (value === undefined || value === null) return null;
+  return runnerdRunJoinContext({ [RUN_JOIN_CONTEXT_ENVIRONMENT_KEY]: JSON.stringify(value) });
+}
+
+/**
+ * The attaching run's join. The transport's environment belongs to its first
+ * run, so a warm attachment must use the controller value supplied with the
+ * attach instead. Undefined clears, except for a staged attachment whose exact
+ * target already carries an authoritative value.
+ */
+export function runnerdAttachedRunJoinContext(
+  value: string | null | undefined,
+  stagedPayload: Record<string, unknown> | undefined,
+): PaperclipRunJoinContext | null {
+  if (value === undefined) return stagedPayload === undefined ? null : runJoinContextFromPayload(stagedPayload);
+  if (value === null) return null;
+  return runnerdRunJoinContext({ [RUN_JOIN_CONTEXT_ENVIRONMENT_KEY]: value });
+}
 
 function createSanitizedOpenCodeRunnerEnvironment(
   source: NodeJS.ProcessEnv | undefined,
@@ -5153,6 +5237,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
     itemId: string;
     currentRunGrant?: NativeRunRuntimeGrant;
     completionContract?: { revision: string; criterionIds: readonly string[] };
+    openCodeRunJoinContext?: string | null;
   }): Promise<void> {
     const earlyClaim = this.#earlyClaim?.runId === input.runId ? this.#earlyClaim.operation : undefined;
     if (this.#attachmentOperation !== null && earlyClaim === undefined) {
@@ -5173,6 +5258,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
     itemId: string;
     currentRunGrant?: NativeRunRuntimeGrant;
     completionContract?: { revision: string; criterionIds: readonly string[] };
+    openCodeRunJoinContext?: string | null;
   }, earlyClaim?: Promise<void>): Promise<void> {
     const previous = record(this.#runAttachTemplate?.provider).runtimeContext;
     const current = input.currentRunGrant?.runtimeContext;
@@ -5201,6 +5287,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
     itemId: string;
     currentRunGrant?: NativeRunRuntimeGrant;
     completionContract?: { revision: string; criterionIds: readonly string[] };
+    openCodeRunJoinContext?: string | null;
   }, earlyClaim?: Promise<void>): Promise<void> {
     const { core, retainingSource } = this.#assertRunAttachmentAdmission();
     if (earlyClaim) {
@@ -5247,7 +5334,15 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
         .slice(0, 32)}`;
       const stagedCandidate = inspectStagedRunAttachment(core.store.state);
       const staged = stagedCandidate && recoveryIdentityMatches(stagedCandidate.targetIdentity, desired) ? stagedCandidate : undefined;
-      const runAttachTemplate = staged ? structuredClone(staged.runAttachTemplate) : this.#runAttachTemplate
+      const attachProvider = this.options.provider ?? "codex";
+      // A warm attachment must use this run's controller value, never the
+      // transport's first-run environment. A staged attachment for exactly this
+      // target already carries the authoritative value; otherwise an omitted
+      // value clears the retained proxy's binding.
+      const runJoinContext = attachProvider === "opencode"
+        ? runnerdAttachedRunJoinContext(input.openCodeRunJoinContext, staged?.runAttachTemplate)
+        : null;
+      const runAttachTemplate = withRunJoinContext(staged ? structuredClone(staged.runAttachTemplate) : this.#runAttachTemplate
         ? retargetRunAttachPayload(
             this.#runAttachTemplate,
             desired,
@@ -5265,7 +5360,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
             input.completionContract ?? this.options.resumeCompletionContract,
             currentRunGrant?.runtimeContext,
             currentRunGrant ? { text: currentRunGrant.instructions, context: currentRunGrant.runtimeContext } : undefined,
-          );
+          ), attachProvider, runJoinContext);
       if (this.options.prepareLaunch && !staged) {
         const priorProvider = record(runAttachTemplate.provider);
         const sourceRequirements = this.options.recoveryLaunch?.requirements;
@@ -6332,10 +6427,11 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
       this.#core!.persistPreparedLaunchConfiguration(identity, prepared.configurationId);
       const completionContract = record(params.completionContract);
       return {
-        runAttachTemplate: { observeCredentials: this.options.observeCredentials !== false,
+        runAttachTemplate: withRunJoinContext({ observeCredentials: this.options.observeCredentials !== false,
           authorizedTools: this.#authorizedTools,
           ...(completionContract.revision && Array.isArray(completionContract.criterionIds) ? { completionContract } : {}),
-          provider: prepared.provider },
+          provider: prepared.provider }, provider,
+          provider === "opencode" ? runnerdRunJoinContext(this.options.environment) : null),
         runnerAcpxLaunchProfile: undefined, runnerOpenCodeLaunchProfile: undefined,
         environment: {},
       };
@@ -6490,7 +6586,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
           )
         : unboundBaseInstructions;
     const completionContract = record(params.completionContract);
-    const runAttachTemplate = {
+    const runAttachTemplate = withRunJoinContext({
       observeCredentials: this.options.observeCredentials !== false,
       authorizedTools: this.#authorizedTools,
       ...(completionContract.revision && Array.isArray(completionContract.criterionIds)
@@ -6502,7 +6598,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
         codexHome, providerNodeCommand, codexCommand: effectiveCodexCommand,
         opencodeProxyPath, acpxSidecarPath, cursorCloudProxyPath,
       }),
-    };
+    }, provider, provider === "opencode" ? runnerdRunJoinContext(this.options.environment) : null);
     return { runAttachTemplate, runnerAcpxLaunchProfile, runnerOpenCodeLaunchProfile, runnerCursorCloudLaunchProfile,
       environment: withRunnerdProviderTrace(
         createCapabilityRunnerdProviderEnvironment({
@@ -7294,7 +7390,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
         throw new Error("native_runner_current_instruction_grant_unavailable");
       }
       const attachmentIdentity = sourceAttachmentTarget ?? desiredIdentity;
-      const runAttachTemplate = rotatedRunAttachPayload(
+      const runAttachTemplate = withRunJoinContext(rotatedRunAttachPayload(
         controlPlaneState,
         attachmentIdentity,
         this.#authorizedTools,
@@ -7303,7 +7399,7 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
         this.options.baseInstructions === undefined
           ? undefined
           : { text: this.options.baseInstructions, context: sourceRuntimeContext },
-      );
+      ), provider, provider === "opencode" ? runnerdRunJoinContext(this.options.environment) : null);
       if (!this.options.prepareLaunch && provider === "codex") {
         // These controller-owned, token-free paths belong to the new run.
         // Keep the durable provider profile and thread identity unchanged.

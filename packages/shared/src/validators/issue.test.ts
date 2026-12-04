@@ -7,6 +7,7 @@ import {
   issueCommentMetadataSchema,
   issueDocumentBatchQuerySchema,
   createIssueSchema,
+  createChildIssueSchema,
   issueBlockedInboxAttentionSchema,
   resolveIssueRecoveryActionSchema,
   respondIssueThreadInteractionSchema,
@@ -773,6 +774,43 @@ describe("issue validators", () => {
   });
 });
 
+
+describe("issue recipe pin", () => {
+  const recipe = { recipeId: "cookbook/build.md", recipeVersion: 3 };
+
+  it("accepts both values, both null, and neither on every write schema", () => {
+    for (const parse of [createIssueSchema, createChildIssueSchema]) {
+      expect(parse.parse({ title: "Task", ...recipe })).toMatchObject(recipe);
+      expect(parse.parse({ title: "Task", recipeId: null, recipeVersion: null })).toMatchObject({ recipeId: null, recipeVersion: null });
+      expect(parse.parse({ title: "Task" })).not.toHaveProperty("recipeId");
+    }
+    expect(updateIssueSchema.parse(recipe)).toEqual(recipe);
+    expect(updateIssueSchema.parse({ recipeId: null, recipeVersion: null })).toEqual({ recipeId: null, recipeVersion: null });
+    expect(updateIssueSchema.parse({})).toEqual({});
+  });
+
+  it("rejects a half-supplied or mixed pair instead of pairing with stored values", () => {
+    for (const parse of [createIssueSchema, createChildIssueSchema, updateIssueSchema]) {
+      const input = { title: "Task" };
+      expect(parse.safeParse({ ...input, recipeId: recipe.recipeId }).success).toBe(false);
+      expect(parse.safeParse({ ...input, recipeVersion: recipe.recipeVersion }).success).toBe(false);
+      expect(parse.safeParse({ ...input, recipeId: null, recipeVersion: recipe.recipeVersion }).success).toBe(false);
+      expect(parse.safeParse({ ...input, recipeId: recipe.recipeId, recipeVersion: null }).success).toBe(false);
+    }
+  });
+
+  it("requires a positive 32-bit integer revision and a transport-safe identifier", () => {
+    for (const recipeVersion of [0, -1, 1.5, "3", 2_147_483_648]) {
+      expect(updateIssueSchema.safeParse({ ...recipe, recipeVersion }).success).toBe(false);
+    }
+    expect(updateIssueSchema.parse({ ...recipe, recipeVersion: 2_147_483_647 }).recipeVersion).toBe(2_147_483_647);
+    for (const recipeId of ["", "   ", "two words", "cookbook/日本語", "x".repeat(241)]) {
+      expect(updateIssueSchema.safeParse({ ...recipe, recipeId }).success).toBe(false);
+    }
+    expect(updateIssueSchema.parse({ ...recipe, recipeId: "x".repeat(240) }).recipeId).toBe("x".repeat(240));
+    expect(updateIssueSchema.parse({ ...recipe, recipeId: " cookbook/build.md " }).recipeId).toBe("cookbook/build.md");
+  });
+});
 
 describe("persisted canonical question initial text", () => {
   const question = { id: "draft", prompt: "Edit", required: true, answerMode: "text" };

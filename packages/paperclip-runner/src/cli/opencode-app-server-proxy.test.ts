@@ -18,6 +18,7 @@ import {
   withoutAmbientOpenCodeCommand,
 } from "./opencode-proxy-command.js";
 import { openCodeProxyTaskEnvelope } from "./opencode-proxy-task-envelope.js";
+import { parseOpenCodeRunJoinContext } from "../drivers/opencode/company-observability.js";
 
 describe("OpenCode runnerd proxy executable", () => {
   it("uses the runner-owned inherited executable descriptor", () => {
@@ -145,5 +146,33 @@ describe("OpenCode runnerd proxy task envelope", () => {
         ],
       },
     });
+  });
+});
+
+describe("OpenCode runnerd proxy run join context", () => {
+  it("accepts the controller-projected five fields and clears an absent or null binding", () => {
+    expect(parseOpenCodeRunJoinContext({
+      issueKey: "ORG-1792", runNumber: 2, agentId: "00000000-0000-4000-8000-00000000a001",
+      recipeId: "cookbook.pilot", recipeVersion: 3,
+    })).toEqual({
+      issueKey: "ORG-1792", runNumber: 2, agentId: "00000000-0000-4000-8000-00000000a001",
+      recipeId: "cookbook.pilot", recipeVersion: 3,
+    });
+    expect(parseOpenCodeRunJoinContext({
+      issueKey: "ORG-1792", runNumber: 1, agentId: "agent", recipeId: null, recipeVersion: null,
+    })).toMatchObject({ recipeId: null, recipeVersion: null });
+    // An older Runner peer omits the field; it must not keep a warm identity.
+    expect(parseOpenCodeRunJoinContext(undefined)).toBeNull();
+    expect(parseOpenCodeRunJoinContext(null)).toBeNull();
+  });
+
+  it.each([
+    ["not an object", "ORG-1792"],
+    ["a non-positive run number", { issueKey: "ORG-1792", runNumber: 0, agentId: "agent", recipeId: null, recipeVersion: null }],
+    ["a non-positive recipe version", { issueKey: "ORG-1792", runNumber: 1, agentId: "agent", recipeId: "recipe", recipeVersion: 0 }],
+    ["a missing agent", { issueKey: "ORG-1792", runNumber: 1, recipeId: null, recipeVersion: null }],
+    ["an unknown reserved field", { issueKey: "ORG-1792", runNumber: 1, agentId: "agent", recipeId: null, recipeVersion: null, issueId: "private" }],
+  ])("rejects %s instead of trusting provider output", (_label, value) => {
+    expect(() => parseOpenCodeRunJoinContext(value)).toThrow(/invalid_run_join_context/);
   });
 });

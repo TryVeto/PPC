@@ -443,7 +443,7 @@ import {
 } from "../services/issue-queued-comment-queue.js";
 
 const MAX_ISSUE_COMMENT_LIMIT = 500;
-const updateIssueRouteSchema = updateIssueSchema.extend({
+const updateIssueRouteSchema = updateIssueSchema.safeExtend({
   interrupt: z.boolean().optional(),
 });
 function queuedCommentDiscardDenial(issue: { identifier?: string | null }, comment: { authorAgentId: string | null }) {
@@ -3069,6 +3069,11 @@ class AutoApprovalIssueMissingError extends Error {
   }
 }
 
+function issueWithoutRunCounter<T extends { id: string; runCounter?: unknown }>(issue: T): Omit<T, "runCounter"> {
+  const { runCounter: _runCounter, ...response } = issue;
+  return response;
+}
+
 function toCompactIssue(issue: any): CompactIssue {
   return {
     externalConversationState: issue.externalConversationState ?? null,
@@ -3097,6 +3102,8 @@ function toCompactIssue(issue: any): CompactIssue {
     createdByUserId: issue.createdByUserId,
     issueNumber: issue.issueNumber,
     identifier: issue.identifier,
+    recipeId: issue.recipeId ?? null,
+    recipeVersion: issue.recipeVersion ?? null,
     originKind: issue.originKind,
     originId: issue.originId,
     originRunId: issue.originRunId,
@@ -8526,7 +8533,7 @@ export function issueRoutes(
       time("documents", () => documentsSvc.getIssueDocumentPayload(issue)),
       time("work_products", () => workProductsSvc.listForIssue(issue.id)),
     ]);
-    return { ...issue, ...documentPayload, workProducts };
+    return { ...issueWithoutRunCounter(issue), ...documentPayload, workProducts };
   }
 
   /**
@@ -8729,7 +8736,7 @@ export function issueRoutes(
     return {
       kind: "full",
       body: result.map((issue) => ({
-        ...issue,
+        ...issueWithoutRunCounter(issue),
         successfulRunHandoff: handoffStates.get(issue.id) ?? null,
         activeRecoveryAction: recoveryActionByIssue.get(issue.id) ?? null,
         interruption: interruptions.get(issue.id) ?? null,
@@ -10050,7 +10057,7 @@ export function issueRoutes(
     await recordAgentChildTaskRead(db, req, issue);
     res.setHeader("Server-Timing", timing.header());
     res.json({
-      ...issue,
+      ...issueWithoutRunCounter(issue),
       ...inboxArchiveFields,
       goalId: goal?.id ?? issue.goalId,
       ancestors,
@@ -13973,7 +13980,7 @@ export function issueRoutes(
 
     const visibleReferenceSummary = await redactIssueReferenceEdges(req, companyId, referenceSummary);
       res.status(201).json({
-        ...issue,
+        ...issueWithoutRunCounter(issue),
       relatedWork: visibleReferenceSummary,
       referencedIssueIdentifiers: visibleReferenceSummary.outbound.map((item) => item.issue.identifier ?? item.issue.id),
       });
@@ -14254,7 +14261,7 @@ export function issueRoutes(
       });
       await queueTaskWatchdogEvaluation(issue, actor.runId);
 
-      res.status(201).json(issue);
+      res.status(201).json(issueWithoutRunCounter(issue));
     },
   );
 
@@ -17527,7 +17534,7 @@ export function issueRoutes(
         });
         return;
       }
-      res.json({ ...issueResponse, changes, comment, ...(parentAdjusted ? { parentAdjusted } : {}) });
+      res.json({ ...issueWithoutRunCounter(issueResponse), changes, comment, ...(parentAdjusted ? { parentAdjusted } : {}) });
     },
   );
 
@@ -17591,7 +17598,7 @@ export function issueRoutes(
     });
 
     await queueTaskWatchdogEvaluation(existing, actor.runId);
-    res.json(issue);
+    res.json(issueWithoutRunCounter(issue));
   });
 
   router.post(
@@ -19780,7 +19787,8 @@ export function issueRoutes(
     assertCompanyAccess(req, companyId);
     if (req.actor.type !== "board" || !req.actor.userId) throw forbidden("Board user access required");
     const conversations = await svc.listConversations(companyId, req.actor.userId, req.query.includeThreads === "true");
-    res.json(await withConversationReadState(db, companyId, req.actor.userId, await filterIssuesForActor(req, conversations)));
+    const visible = await filterIssuesForActor(req, conversations);
+    res.json(await withConversationReadState(db, companyId, req.actor.userId, visible.map(issueWithoutRunCounter)));
   });
 
   const railPreferences = workspacePreferenceService(db);
@@ -19826,7 +19834,7 @@ export function issueRoutes(
       const existing = await svc.getConversation(companyId, agent.id, req.actor.userId, input?.requestId);
       if (existing && !(await assertIssueReadAllowed(req, res, existing))) return;
       if (existing || method === "get") {
-        res.json(existing ? (await withConversationReadState(db, companyId, req.actor.userId, [existing]))[0] : null);
+        res.json(existing ? (await withConversationReadState(db, companyId, req.actor.userId, [issueWithoutRunCounter(existing)]))[0] : null);
         return;
       }
       const issue = await svc.create(companyId, {
@@ -19838,7 +19846,7 @@ export function issueRoutes(
       await logActivity(db, { companyId, actorType: "user", actorId: req.actor.userId,
         action: "issue.conversation_opened", entityType: "issue", entityId: issue.id,
         details: { agentId: agent.id } });
-      res.json((await withConversationReadState(db, companyId, req.actor.userId, [issue]))[0]);
+      res.json((await withConversationReadState(db, companyId, req.actor.userId, [issueWithoutRunCounter(issue)]))[0]);
     });
   }
 

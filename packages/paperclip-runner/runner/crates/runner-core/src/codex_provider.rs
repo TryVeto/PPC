@@ -104,6 +104,7 @@ const OPENCODE_PROVIDER_ENVIRONMENT_KEYS: &[&str] = &[
     "PAPERCLIP_RUNNER_INSTANCE_ID",
     "PAPERCLIP_RUN_ID",
     "PAPERCLIP_NORMALIZED_SESSION_ID",
+    "PAPERCLIP_RUN_JOIN_CONTEXT",
     "PAPERCLIP_NATIVE_RUNTIME_CONTEXT_PATH",
 ];
 const CURSOR_CLOUD_PROVIDER_ENVIRONMENT_KEYS: &[&str] = &[
@@ -215,6 +216,53 @@ struct ProviderCompletionContract {
     criterion_ids: Vec<String>,
 }
 
+const MAX_RUN_JOIN_TEXT: usize = 240;
+// Controller-projected ordinals are JavaScript numbers, so they must stay
+// inside the safe-integer range as well as being positive.
+const MAX_RUN_JOIN_ORDINAL: u64 = 9_007_199_254_740_991;
+
+/// The controller's per-run issue join: which numbered issue run this provider
+/// turn belongs to. The native transport projects it from the trusted
+/// environment into each `run.attach`, and runnerd replays it to the OpenCode
+/// proxy on every `turn/start` so a retained proxy never keeps an earlier
+/// run's binding.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunJoinContext {
+    pub issue_key: String,
+    pub run_number: u64,
+    pub agent_id: String,
+    pub recipe_id: Option<String>,
+    pub recipe_version: Option<u64>,
+}
+
+impl RunJoinContext {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+        fn bounded(value: &str) -> bool {
+            !value.is_empty()
+                && value.len() <= MAX_RUN_JOIN_TEXT
+                && !value.chars().any(char::is_control)
+        }
+        if !bounded(&self.issue_key) || !bounded(&self.agent_id) {
+            return Err("invalid issue key or agent id");
+        }
+        if self.run_number == 0 || self.run_number > MAX_RUN_JOIN_ORDINAL {
+            return Err("invalid run number");
+        }
+        if self
+            .recipe_id
+            .as_deref()
+            .is_some_and(|recipe| !bounded(recipe))
+            || self
+                .recipe_version
+                .is_some_and(|version| version == 0 || version > MAX_RUN_JOIN_ORDINAL)
+        {
+            return Err("invalid recipe binding");
+        }
+        Ok(())
+    }
+}
+
 /// Whether a warm run attachment may keep the live provider process.
 ///
 /// The completion contract is run-scoped and changes with each follow-up.
@@ -240,6 +288,7 @@ fn warm_attachment_keeps_provider(
 fn opencode_turn_identity_params(
     run_id: Option<&str>,
     contract: Option<&ProviderCompletionContract>,
+    join: Option<&RunJoinContext>,
 ) -> Vec<(&'static str, Value)> {
     let mut params = Vec::new();
     if let Some(run_id) = run_id {
@@ -251,6 +300,9 @@ fn opencode_turn_identity_params(
             json!({"revision": contract.revision, "criterionIds": contract.criterion_ids}),
         ));
     }
+    // Always present: an explicit null clears the binding a retained proxy
+    // kept from the run it served before this one.
+    params.push(("paperclipRunJoinContext", json!(join)));
     params
 }
 
@@ -889,6 +941,7 @@ pub struct CodexProvider {
     cursor_cloud_launch_profile: Option<CursorCloudLaunchProfile>,
     provider_termination_receipt: Option<Value>,
     completion_contract: Option<ProviderCompletionContract>,
+    run_join_context: Option<RunJoinContext>,
     permission_profile: &'static str,
     exit_drain: Option<ProviderExitDrain>,
     /// The latest synchronous request ended because its deadline passed with
@@ -1338,6 +1391,7 @@ impl CodexProvider {
                     criterion_ids: criterion_ids.to_vec(),
                 }
             }),
+            run_join_context: None,
             permission_profile,
             exit_drain: None,
             last_request_got_no_reply: false,
@@ -1551,6 +1605,7 @@ impl CodexProvider {
         &mut self,
         authorized_tools: impl IntoIterator<Item = AuthorizedTool>,
         completion_contract: Option<(&str, &[String])>,
+        run_join_context: Option<RunJoinContext>,
         accounting: &mut Vec<(String, Value)>,
     ) -> Result<bool, LocalRunnerError> {
         let authorized_tools = authorized_tools.into_iter().collect::<Vec<_>>();
@@ -1594,7 +1649,18 @@ impl CodexProvider {
         self.completion_reconciliation_pending = false;
         self.expected_shutdown = false;
         self.completion_contract = completion_contract;
+        // A retained OpenCode proxy serves the new run from here on. The join
+        // is run-scoped like the contract, so it is replaced even when the new
+        // run has none, which makes the proxy drop the prior binding.
+        self.run_join_context = run_join_context;
         Ok(true)
+    }
+
+    /// The durable provider state restores the run join before a cold-start
+    /// continuation, so the retained-proxy path and the restored-process path
+    /// send the same binding.
+    pub(crate) fn set_run_join_context(&mut self, run_join_context: Option<RunJoinContext>) {
+        self.run_join_context = run_join_context;
     }
 
     pub(crate) fn drain_completed_turn_tail_for_warm_attachment(
@@ -1897,6 +1963,7 @@ impl CodexProvider {
         let completion_reconciliation_pending = self.completion_reconciliation_pending;
         let durable_tool_call_replays = self.durable_tool_call_replays;
         let completion_contract = self.completion_contract.clone();
+        let run_join_context = self.run_join_context.clone();
 
         // Exact turn identities may be forgotten only after the provider
         // process that could emit them is gone. Resume the same thread in a
@@ -1919,6 +1986,7 @@ impl CodexProvider {
             observe,
         )?;
         replacement.durable_tool_call_replays = durable_tool_call_replays;
+        replacement.run_join_context = run_join_context;
         if replacement.active_provider_turn_id.is_some() {
             // A terminal can race the provider's own durable idle-state write.
             // This process has work Paperclip never dispatched in the new
@@ -2173,9 +2241,11 @@ impl CodexProvider {
         // The retained proxy's launch environment belongs to its first run.
         // Only runnerd's rotated authority supplies the current run identity.
         if self.config.provider == "opencode" {
-            for (key, value) in
-                opencode_turn_identity_params(run_id, self.completion_contract.as_ref())
-            {
+            for (key, value) in opencode_turn_identity_params(
+                run_id,
+                self.completion_contract.as_ref(),
+                self.run_join_context.as_ref(),
+            ) {
                 turn_params_object.insert(key.to_owned(), value);
             }
         }
@@ -5670,6 +5740,7 @@ done
                                 contract.criterion_ids.as_slice(),
                             )
                         }),
+                        None,
                         &mut accounting,
                     )
                     .map(|_| ());
@@ -6399,7 +6470,7 @@ done
     #[test]
     fn opencode_turns_carry_the_current_run_and_contract() {
         let current = contract("2");
-        let params = opencode_turn_identity_params(Some("run-2"), Some(&current));
+        let params = opencode_turn_identity_params(Some("run-2"), Some(&current), None);
         assert_eq!(
             params,
             vec![
@@ -6408,9 +6479,71 @@ done
                     "paperclipCompletionContract",
                     json!({"revision": "2", "criterionIds": ["objective"]})
                 ),
+                ("paperclipRunJoinContext", Value::Null),
             ]
         );
-        assert!(opencode_turn_identity_params(None, None).is_empty());
+        // A run without a join still sends an explicit null so a retained proxy
+        // cannot keep the prior run's issue binding.
+        assert_eq!(
+            opencode_turn_identity_params(None, None, None),
+            vec![("paperclipRunJoinContext", Value::Null)]
+        );
+    }
+
+    #[test]
+    fn run_join_context_round_trips_the_controller_projection() {
+        let join: RunJoinContext = serde_json::from_value(json!({
+            "issueKey": "ORG-1822",
+            "runNumber": 3,
+            "agentId": "agent-uuid",
+            "recipeId": null,
+            "recipeVersion": null,
+        }))
+        .unwrap();
+        join.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&join).unwrap(),
+            json!({
+                "issueKey": "ORG-1822",
+                "runNumber": 3,
+                "agentId": "agent-uuid",
+                "recipeId": null,
+                "recipeVersion": null,
+            })
+        );
+        let params = opencode_turn_identity_params(None, None, Some(&join));
+        assert_eq!(
+            params,
+            vec![(
+                "paperclipRunJoinContext",
+                json!({
+                    "issueKey": "ORG-1822",
+                    "runNumber": 3,
+                    "agentId": "agent-uuid",
+                    "recipeId": null,
+                    "recipeVersion": null,
+                })
+            )]
+        );
+        for invalid in [
+            json!({"issueKey": "", "runNumber": 1, "agentId": "a", "recipeId": null, "recipeVersion": null}),
+            json!({"issueKey": "ORG-1", "runNumber": 0, "agentId": "a", "recipeId": null, "recipeVersion": null}),
+            json!({"issueKey": "ORG-1", "runNumber": 1, "agentId": "a", "recipeId": "r", "recipeVersion": 0}),
+            json!({"issueKey": "ORG-1", "runNumber": 1, "agentId": "a", "recipeId": 3, "recipeVersion": null}),
+            json!({"issueKey": "ORG-1", "runNumber": 1, "agentId": "a", "recipeId": null, "recipeVersion": null, "extra": 1}),
+        ] {
+            let rejected = serde_json::from_value::<RunJoinContext>(invalid)
+                .map(|join| join.validate().is_err())
+                .unwrap_or(true);
+            assert!(rejected);
+        }
+    }
+
+    #[test]
+    fn the_opencode_proxy_receives_the_run_join_and_no_other_provider_does() {
+        assert!(OPENCODE_PROVIDER_ENVIRONMENT_KEYS.contains(&"PAPERCLIP_RUN_JOIN_CONTEXT"));
+        assert!(!CODEX_PROVIDER_ENVIRONMENT_KEYS.contains(&"PAPERCLIP_RUN_JOIN_CONTEXT"));
+        assert!(!CURSOR_CLOUD_PROVIDER_ENVIRONMENT_KEYS.contains(&"PAPERCLIP_RUN_JOIN_CONTEXT"));
     }
 
     #[test]

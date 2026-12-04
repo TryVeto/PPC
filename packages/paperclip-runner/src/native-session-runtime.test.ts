@@ -363,6 +363,54 @@ describe("executeNativeSession recovery", () => {
   const streamedDelta = (sourceSeq: number) => ({ ...runnerEvent(sourceSeq, "item.delta", { kind: "agentMessage", text: `chunk ${sourceSeq}` }),
     itemId: "message-1", priority: 1 as const });
 
+  it("forwards each run's OpenCode issue join to a retained session, never the first environment", async () => {
+    const capabilities = { resume: true, typedEvents: true, steering: false, interruption: true, structuredResult: true };
+    const attachments: Array<{ runId: string; openCodeRunJoinContext?: string | null }> = [];
+    const session: NativeSession = {
+      identity: () => identity,
+      async capabilities() { return capabilities; },
+      async attachRun(input) { attachments.push({ runId: input.identity.runId, openCodeRunJoinContext: input.openCodeRunJoinContext }); },
+      async *events() {
+        yield runnerEvent(1, "run.result.proposed", result);
+        yield runnerEvent(2, "turn.completed");
+      },
+      async startTurn() { return { turnId: "turn-recovery" }; },
+      async result() { return { result, terminal, turnId: "turn-recovery" }; },
+      async snapshot() {
+        return { backendKind: "mock", sessionId: identity.sessionId, identity, providerSessionId: "provider-recovery",
+          cursor: null, activeTurnId: null, semanticResult: null, terminal: null, terminalTurns: [], pendingRuntimeRequests: [], lineage: [] };
+      },
+      async close() {},
+    };
+    const backend: NativeSessionBackend = {
+      async descriptor() { return { kind: "mock", name: "join-fixture", version: "1", capabilities,
+        runtimeContextCapabilities: { instructions: "native", skills: "native", mcp: "native" } }; },
+      async openSession() { return session; },
+    };
+    const port: ControlPlanePort = {
+      async openRun() {}, async checkpointSession() {},
+      async appendEvent(event: PrpEvent) {
+        return { cursor: event.sourceSeq, highestContiguousSourceSeq: event.sourceSeq, disposition: "committed" };
+      },
+      async replayEvents() { return { events: [], highestContiguousSourceSeq: 0 }; },
+      async completeRun() {},
+    };
+    const first = JSON.stringify({ issueKey: "ORG-1822", runNumber: 1, agentId: identity.agentId, recipeId: null, recipeVersion: null });
+    const second = JSON.stringify({ issueKey: "ORG-1822", runNumber: 2, agentId: identity.agentId, recipeId: "recipe-1", recipeVersion: 3 });
+    for (const openCodeRunJoinContext of [first, second]) {
+      await executeNativeSession({ input: preparedInput(), backend, controlPlane: port, existingSession: session,
+        runnerInstanceId: "runner-recovery", controlPlaneInstanceId: "control-recovery", openCodeRunJoinContext });
+    }
+    expect(attachments).toEqual([
+      { runId: identity.runId, openCodeRunJoinContext: first },
+      { runId: identity.runId, openCodeRunJoinContext: second },
+    ]);
+    // An explicit null crosses as a clear for a run with no numbered issue.
+    await executeNativeSession({ input: preparedInput(), backend, controlPlane: port, existingSession: session,
+      runnerInstanceId: "runner-recovery", controlPlaneInstanceId: "control-recovery", openCodeRunJoinContext: null });
+    expect(attachments.at(-1)).toEqual({ runId: identity.runId, openCodeRunJoinContext: null });
+  });
+
   it("starts text delta appends without waiting and flushes them before any other event", async () => {
     const f = batchingDeltaFixture(async function* () {
       for (const sourceSeq of [1, 2, 3]) yield streamedDelta(sourceSeq);
