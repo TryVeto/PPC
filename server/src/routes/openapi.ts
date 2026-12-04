@@ -9174,17 +9174,19 @@ registry.registerPath({
   path: "/api/heartbeat-runs/{runId}/person-verdict",
   tags: ["runs"],
   summary: "Record an operator's verdict on a finished run",
-  description: "Requires run read and issue mutation permission. A sent-back verdict requires a note. Keep decidedAt unchanged when retrying. Does not change the issue status or approve any gate.",
+  description: "Requires run read and issue mutation permission. A sent-back verdict requires a note. The verdict and its delivery state are persisted before any external call, so the request answers 202 even when the observability provider is down; a background worker delivers the score. Keep decidedAt unchanged when retrying. Does not change the issue status or approve any gate.",
   request: {
     params: z.object({ runId: heartbeatRunIdParamSchema }),
     body: jsonBody(personVerdictInputSchema),
   },
   responses: {
-    201: r.ok(z.object({
-      scoreId: z.string(),
-      traceId: z.string(),
+    202: r.ok(z.object({
+      verdictId: z.string(),
       issueKey: z.string(),
       runNumber: z.number().int().positive(),
+      deliveryStatus: z.enum(["pending", "delivered"]),
+      scoreId: z.string().nullable(),
+      traceId: z.string().nullable(),
     })),
     400: r.badRequest,
     401: r.unauthorized,
@@ -9192,9 +9194,6 @@ registry.registerPath({
     404: r.notFound,
     409: r.conflict,
     422: r.unprocessable,
-    502: { ...r.serverError, description: "Invalid or unsuccessful Langfuse response" },
-    503: { ...r.serverError, description: "Verdict capture is not configured for this company or the trace scan reached its limit" },
-    504: { ...r.serverError, description: "Langfuse deadline exceeded" },
   },
 });
 

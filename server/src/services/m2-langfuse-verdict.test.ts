@@ -386,4 +386,24 @@ describe("M2 person verdicts", () => {
       .rejects.toMatchObject({ status: 422 });
     expect(calls).toHaveLength(0);
   });
+
+  it("lets the worker post a pinned target without another trace lookup", async () => {
+    const { fetchImpl, calls } = harness(() => Response.json({ message: "Accepted" }, { status: 202 }));
+    const writer = createM2LangfuseVerdicts(env, fetchImpl);
+    const target = { traceId: "a".repeat(32), scoreId: "b".repeat(64), environment: "production" };
+
+    await expect(writer.postScore(run, { value: "sent_back", note: "Revise", decidedAt }, actorId, target))
+      .resolves.toEqual({ scoreId: target.scoreId, traceId: target.traceId, issueKey: run.issueKey, runNumber: run.runNumber });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`${origin}/api/public/scores`);
+    expect(scoreBody(calls, 0)[0]).toMatchObject({
+      id: target.scoreId,
+      traceId: target.traceId,
+      value: "sent_back",
+      comment: "Revise",
+      timestamp: decidedAt,
+      environment: "production",
+    });
+  });
 });

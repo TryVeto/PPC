@@ -1429,10 +1429,18 @@ describe("openapi routes", () => {
         note: { maxLength: 4000 },
       },
     });
-    expect(operation?.responses["201"].content["application/json"].schema).toMatchObject({
-      required: ["scoreId", "traceId", "issueKey", "runNumber"],
+    expect(operation?.responses["202"].content["application/json"].schema).toMatchObject({
+      required: ["verdictId", "issueKey", "runNumber", "deliveryStatus", "scoreId", "traceId"],
+      properties: {
+        deliveryStatus: { enum: ["pending", "delivered"] },
+        scoreId: { nullable: true },
+        traceId: { nullable: true },
+      },
     });
-    expect(operation?.responses["503"]).toBeDefined();
+    expect(operation?.responses["201"]).toBeUndefined();
+    expect(operation?.responses["502"]).toBeUndefined();
+    expect(operation?.responses["503"]).toBeUndefined();
+    expect(operation?.responses["504"]).toBeUndefined();
   });
 
   it("covers the mounted server routes exactly", () => {

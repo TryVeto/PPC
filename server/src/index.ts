@@ -69,6 +69,7 @@ import { markGitRestorePointExpired } from "./services/git-restore-point-storage
 import { subscribeAllCompanyLiveEvents } from "./services/live-events.js";
 import { DELIVERY_QUEUES } from "./services/delivery-work-notifications.js";
 import { registerBudgetEnforcementWork, registerCostAccountingWork } from "./services/budget-enforcement-worker.js";
+import { registerConfiguredM2PersonVerdictDeliveryWork } from "./services/m2-person-verdict-outbox.js";
 import { startAgentRoomEngine } from "./services/agent-rooms.js";
 import { startChannelThreadEngine } from "./services/channel-thread-engine.js";
 import { startIssueAutoLabeler } from "./services/issue-auto-labels.js";
@@ -1539,6 +1540,12 @@ async function startServerWithDatabaseTeardown(
   server.on("close", () => { void budgetEnforcementWorker.stop(); });
   const accountingWorker = registerCostAccountingWork(db, deliveryWork, accountingHeartbeat.reconcileCostAccounting);
   server.on("close", accountingWorker.stop);
+  // Operator accept/send-back verdicts are durable before the network call; this
+  // worker drains only the configured M2 company and retries Langfuse outages.
+  const personVerdictDelivery = registerConfiguredM2PersonVerdictDeliveryWork(db, deliveryWork, {
+    canRun: () => !isWarmStandby() && !isIdleTaskDrainActive() && !heartbeatSchedulerStopped,
+  });
+  if (personVerdictDelivery) server.on("close", () => { void personVerdictDelivery.stop(); });
   const personCommentWaitWorker = registerPersonCommentWaitWork(db, deliveryWork);
   server.on("close", personCommentWaitWorker.stop);
   skillSourceSync.start(deliveryWork);

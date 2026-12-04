@@ -19,7 +19,7 @@ averages, or writes it.
 | --- | --- | --- |
 | `personVerdictInputSchema`, `PersonVerdictInput`, `PersonVerdictReceipt` | `packages/shared` | Ships in this revision |
 | `personVerdictApi.record(runId, input)` | `ui/src/api` | Ships in this revision |
-| `POST /api/heartbeat-runs/:runId/person-verdict` and the Langfuse writer | `server` | Implemented and verified locally; requires deployment and configuration |
+| `POST /api/heartbeat-runs/:runId/person-verdict` and delivery outbox | `server` | Saves in Paperclip; Langfuse delivery is asynchronous |
 | Calling the client after an Inbox or Reviews decision | build lane | Not in this revision |
 
 This slice has no route to read verdicts back and no page that submits one. Do
@@ -30,8 +30,9 @@ is deployed.
 
 When Sebastian accepts or sends work back in Inbox or Reviews, the build lane
 calls this endpoint after the canonical review action has succeeded on that
-exact run. It keeps the exact submission payload for retries and surfaces a
-score failure; a score failure does not undo the person's decision.
+exact run. It keeps the exact submission payload if Paperclip does not
+acknowledge the save. A `pending` delivery is already saved and is not a
+reason to ask the person to enter the note again.
 
 Use the run attached to the work being reviewed. If the review doesn't identify
 a run, don't pick the issue's most recent run: sending work back can start a new
@@ -63,21 +64,52 @@ Content-Type: application/json
 The caller never supplies a trace id, session id, agent id, or company id. The
 server derives them from the persisted run.
 
-## Success
+## Reviewed-run receipt
 
-`201` with the receipt:
+`202` after Paperclip has committed the verdict locally:
+
+```ts
+type PersonVerdictReceipt = {
+  verdictId: string;
+  issueKey: string;
+  runNumber: number;
+  deliveryStatus: "pending" | "delivered";
+  scoreId: string | null;
+  traceId: string | null;
+};
+```
+
+The reviewed run's UUID is the `runId` in the request path; it is not repeated
+in the receipt.
 
 ```json
 {
-  "scoreId": "…",
-  "traceId": "…",
+  "verdictId": "…",
   "issueKey": "PAP-123",
-  "runNumber": 4
+  "runNumber": 4,
+  "deliveryStatus": "pending",
+  "scoreId": null,
+  "traceId": null
 }
 ```
 
-Langfuse has accepted the score for ingestion when the receipt returns.
-Its read API and trace page can lag behind that acknowledgment.
+`pending` means delivery has not been acknowledged, even when the worker has
+already pinned a target. An identical submission after delivery returns
+`delivered` with the same `verdictId` and the acknowledged score and trace IDs.
+Langfuse readback may lag behind its delivery acknowledgment.
+
+## Source of truth and delivery
+
+`person_verdicts` (migration `0536`) is Paperclip's source of truth. The same
+row holds immutable run identity, the normalized decision and note, retry state
+and the chosen Langfuse target. The save commits with a note-free activity
+entry; it does not open a network connection.
+
+The background worker claims due rows with a recoverable lease and retries
+with capped exponential backoff. It commits the chosen target before posting a
+score and never repeats the lookup for that row once a target is pinned. A
+lost acknowledgment repeats the same score id and timestamp on that trace.
+Pause the worker for a drain, not by deleting pending verdicts.
 
 ## Which run can be scored
 
@@ -91,7 +123,7 @@ caller lacks either permission.
 
 ## Trace lookup
 
-The server reads the deployed Langfuse API, not a Paperclip table:
+The delivery worker reads the deployed Langfuse API to select a target:
 
 ```
 GET /api/public/v2/observations?sessionId={issueKey}&fields=basic,metadata,trace_context
@@ -134,14 +166,13 @@ POST /api/public/scores
   score id and timestamp;
 - when the target observation carries an environment, the score preserves it.
 
-The entire lookup and write share one 10-second deadline, and each response body
-has a size limit. Requests disallow redirects. Provider bodies and credentials
-never appear in errors or logs.
+Each transport step has a bounded deadline and body size. Requests disallow
+redirects. Provider bodies and credentials never appear in delivery logs.
 
 ## Server configuration
 
-Opt-in per company, read from the server environment (never from the browser,
-never committed):
+Delivery is configured for one company in the server environment (never from
+the browser, never committed). Saving verdicts does not require these values.
 
 | Variable | Value |
 | --- | --- |
@@ -150,44 +181,61 @@ never committed):
 | `PAPERCLIP_M2_LANGFUSE_PUBLIC_KEY` | Langfuse project public key |
 | `PAPERCLIP_M2_LANGFUSE_SECRET_KEY` | Langfuse project secret key |
 
-All four must be set together. Set them through the deployment's server secret
+Set all four for delivery through the deployment's server secret
 store, for example:
 
 ```sh
 PAPERCLIP_M2_LANGFUSE_COMPANY_ID=<company-id>
-PAPERCLIP_M2_LANGFUSE_URL=https://langfuse.example.com
+PAPERCLIP_M2_LANGFUSE_URL=http://127.0.0.1:3300
 PAPERCLIP_M2_LANGFUSE_PUBLIC_KEY=pk-lf-…
 PAPERCLIP_M2_LANGFUSE_SECRET_KEY=sk-lf-…
 ```
 
-Leave them unset anywhere the feature should stay off, including the board UI
-process. The UI client holds no keys.
-Check connectivity from the Paperclip server host before enabling it. A URL
-bound to loopback on a different machine is not reachable without forwarding.
+The UI client holds no keys. Check connectivity from the Paperclip server host
+before enabling delivery.
+
+### Old-Macbook private forward
+
+Old-Macbook runs `com.tryveto.ppc-langfuse-forward` as user `seb`. SSH binds
+`127.0.0.1:3300` on Old-Macbook and connects to `127.0.0.1:3300` on
+Little-Macbook. It uses the existing SSH key, a dedicated pinned host-key file,
+`KeepAlive`, a 15-second launchd throttle and SSH keep-alives (20 seconds,
+three missed replies). There is no Cloudflare path or LAN listener for Langfuse.
+
+Run these on Old-Macbook as `seb`:
+
+```sh
+label=com.tryveto.ppc-langfuse-forward
+domain="gui/$(id -u)"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+launchctl print "$domain/$label"
+curl -fsS http://127.0.0.1:3300/api/public/health
+tail -40 "$HOME/Library/Logs/PPC/langfuse-ssh.stderr.log"
+```
+
+- Stop for this login: `launchctl bootout "$domain/$label"`.
+- Restart after stopping: `launchctl bootstrap "$domain" "$plist"`.
+- Remove: stop it first, then remove just `"$plist"` and
+  `~/.ssh/ppc-langfuse-little-known-hosts`. Keep the SSH identity and logs.
 
 ## Unavailable, no join, and retries
 
 - **400:** invalid request body. Fix the input before retrying.
 - **403/404:** write access denied, or the run is missing or not visible.
-- **409:** the run is not finished and issue-bound, or it has no numbered
-  join or matching indexed root. Retry a delayed trace lookup without changing
-  the payload; never pick a fallback trace.
-- **503:** no verdict connection is configured for the run's company, or the
-  trace lookup reached its scan limit.
-- **502/504:** Langfuse rejected the request, returned invalid data, could not
-  be reached, or exceeded the deadline. The failure is sanitized.
+- **409:** the run is not finished and issue-bound, or it has no numbered join.
+- If Langfuse is down, a trace is not indexed yet, or delivery is not
+  configured, the verdict stays in Paperclip. A trace lookup never picks a
+  different run as a fallback.
 
-Retry only the same payload: same run id, actor, `decidedAt`, value, and note.
-That is safe because the score id is deterministic and the timestamp is fixed.
-If the trace lookup returns the same target, retries return the same receipt.
-Do not regenerate `decidedAt` to force a second score.
+When retrying a Paperclip save, reuse the run id, actor, `decidedAt`, value and
+note. This keeps the same `verdictId`. Do not resend with a new timestamp.
 
 ## What this slice does not change
 
 - No issue status transition and no approval-gate action. The endpoint is
   called after the person's review action, not instead of it.
 - No change to Inbox or Reviews workflow, and no new page.
-- No database migration. The run join already exists.
+- `0536` adds the outbox table. Deploy with a verified backup and a drain.
 - No critic score is read, averaged, or altered.
 - Cases, issue summary sync, Cookbook reads, and recipe-change experiments are
   later M2 slices. Do not call or render them as available yet.
@@ -197,7 +245,7 @@ Do not regenerate `decidedAt` to force a second score.
 Run the route and transport tests without external services:
 
 ```sh
-pnpm exec vitest run server/src/services/m2-langfuse-verdict.test.ts server/src/__tests__/heartbeat-run-privacy-routes.test.ts
+pnpm exec vitest run server/src/services/m2-langfuse-verdict.test.ts server/src/services/m2-person-verdict-outbox.test.ts server/src/__tests__/heartbeat-run-privacy-routes.test.ts
 ```
 
 The opt-in live test creates only synthetic traces and scores in the local
@@ -206,4 +254,15 @@ production API, and reads back both human verdicts and a separate critic score.
 
 ```sh
 PAPERCLIP_LIVE_M2_VERDICT=1 pnpm exec vitest run server/src/services/m2-langfuse-verdict.live.test.ts
+```
+
+The separate two-Mac proof briefly stops the actual Old-Macbook SSH forward,
+submits to a disposable Paperclip database, then restores the forward and reads
+back a single synthetic score. It restores the forward on EOF or error. Do
+not use this check during another deploy or outage drill.
+
+```sh
+env -u DATABASE_URL -u PAPERCLIP_TEST_DATABASE_URL -u PAPERCLIP_TEST_POSTGRES_ADMIN_URL \
+  PAPERCLIP_LIVE_M2_FORWARD_OUTAGE=1 \
+  pnpm exec vitest run server/src/services/m2-verdict-forward-outage.live.test.ts
 ```

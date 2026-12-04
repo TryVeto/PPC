@@ -140,6 +140,7 @@ export {
 } from "./decision_queues.js";
 export { feedbackExports } from "./feedback_exports.js";
 export { issueReadStates } from "./issue_read_states.js";
+export { personVerdicts } from "./person_verdicts.js";
 export { assets } from "./assets.js";
 export { runnerApiResponseReservations } from "./runner_api_response_reservations.js";
 export { issueAttachments } from "./issue_attachments.js";

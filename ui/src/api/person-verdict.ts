@@ -2,10 +2,9 @@ import type { PersonVerdictInput, PersonVerdictReceipt } from "@paperclipai/shar
 import { api } from "./client";
 
 /**
- * Records the operator's categorical verdict on a run's persisted Langfuse
- * trace. The build lane calls this only after the canonical Inbox or Reviews
- * action succeeded on that exact run, and keeps the same payload across retries
- * so the score stays deterministic.
+ * Records the operator's categorical verdict on a run. The server persists it
+ * together with its delivery state and answers 202 before any Langfuse call, so
+ * a retry of the same payload keeps the same verdict id and score id.
  */
 export const personVerdictApi = {
   record: (runId: string, input: PersonVerdictInput) =>

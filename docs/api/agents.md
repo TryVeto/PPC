@@ -181,12 +181,14 @@ POST /api/heartbeat-runs/{runId}/person-verdict
 ```
 
 For a board user who can read the run and mutate its bound task. Requires a
-finished, numbered run tied to an issue and an enabled Langfuse connection.
+finished, numbered run tied to an issue.
 Send `{ value, note?, decidedAt }`, where `value` is `accepted` or `sent_back`
 and `decidedAt` is an ISO 8601 UTC timestamp. Sending work back requires a note.
 
-`201` returns `{ scoreId, traceId, issueKey, runNumber }` once Langfuse accepts
-the score for ingestion. Keep the request unchanged when retrying. This endpoint
+`202` returns `{ verdictId, issueKey, runNumber, deliveryStatus, scoreId, traceId }`
+after saving in Paperclip. The score and trace IDs can be null while delivery
+is pending; only `delivered` means Langfuse acknowledged ingestion. Keep the
+request unchanged when retrying. This endpoint
 does not approve a gate, change issue status, or modify a critic score. See the
 [M2 engine contract](../reference/m2-engine-contract.md) for setup and retry
 details.

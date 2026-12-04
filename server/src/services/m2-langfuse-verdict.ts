@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
-import { personVerdictInputSchema, type PersonVerdictInput, type PersonVerdictReceipt } from "@paperclipai/shared";
+import {
+  personVerdictInputSchema,
+  type PersonVerdictDeliveryReceipt,
+  type PersonVerdictInput,
+} from "@paperclipai/shared";
 import { HttpError, unprocessable } from "../errors.js";
+
+export type { PersonVerdictDeliveryReceipt } from "@paperclipai/shared";
 
 const SCORE_NAME = "paperclip.person_verdict";
 const OBSERVATIONS_PATH = "/api/public/v2/observations";
@@ -14,13 +20,32 @@ const VERDICT_DEADLINE_MS = 10_000;
 const RUN_ATTRIBUTE = "attributes.paperclip.run.id";
 const COMPANY_ATTRIBUTE = "attributes.paperclip.company.id";
 
-type RunIdentity = {
+export type M2VerdictRun = {
   id: string;
   companyId: string;
+  issueId?: string;
   issueKey: string;
   runNumber: number;
   agentId: string;
 };
+
+export type M2VerdictTarget = {
+  traceId: string;
+  scoreId: string;
+  environment?: string;
+};
+
+export type M2VerdictTransport = {
+  resolveTarget(run: M2VerdictRun, decision: PersonVerdictInput, actorId: string): Promise<M2VerdictTarget>;
+  postScore(
+    run: M2VerdictRun,
+    decision: PersonVerdictInput,
+    actorId: string,
+    target: M2VerdictTarget,
+  ): Promise<PersonVerdictDeliveryReceipt>;
+};
+
+type RunIdentity = M2VerdictRun;
 
 type Configuration = {
   origin: string;
@@ -310,61 +335,120 @@ function scoreId(run: RunIdentity, decision: ValidatedDecision, actorId: string,
     .digest("hex");
 }
 
+function validateTarget(target: M2VerdictTarget): M2VerdictTarget {
+  const traceId = identifier(target.traceId);
+  const id = identifier(target.scoreId);
+  if (!traceId || !id) throw unprocessable("The verdict target is invalid.");
+  const environment = nonempty(target.environment);
+  return { traceId, scoreId: id, ...(environment ? { environment } : {}) };
+}
+
+async function resolveTargetWith(
+  configuration: Configuration,
+  run: RunIdentity,
+  decision: ValidatedDecision,
+  actorId: string,
+  fetchImpl: typeof fetch,
+  deadline: AbortSignal,
+): Promise<M2VerdictTarget> {
+  const trace = await findTrace(configuration, run, fetchImpl, deadline);
+  return {
+    traceId: trace.traceId,
+    scoreId: scoreId(run, decision, actorId, trace.traceId),
+    ...(trace.environment ? { environment: trace.environment } : {}),
+  };
+}
+
+async function postScoreWith(
+  configuration: Configuration,
+  run: RunIdentity,
+  decision: ValidatedDecision,
+  _actorId: string,
+  target: M2VerdictTarget,
+  fetchImpl: typeof fetch,
+  deadline: AbortSignal,
+): Promise<PersonVerdictDeliveryReceipt> {
+  const payload = [{
+    id: target.scoreId,
+    traceId: target.traceId,
+    name: SCORE_NAME,
+    value: decision.value,
+    dataType: "CATEGORICAL",
+    ...(decision.note ? { comment: decision.note } : {}),
+    metadata: { source: "person" },
+    timestamp: decision.timestamp,
+    ...(target.environment ? { environment: target.environment } : {}),
+  }];
+
+  const response = await request(fetchImpl, new URL(SCORES_PATH, configuration.origin), {
+    method: "POST",
+    headers: {
+      authorization: configuration.authorization,
+      accept: "application/json",
+      "content-type": "application/json",
+      "user-agent": "Paperclip/1.0 (https://paperclip.ing)",
+    },
+    body: JSON.stringify(payload),
+  }, deadline);
+  requireUpstreamStatus(response, 202);
+
+  const acknowledgement = record(parseJson(await readBoundedBody(response, MAX_SCORE_RESPONSE_BYTES)));
+  if (acknowledgement?.message !== "Accepted") throw badUpstream();
+
+  return {
+    scoreId: target.scoreId,
+    traceId: target.traceId,
+    issueKey: run.issueKey,
+    runNumber: run.runNumber,
+  };
+}
+
+export type M2VerdictWriter = M2VerdictTransport & {
+  write(
+    run: M2VerdictRun,
+    decision: PersonVerdictInput,
+    actorId: string,
+  ): Promise<PersonVerdictDeliveryReceipt>;
+};
+
 export function createM2LangfuseVerdicts(
   env: NodeJS.ProcessEnv = process.env,
   fetchImpl: typeof fetch = fetch,
-): {
-  write(
-    run: RunIdentity,
-    decision: PersonVerdictInput,
-    actorId: string,
-  ): Promise<PersonVerdictReceipt>;
-} {
+): M2VerdictWriter {
+  function configurationFor(run: RunIdentity): Configuration {
+    const configuration = readConfiguration(env);
+    if (configuration.companyId !== run.companyId) throw unavailable();
+    return configuration;
+  }
+
   return {
     async write(run, decision, actorId) {
       const identity = validateRun(run);
       const validated = validateDecision(decision);
       const actor = validateActor(actorId);
-
-      const configuration = readConfiguration(env);
-      if (configuration.companyId !== identity.companyId) throw unavailable();
-
+      const configuration = configurationFor(identity);
       const deadline = AbortSignal.timeout(VERDICT_DEADLINE_MS);
-      const trace = await findTrace(configuration, identity, fetchImpl, deadline);
-      const id = scoreId(identity, validated, actor, trace.traceId);
-      const payload = [{
-        id,
-        traceId: trace.traceId,
-        name: SCORE_NAME,
-        value: validated.value,
-        dataType: "CATEGORICAL",
-        ...(validated.note ? { comment: validated.note } : {}),
-        metadata: { source: "person" },
-        timestamp: validated.timestamp,
-        ...(trace.environment ? { environment: trace.environment } : {}),
-      }];
+      const target = await resolveTargetWith(configuration, identity, validated, actor, fetchImpl, deadline);
+      return postScoreWith(configuration, identity, validated, actor, target, fetchImpl, deadline);
+    },
 
-      const response = await request(fetchImpl, new URL(SCORES_PATH, configuration.origin), {
-        method: "POST",
-        headers: {
-          authorization: configuration.authorization,
-          accept: "application/json",
-          "content-type": "application/json",
-          "user-agent": "Paperclip/1.0 (https://paperclip.ing)",
-        },
-        body: JSON.stringify(payload),
-      }, deadline);
-      requireUpstreamStatus(response, 202);
+    async resolveTarget(run, decision, actorId) {
+      const identity = validateRun(run);
+      const validated = validateDecision(decision);
+      const actor = validateActor(actorId);
+      const configuration = configurationFor(identity);
+      const deadline = AbortSignal.timeout(VERDICT_DEADLINE_MS);
+      return resolveTargetWith(configuration, identity, validated, actor, fetchImpl, deadline);
+    },
 
-      const acknowledgement = record(parseJson(await readBoundedBody(response, MAX_SCORE_RESPONSE_BYTES)));
-      if (acknowledgement?.message !== "Accepted") throw badUpstream();
-
-      return {
-        scoreId: id,
-        traceId: trace.traceId,
-        issueKey: identity.issueKey,
-        runNumber: identity.runNumber,
-      };
+    async postScore(run, decision, actorId, target) {
+      const identity = validateRun(run);
+      const validated = validateDecision(decision);
+      const actor = validateActor(actorId);
+      const pinned = validateTarget(target);
+      const configuration = configurationFor(identity);
+      const deadline = AbortSignal.timeout(VERDICT_DEADLINE_MS);
+      return postScoreWith(configuration, identity, validated, actor, pinned, fetchImpl, deadline);
     },
   };
 }

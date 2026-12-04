@@ -70,7 +70,7 @@ import { paperclipRunnerTransitionConfig, normalizeLegacyRunnerProvider, isPaper
 import { applyMcpReasoningEffort } from "../services/public-mcp/agent-config.js";
 import { executionProjectionForRun, executionProjectionsForRuns } from "../services/execution-projection.js";
 import { issueRunPresenceService } from "../services/issue-run-presence.js";
-import { createM2LangfuseVerdicts } from "../services/m2-langfuse-verdict.js";
+import { recordM2PersonVerdict } from "../services/m2-person-verdict-outbox.js";
 import { returnStoppedWaitingTaskToTodo } from "../services/heartbeat/stopped-waiting-task.js";
 import { selectDashboardRunIds } from "../services/dashboard-run-selection.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
@@ -7576,10 +7576,9 @@ export function agentRoutes(
       getActorInfo(req).actorId) : null);
   });
 
-  // An operator's accept or send-back decision on one persisted run, written as
-  // a categorical score on that run's Langfuse trace. The route only decides
-  // whether the run may be scored; the writer derives the trace from the
-  // persisted join and never accepts a caller-selected trace or agent. This
+  // An operator's accept or send-back decision on one finished run. The route
+  // persists the decision and its delivery state before any external call, so a
+  // Langfuse outage never loses a note. A background worker owns delivery. This
   // does not change the issue or any approval gate.
   const TERMINAL_HEARTBEAT_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted"]);
 
@@ -7643,40 +7642,20 @@ export function agentRoutes(
       }
 
       const actor = getActorInfo(req);
-      const receipt = await createM2LangfuseVerdicts().write(
-        {
+      const receipt = await recordM2PersonVerdict(db, {
+        run: {
           id: run.id,
           companyId: run.companyId,
+          issueId: run.issueId,
           issueKey,
           runNumber,
           agentId: run.agentId,
         },
-        req.body,
-        actor.actorId,
-      );
-
-      await logActivity(db, {
-        companyId: run.companyId,
-        ...actor,
-        action: "heartbeat.person_verdict",
-        entityType: "heartbeat_run",
-        entityId: run.id,
-        details: {
-          agentId: run.agentId,
-          issueKey,
-          runNumber,
-          value: req.body.value,
-          scoreId: receipt.scoreId,
-          traceId: receipt.traceId,
-        },
+        decision: req.body,
+        actorId: actor.actorId,
       });
 
-      res.status(201).json({
-        scoreId: receipt.scoreId,
-        traceId: receipt.traceId,
-        issueKey,
-        runNumber,
-      });
+      res.status(202).json(receipt);
     },
   );
 

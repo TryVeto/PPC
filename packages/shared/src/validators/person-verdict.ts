@@ -30,8 +30,25 @@ export const personVerdictInputSchema = z.object({
 
 export type PersonVerdictInput = z.infer<typeof personVerdictInputSchema>;
 
-/** Receipt for a verdict accepted for ingestion on the identified trace. */
+/** Whether the persisted verdict still needs its Langfuse score written. */
+export type PersonVerdictDeliveryStatus = "pending" | "delivered";
+
+/**
+ * Receipt for a verdict persisted before delivery. `scoreId` and `traceId`
+ * stay null until the delivery worker pins the target. Only `delivered`
+ * indicates that Langfuse acknowledged the score.
+ */
 export type PersonVerdictReceipt = {
+  verdictId: string;
+  issueKey: string;
+  runNumber: number;
+  deliveryStatus: PersonVerdictDeliveryStatus;
+  scoreId: string | null;
+  traceId: string | null;
+};
+
+/** Delivery worker receipt: the score that was written to the pinned trace. */
+export type PersonVerdictDeliveryReceipt = {
   scoreId: string;
   traceId: string;
   issueKey: string;

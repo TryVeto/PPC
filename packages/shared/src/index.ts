@@ -3236,6 +3236,8 @@ export {
   PERSON_VERDICT_NOTE_MAX_LENGTH,
   PERSON_VERDICT_VALUES,
   personVerdictInputSchema,
+  type PersonVerdictDeliveryReceipt,
+  type PersonVerdictDeliveryStatus,
   type PersonVerdictInput,
   type PersonVerdictReceipt,
   type PersonVerdictValue,

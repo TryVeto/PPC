@@ -19,6 +19,7 @@ import {
   issueAccessGrants,
   issues,
   nativeRunFinalizations,
+  personVerdicts,
   toolApplications,
   toolConnections,
   workspaceOperations,
@@ -35,12 +36,6 @@ import { authorizationService } from "../services/authorization.js";
 import { canActorReadWorkspaceOperation, getHeartbeatRunReadDecisions } from "../services/heartbeat-run-privacy.js";
 import { resolveExternalTestDatabaseUrl } from "./helpers/external-test-database.js";
 import { claimCancellationRequest } from "../services/native-runtime/native-cancellation-request.js";
-import { HttpError } from "../errors.js";
-
-const verdictWrite = vi.hoisted(() => vi.fn());
-vi.mock("../services/m2-langfuse-verdict.js", () => ({
-  createM2LangfuseVerdicts: () => ({ write: verdictWrite }),
-}));
 
 const externalDatabaseUrl = resolveExternalTestDatabaseUrl("PAPERCLIP_RUN_LOG_PRIVACY_TEST_DATABASE_URL");
 const embeddedPostgresSupport = externalDatabaseUrl ? { supported: true } : await getEmbeddedPostgresTestSupport();
@@ -59,7 +54,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    verdictWrite.mockReset();
+    await db.delete(personVerdicts);
     await db.delete(activityLog);
     await db.delete(workspaceOperations);
     await db.delete(heartbeatRunEvents);
@@ -882,9 +877,8 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     expect(await getHeartbeatRunReadDecisions(db, access, actor, [binding])).toEqual([false]);
   });
 
-  it("records an accepted person verdict on the persisted run and returns the receipt", async () => {
+  it("persists an accepted person verdict and answers 202 before delivery", async () => {
     const fixture = await seedVerdictRun();
-    verdictWrite.mockResolvedValue({ scoreId: "score-accepted", traceId: "trace-accepted" });
     const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
     const body = {
       value: "accepted",
@@ -892,30 +886,38 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       decidedAt: "2026-12-03T18:04:00.000Z",
     };
 
-    const response = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(201);
+    const response = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(202);
 
     expect(response.body).toEqual({
-      scoreId: "score-accepted",
-      traceId: "trace-accepted",
+      verdictId: expect.stringMatching(/^[a-f0-9]{64}$/),
       issueKey: "RPR-1",
       runNumber: 1,
+      deliveryStatus: "pending",
+      scoreId: null,
+      traceId: null,
     });
-    expect(verdictWrite).toHaveBeenCalledTimes(1);
-    expect(verdictWrite).toHaveBeenCalledWith(
-      {
-        id: fixture.privateRunId,
+    const rows = await db.select().from(personVerdicts);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: response.body.verdictId,
         companyId: fixture.companyId,
+        runId: fixture.privateRunId,
+        issueId: fixture.issueId,
         issueKey: "RPR-1",
         runNumber: 1,
         agentId: fixture.ownerAgentId,
-      },
-      {
+        actorId: fixture.ownerUserId,
         value: "accepted",
         note: "This is exactly what I asked for",
-        decidedAt: "2026-12-03T18:04:00.000Z",
-      },
-      fixture.ownerUserId,
-    );
+        decidedAt: new Date("2026-12-03T18:04:00.000Z"),
+        attempts: 0,
+        leaseToken: null,
+        leaseUntil: null,
+        traceId: null,
+        scoreId: null,
+        deliveredAt: null,
+      }),
+    ]);
     const activity = await db.select().from(activityLog);
     expect(activity).toEqual([
       expect.objectContaining({
@@ -927,13 +929,12 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
         entityId: fixture.privateRunId,
       }),
     ]);
-    // The operator's note is evidence on the trace, not an activity-log field.
+    // The operator's note is evidence on the verdict, not an activity-log field.
     expect(JSON.stringify(activity)).not.toContain("This is exactly what I asked for");
   });
 
-  it("records a sent-back verdict and keeps the exact submission across a retry", async () => {
+  it("keeps one verdict row and the same id across a retried sent-back submission", async () => {
     const fixture = await seedVerdictRun({ runNumber: 4 });
-    verdictWrite.mockResolvedValue({ scoreId: "score-sent-back", traceId: "trace-sent-back" });
     const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
     const body = {
       value: "sent_back",
@@ -941,14 +942,45 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       decidedAt: "2026-12-03T19:10:00.000Z",
     };
 
-    await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(201);
-    await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(201);
+    const first = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(202);
+    const second = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(202);
 
-    expect(verdictWrite).toHaveBeenCalledTimes(2);
-    expect(verdictWrite.mock.calls[0]).toEqual(verdictWrite.mock.calls[1]);
+    expect(second.body).toEqual(first.body);
+    const rows = await db.select().from(personVerdicts);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: first.body.verdictId,
+      value: "sent_back",
+      note: "The second paragraph still claims a rollout date.",
+      runNumber: 4,
+      attempts: 0,
+    });
   });
 
-  it("rejects a malformed verdict body before any egress", async () => {
+  it("retains the verdict and its company after its run disappears", async () => {
+    const fixture = await seedVerdictRun();
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    const response = await request(app).post(personVerdictPath(fixture.privateRunId))
+      .send({ value: "sent_back", note: "Keep this note.", decidedAt: "2026-12-03T18:04:00.000Z" })
+      .expect(202);
+
+    await db.delete(heartbeatRunEvents).where(eq(heartbeatRunEvents.runId, fixture.privateRunId));
+    await db.delete(activityLog).where(eq(activityLog.runId, fixture.privateRunId));
+    await db.delete(heartbeatRuns).where(eq(heartbeatRuns.id, fixture.privateRunId));
+
+    const rows = await db.select().from(personVerdicts);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: response.body.verdictId,
+        companyId: fixture.companyId,
+        runId: fixture.privateRunId,
+        issueId: fixture.issueId,
+        note: "Keep this note.",
+      }),
+    ]);
+  });
+
+  it("rejects a malformed verdict body before any persistence", async () => {
     const fixture = await seedVerdictRun();
     const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
     const decidedAt = "2026-12-03T18:04:00.000Z";
@@ -963,7 +995,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       const response = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body);
       expect(response.status, JSON.stringify(body).slice(0, 80)).toBe(400);
     }
-    expect(verdictWrite).not.toHaveBeenCalled();
+    expect(await db.select().from(personVerdicts)).toEqual([]);
   });
 
   it("refuses a run that is not terminal yet", async () => {
@@ -972,7 +1004,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     await request(runningApp).post(personVerdictPath(running.privateRunId))
       .send({ value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" })
       .expect(409);
-    expect(verdictWrite).not.toHaveBeenCalled();
+    expect(await db.select().from(personVerdicts)).toEqual([]);
   });
 
   it.each([
@@ -985,7 +1017,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     await request(app).post(personVerdictPath(fixture.privateRunId))
       .send({ value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" })
       .expect(409);
-    expect(verdictWrite).not.toHaveBeenCalled();
+    expect(await db.select().from(personVerdicts)).toEqual([]);
   });
 
   it("writes nothing when the caller cannot read or mutate the run", async () => {
@@ -1006,21 +1038,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
       { companyId: fixture.companyId, status: "active", membershipRole: "viewer" },
     ])).post(personVerdictPath(fixture.privateRunId)).send(body).expect(403);
 
-    expect(verdictWrite).not.toHaveBeenCalled();
-    expect(await db.select().from(activityLog)).toEqual([]);
-  });
-
-  it("surfaces a sanitized writer failure without logging activity", async () => {
-    const fixture = await seedVerdictRun();
-    verdictWrite.mockRejectedValue(new HttpError(503, "Verdict service is unavailable"));
-    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
-
-    const response = await request(app).post(personVerdictPath(fixture.privateRunId))
-      .send({ value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" })
-      .expect(503);
-
-    expect(response.body).toEqual({ error: "Verdict service is unavailable" });
-    expect(JSON.stringify(response.body)).not.toContain("langfuse");
+    expect(await db.select().from(personVerdicts)).toEqual([]);
     expect(await db.select().from(activityLog)).toEqual([]);
   });
 
