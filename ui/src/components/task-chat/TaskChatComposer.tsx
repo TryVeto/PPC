@@ -285,7 +285,7 @@ function modePlaceholder(mode: IssueWorkMode, agentName: string, mobile: boolean
     case "ask":
       return `Ask ${agentName} a question — read-only, nothing runs…`;
     default:
-      return `Work with ${agentName}. Type / for commands, @ for context…`;
+      return `Work with ${agentName}. Type / for commands, $ for skills, @ for context…`;
   }
 }
 
@@ -1485,6 +1485,7 @@ export function TaskChatComposer({
           <div data-testid="task-chat-composer-input">
             <MarkdownEditor
               snippetsEnabled
+              skillsPrefixEnabled
               ref={editorRef}
               value={body}
               onChange={changeBody}

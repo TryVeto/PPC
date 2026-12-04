@@ -78,6 +78,15 @@ describe("findMentionMatch triggers", () => {
     });
     expect(findMentionMatch("/open issue", 11)).toBeNull();
   });
+
+  it("recognizes the opt-in dollar prefix without treating currency as a skill", () => {
+    expect(findMentionMatch("Use $tri", 8, true)).toMatchObject({
+      trigger: "skill", marker: "$", query: "tri", atPos: 4, endPos: 8,
+    });
+    expect(findMentionMatch("$", 1)).toBeNull();
+    expect(findMentionMatch("$25.00", 6, true)).toBeNull();
+    expect(findMentionMatch("foo$tri", 7, true)).toBeNull();
+  });
 });
 
 describe("parseScopedQuery", () => {
@@ -128,6 +137,14 @@ describe("buildTriggerMenu", () => {
       expect.stringContaining("skills"),
       expect.stringContaining("routines"),
     ]);
+  });
+
+  it("lists and filters only skills for the dollar prefix", () => {
+    expect(buildTriggerMenu("skill", "", mentions, slashCommands, "$").options.map((option) => option.id))
+      .toEqual(["skill:s1", "skill:s2"]);
+    expect(buildTriggerMenu("skill", "tri", mentions, slashCommands, "$").options.map((option) => option.id))
+      .toEqual(["skill:s2"]);
+    expect(buildTriggerMenu("skill", "plan", mentions, slashCommands, "$").options).toEqual([]);
   });
 
   it("drills into one category", () => {

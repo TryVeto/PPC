@@ -107,6 +107,7 @@ interface MarkdownEditorProps {
   /** List of mentionable entities. Enables @-mention autocomplete. */
   mentions?: MentionOption[];
   snippetsEnabled?: boolean;
+  skillsPrefixEnabled?: boolean;
   /** Capability-aware action commands supplied by the owning composer. */
   actionCommands?: SlashCommandOption[];
   /** Called on the configured submit shortcut. */
@@ -297,7 +298,7 @@ const RICH_EDITOR_EMPTY_CONFIRM_MS = 200;
 
 interface MentionState {
   trigger: "mention" | "skill";
-  marker: "@" | "/";
+  marker: "@" | "/" | "$";
   query: string;
   top: number;
   left: number;
@@ -469,13 +470,24 @@ function rankOptions(
   return kept.map((entry) => entry.option);
 }
 
-/** Builds what the `@` or `/` menu shows for the typed query. */
+/** Builds what the `@`, `/`, or `$` menu shows for the typed query. */
 export function buildTriggerMenu(
   trigger: MentionState["trigger"],
   query: string,
   mentions: MentionOption[],
   slashCommands: SlashCommandOption[],
+  marker?: MentionState["marker"],
 ): TriggerMenuModel {
+  if (marker === "$") {
+    const skills = slashCommands.filter((option) => option.kind === "skill");
+    return {
+      mode: "search",
+      category: null,
+      subQuery: query,
+      options: (query ? rankOptions(skills, query, []) : skills).slice(0, MAX_AUTOCOMPLETE_OPTIONS),
+    };
+  }
+
   const pool: AutocompleteOption[] = trigger === "skill" ? slashCommands : mentions;
   const scoped = parseScopedQuery(trigger, query);
   if (scoped) {
@@ -615,13 +627,14 @@ const TRIGGER_PRECEDING_CHAR = /[\s([{"'\u201c\u2018!?,;:]/;
 export function findMentionMatch(
   text: string,
   offset: number,
+  skillsPrefixEnabled = false,
 ): Pick<MentionState, "trigger" | "marker" | "query" | "atPos" | "endPos"> | null {
   let atPos = -1;
   let trigger: MentionState["trigger"] | null = null;
   let marker: MentionState["marker"] | null = null;
   for (let i = offset - 1; i >= 0; i--) {
     const ch = text[i];
-    if (ch === "@" || ch === "/") {
+    if (ch === "@" || ch === "/" || (skillsPrefixEnabled && ch === "$")) {
       if (i === 0 || TRIGGER_PRECEDING_CHAR.test(text[i - 1])) {
         atPos = i;
         trigger = ch === "@" ? "mention" : "skill";
@@ -634,6 +647,7 @@ export function findMentionMatch(
 
   if (atPos === -1) return null;
   const query = text.slice(atPos + 1, offset);
+  if (marker === "$" && /^\d/.test(query)) return null;
   if (trigger === "skill" && /\s/.test(query) && !SLASH_CATEGORY_PREFIX.test(query)) {
     return null;
   }
@@ -677,7 +691,7 @@ function measureCaretRect(textNode: Text, offset: number, atPos: number): CaretR
   );
 }
 
-function detectMention(container: HTMLElement): MentionState | null {
+function detectMention(container: HTMLElement, skillsPrefixEnabled: boolean): MentionState | null {
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
 
@@ -688,7 +702,7 @@ function detectMention(container: HTMLElement): MentionState | null {
 
   const text = textNode.textContent ?? "";
   const offset = range.startOffset;
-  const match = findMentionMatch(text, offset);
+  const match = findMentionMatch(text, offset, skillsPrefixEnabled);
   if (!match) return null;
 
   // Anchor the menu to the live caret so it tracks each typed character instead of
@@ -1012,6 +1026,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
   bordered = true,
   mentions,
   snippetsEnabled = false,
+  skillsPrefixEnabled = false,
   actionCommands = [],
   onSubmit,
   submitKey = "mod-enter",
@@ -1032,6 +1047,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
     () => [...actionCommands, ...sharedSlashCommands],
     [actionCommands, sharedSlashCommands],
   );
+  const hasSkillsPrefix = skillsPrefixEnabled && slashCommands.some((option) => option.kind === "skill");
   const containerRef = useRef<HTMLDivElement>(null);
   const ref = useRef<MDXEditorMethods>(null);
   const fallbackTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1102,7 +1118,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
 
   const triggerMenu = useMemo<TriggerMenuModel | null>(() => {
     if (!mentionState) return null;
-    return buildTriggerMenu(mentionState.trigger, mentionState.query, mentions ?? [], slashCommands);
+    return buildTriggerMenu(mentionState.trigger, mentionState.query, mentions ?? [], slashCommands, mentionState.marker);
   }, [mentionState, mentions, slashCommands]);
   const filteredMentions = triggerMenu?.options ?? EMPTY_MENU_OPTIONS;
   // A drilled-in menu stays open with its header even before anything matches.
@@ -1344,7 +1360,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
       setMentionState(null);
       return;
     }
-    const result = detectMention(containerRef.current);
+    const result = detectMention(containerRef.current, hasSkillsPrefix);
     if (
       result
       && result.trigger === "mention"
@@ -1373,7 +1389,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
       setMentionIndex(0);
     }
     setMentionState(result);
-  }, [mentions, slashCommands.length]);
+  }, [hasSkillsPrefix, mentions, slashCommands.length]);
 
   useEffect(() => {
     if ((!mentions || mentions.length === 0) && slashCommands.length === 0) return;
@@ -1972,7 +1988,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorRef, MarkdownEditorProps>
             data-testid="mention-autocomplete-menu"
             data-menu-mode={triggerMenu.mode}
             role="listbox"
-            aria-label={mentionState?.trigger === "skill" ? "Commands" : "Context"}
+            aria-label={mentionState?.marker === "$" ? "Skills" : mentionState?.trigger === "skill" ? "Commands" : "Context"}
             className="pointer-events-auto fixed z-(--z-9999) max-w-(--sz-calc-15) max-h-(--sz-320px) overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 shadow-(--rf-overlay-shadow)"
             style={{
               width: Math.min(TRIGGER_MENU_WIDTH, mentionMenuPosition.maxWidth),
