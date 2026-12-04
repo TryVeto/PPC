@@ -244,6 +244,69 @@ fields separately and keep the password out of arguments and output.
 Do not scrub logs or rotate the password overnight. Sebastian will schedule
 daytime credential rotation and coordinate the log and transcript cleanup.
 
+## Review-only follow-up
+
+A successful original assignment on a recipe-pinned review task can finish
+without a run-authored issue comment. Paperclip's default legacy policy then
+queues one status-only `missing_issue_comment` wake so the agent can supply
+prose. For a recipe whose workflow supplies a review handoff separately,
+that extra prose turn is unnecessary.
+
+Two server values opt one company's recipe out of that follow-up:
+
+| Variable | Value |
+| --- | --- |
+| `PAPERCLIP_M2_REVIEW_ONLY_COMPANY_ID` | The company whose pinned review runs skip the follow-up |
+| `PAPERCLIP_M2_REVIEW_ONLY_RECIPE_ID` | The exact recipe id those runs must carry |
+
+The default is off. Both values must be non-blank and match the persisted run
+exactly. They are read from the server environment, never the browser, and this
+policy adds no database or API shape change.
+
+When both match, the run also needs a persisted positive `recipeVersion` and
+`runNumber`, `scopeKind = issue`, the same `issueId` as the run context,
+`status = succeeded`, `invocationSource = assignment`, `wakeReason =
+issue_assigned`, and no `retryOfRunId`. Preparation retries can keep the
+original assignment wake context, so lineage disqualifies them.
+
+The live task must be in the same company, at board scope, and `in_review`.
+It must also have one of these durable human handoffs:
+
+- its persisted execution state is a valid `pending` stage of type `review`
+  or `approval` with a valid stage id and a `user` current participant;
+- this exact run left an undismissed `pending` `request_confirmation`
+  interaction with `effectiveResolverPolicy = human_only`, matched on company,
+  issue and `sourceRunId`.
+
+Only then does Paperclip mark the comment policy `not_applicable` and queue no
+follow-up. Plain `in_review` progress with no human decision point, an
+`in_progress` task, and a run that left no disposition keep the ordinary
+comment and recovery behavior. A comment the run already posted still wins,
+and the retry-exhaustion and requirement checks still run first.
+
+ESC-1's connectivity Run 1 is exactly the excluded case: it produced no pack
+and left no human confirmation, so its 95 ms `missing_issue_comment` wake is
+unchanged by this setting.
+
+Unchanged by the setting:
+
+- the run's terminal result, the issue's status and its execution lock;
+- explicit send-back, Retry/Resume, failure recovery, and every other wake
+  reason;
+- unconfigured or mismatched companies and recipes, and unpinned work.
+
+Skipping the follow-up does not verify the pack itself. The recipe still
+owns its review handoff. The policy never records a person verdict, moves
+an approval gate, or marks the pack accepted.
+
+The focused tests live with the heartbeat process-recovery suite:
+
+```sh
+env -u DATABASE_URL -u PAPERCLIP_TEST_DATABASE_URL -u PAPERCLIP_TEST_POSTGRES_ADMIN_URL \
+  pnpm exec vitest run server/src/__tests__/heartbeat-process-recovery-part-*.test.ts \
+  -t 'M2 explicit review'
+```
+
 ## Unavailable, no join, and retries
 
 - **400:** invalid request body. Fix the input before retrying.

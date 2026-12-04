@@ -1585,7 +1585,13 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
       .then((rows) => rows.map((row) => row.blockerIssueId));
   }
 
-  async function seedQueuedIssueRunFixture(shared?: { companyId: string; issueNumber: number }) {
+  async function seedQueuedIssueRunFixture(
+    shared?: { companyId: string; issueNumber: number },
+    // A real issue pin is copied onto the run by the join trigger at insert.
+    // This fixture inserts the run before its issue exists, so the same
+    // persisted pin and ordinal 1 are written afterwards instead.
+    options?: { recipePin?: { recipeId: string; recipeVersion: number } },
+  ) {
     const companyId = shared?.companyId ?? randomUUID();
     const agentId = randomUUID();
     const runId = randomUUID();
@@ -1665,6 +1671,20 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     await db.update(heartbeatRuns)
       .set({ scopeKind: "issue", issueId })
       .where(eq(heartbeatRuns.id, runId));
+
+    if (options?.recipePin) {
+      await db.update(issues).set({
+        recipeId: options.recipePin.recipeId,
+        recipeVersion: options.recipePin.recipeVersion,
+        runCounter: 1,
+      }).where(eq(issues.id, issueId));
+      await db.update(heartbeatRuns).set({
+        recipeId: options.recipePin.recipeId,
+        recipeVersion: options.recipePin.recipeVersion,
+        runNumber: 1,
+        issueKey: `${issuePrefix}-${shared?.issueNumber ?? 1}`,
+      }).where(eq(heartbeatRuns.id, runId));
+    }
 
     return { companyId, agentId, runId, wakeupRequestId, issueId };
   }
@@ -5162,6 +5182,515 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     } finally {
       releaseAdapter();
       await heartbeat.drainActiveRunExecutions();
+    }
+  });
+
+  // M2 review-only follow-up. The policy is opt-in through two exact server
+  // values and suppresses only the status-only missing-comment wake for a
+  // successful original assignment on a recipe-pinned issue.
+  const M2_REVIEW_ONLY_COMPANY_ENV = "PAPERCLIP_M2_REVIEW_ONLY_COMPANY_ID";
+  const M2_REVIEW_ONLY_RECIPE_ENV = "PAPERCLIP_M2_REVIEW_ONLY_RECIPE_ID";
+
+  function stubM2ReviewOnlyEnv(companyId: string, recipeId: string) {
+    vi.stubEnv(M2_REVIEW_ONLY_COMPANY_ENV, companyId);
+    vi.stubEnv(M2_REVIEW_ONLY_RECIPE_ENV, recipeId);
+  }
+
+  async function m2MissingCommentWakes(companyId: string, agentId: string) {
+    return db
+      .select()
+      .from(agentWakeupRequests)
+      .where(
+        and(
+          eq(agentWakeupRequests.companyId, companyId),
+          eq(agentWakeupRequests.agentId, agentId),
+          eq(agentWakeupRequests.reason, "missing_issue_comment"),
+        ),
+      );
+  }
+
+  async function m2SuccessorRuns(runId: string) {
+    return db
+      .select()
+      .from(heartbeatRuns)
+      .where(eq(heartbeatRuns.retryOfRunId, runId));
+  }
+
+  // The default mock returns a summary, and the run-presentation pipeline turns
+  // that summary into a run-authored issue comment, which satisfies the comment
+  // policy. A genuine no-comment success returns no summary or output. The
+  // adapter leaves a pending review stage by default, like a review task that
+  // reached genuine human review, so the legacy disposition repair sees a
+  // durable waiting path instead of starting an unrelated continuation run.
+  function mockM2SuccessfulRunWithoutComment(
+    issueId: string,
+    agentId: string,
+    options?: {
+      status?: "in_review" | "in_progress";
+      scope?: "board" | "channel" | "agent" | "chat";
+      handoff?: "pending_review_stage" | "none";
+    },
+  ) {
+    const handoff = options?.handoff ?? "pending_review_stage";
+    mockAdapterExecute.mockImplementation(async () => {
+      await db.update(issues).set({
+        status: options?.status ?? "in_review",
+        ...(options?.scope ? { scope: options.scope } : {}),
+        executionState: handoff === "pending_review_stage"
+          ? {
+              status: "pending",
+              currentStageId: randomUUID(),
+              currentStageIndex: 0,
+              currentStageType: "review",
+              currentParticipant: { type: "user", agentId: null, userId: "responsible-user" },
+              returnAssignee: { type: "agent", agentId, userId: null },
+              reviewRequest: null,
+              completedStageIds: [],
+              lastDecisionId: null,
+              lastDecisionOutcome: null,
+            }
+          : null,
+      }).where(eq(issues.id, issueId));
+      return {
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        errorMessage: null,
+        summary: null,
+        provider: "test",
+        model: "test-model",
+      };
+    });
+  }
+
+  async function seedM2PendingHumanConfirmation(input: {
+    companyId: string;
+    issueId: string;
+    runId: string;
+    dismissedAt?: Date;
+    resolverPolicy?: "human_only" | "anyone";
+  }) {
+    await db.insert(issueThreadInteractions).values({
+      companyId: input.companyId,
+      issueId: input.issueId,
+      kind: "request_confirmation",
+      status: "pending",
+      requestedResolverPolicy: input.resolverPolicy ?? "human_only",
+      effectiveResolverPolicy: input.resolverPolicy ?? "human_only",
+      sourceRunId: input.runId,
+      dismissedAt: input.dismissedAt,
+      payload: { version: 1, prompt: "Confirm the reviewed pack." },
+    });
+  }
+
+  it("M2 explicit review suppresses the missing-comment follow-up for a configured pinned assignment", async () => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+    mockM2SuccessfulRunWithoutComment(issueId, agentId);
+    const heartbeat = heartbeatService(db);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+
+      const settled = await heartbeat.getRun(runId);
+      expect(settled).toMatchObject({
+        status: "succeeded",
+        errorCode: null,
+        issueCommentStatus: "not_applicable",
+        issueCommentSatisfiedByCommentId: null,
+        issueCommentRetryQueuedAt: null,
+      });
+      expect(settled?.finishedAt).not.toBeNull();
+      expect(await m2SuccessorRuns(runId)).toHaveLength(0);
+      expect(await m2MissingCommentWakes(companyId, agentId)).toHaveLength(0);
+
+      const [issue] = await db
+        .select()
+        .from(issues)
+        .where(eq(issues.id, issueId));
+      expect(issue).toMatchObject({
+        status: "in_review",
+        executionRunId: null,
+        checkoutRunId: null,
+      });
+      // The pin survives the suppressed follow-up: progress is not approval.
+      expect(issue?.recipeId).toBe(pin.recipeId);
+      expect(issue?.recipeVersion).toBe(pin.recipeVersion);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("M2 explicit review suppresses the follow-up when the exact run left a pending human confirmation", async () => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    await seedM2PendingHumanConfirmation({ companyId, issueId, runId });
+    stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+    mockM2SuccessfulRunWithoutComment(issueId, agentId, { handoff: "none" });
+    const heartbeat = heartbeatService(db);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+
+      expect(await heartbeat.getRun(runId)).toMatchObject({
+        status: "succeeded",
+        issueCommentStatus: "not_applicable",
+        issueCommentSatisfiedByCommentId: null,
+        issueCommentRetryQueuedAt: null,
+      });
+      expect(await m2SuccessorRuns(runId)).toHaveLength(0);
+      expect(await m2MissingCommentWakes(companyId, agentId)).toHaveLength(0);
+
+      const [issue] = await db.select().from(issues).where(eq(issues.id, issueId));
+      expect(issue).toMatchObject({
+        status: "in_review",
+        scope: "board",
+        executionRunId: null,
+      });
+      // The human handoff is the persisted effect that makes the cheap prose
+      // wake unnecessary; the policy does not create or resolve it.
+      const [interaction] = await db
+        .select()
+        .from(issueThreadInteractions)
+        .where(
+          and(
+            eq(issueThreadInteractions.companyId, companyId),
+            eq(issueThreadInteractions.issueId, issueId),
+          ),
+        );
+      expect(interaction).toMatchObject({
+        kind: "request_confirmation",
+        status: "pending",
+        dismissedAt: null,
+        effectiveResolverPolicy: "human_only",
+        sourceRunId: runId,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    { scenario: "a bare in_review issue", options: { handoff: "none" } },
+    { scenario: "an in_progress issue despite a pending review stage", options: { status: "in_progress" } },
+    { scenario: "a non-board issue", options: { scope: "agent" } },
+    { scenario: "an execution_changes_requested wake", wakeReason: "execution_changes_requested" },
+    { scenario: "a confirmation from another run", options: { handoff: "none" }, card: "other_run" },
+    { scenario: "a dismissed confirmation", options: { handoff: "none" }, card: "dismissed" },
+    { scenario: "a confirmation an agent may resolve", options: { handoff: "none" }, card: "anyone" },
+  ] satisfies Array<{
+    scenario: string;
+    options?: Parameters<typeof mockM2SuccessfulRunWithoutComment>[2];
+    wakeReason?: string;
+    card?: "other_run" | "dismissed" | "anyone";
+  }>)("M2 explicit review keeps the missing-comment retry for $scenario", async ({ options, wakeReason, card }) => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, issueId, runId, wakeupRequestId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+    mockM2SuccessfulRunWithoutComment(issueId, agentId, options);
+    if (card) {
+      let sourceRunId = runId;
+      if (card === "other_run") {
+        sourceRunId = randomUUID();
+        const earlier = new Date("2026-03-18T00:00:00.000Z");
+        await db.insert(heartbeatRuns).values({
+          id: sourceRunId, companyId, agentId, status: "succeeded",
+          contextSnapshot: { issueId }, createdAt: earlier, finishedAt: earlier,
+        });
+      }
+      await seedM2PendingHumanConfirmation({
+        companyId, issueId, runId: sourceRunId,
+        dismissedAt: card === "dismissed" ? new Date() : undefined,
+        resolverPolicy: card === "anyone" ? "anyone" : "human_only",
+      });
+    }
+    if (wakeReason) {
+      await db
+        .update(heartbeatRuns)
+        .set({ contextSnapshot: { issueId, taskId: issueId, wakeReason } })
+        .where(eq(heartbeatRuns.id, runId));
+      await db
+        .update(agentWakeupRequests)
+        .set({ reason: wakeReason })
+        .where(eq(agentWakeupRequests.id, wakeupRequestId));
+    }
+    const heartbeat = heartbeatService(db);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+
+      expect(await heartbeat.getRun(runId)).toMatchObject({
+        status: "succeeded",
+        issueCommentStatus: "retry_queued",
+      });
+      expect(await m2SuccessorRuns(runId)).toHaveLength(1);
+      expect(
+        (await m2MissingCommentWakes(companyId, agentId)).length,
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["posted_comment", "exhausted"] as const)(
+    "M2 explicit review preserves the earlier %s comment-policy decision",
+    async (scenario) => {
+      const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+      const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(undefined, { recipePin: pin });
+      const commentId = scenario === "posted_comment" ? randomUUID() : null;
+      if (commentId) {
+        await db.insert(issueComments).values({
+          id: commentId, companyId, issueId, body: "The reviewed pack is ready.",
+          authorType: "agent", authorAgentId: agentId, createdByRunId: runId,
+        });
+      } else {
+        // Isolate exhaustion precedence from the separate wake and lineage checks.
+        await db.update(heartbeatRuns).set({
+          contextSnapshot: { issueId, taskId: issueId, wakeReason: "issue_assigned", retryReason: "missing_issue_comment" },
+        }).where(eq(heartbeatRuns.id, runId));
+      }
+      stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+      mockM2SuccessfulRunWithoutComment(issueId, agentId);
+      const heartbeat = heartbeatService(db);
+      try {
+        await heartbeat.resumeQueuedRuns();
+        await waitForRunToSettle(heartbeat, runId, 5_000);
+        await heartbeat.waitForRunExecutionDrain(runId);
+        expect(await heartbeat.getRun(runId)).toMatchObject({
+          status: "succeeded",
+          issueCommentStatus: commentId ? "satisfied" : "retry_exhausted",
+          issueCommentSatisfiedByCommentId: commentId,
+        });
+        expect(await m2SuccessorRuns(runId)).toHaveLength(0);
+        expect(await m2MissingCommentWakes(companyId, agentId)).toHaveLength(0);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("M2 explicit review leaves a supported explicit retry as the next ordinal", async () => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+    mockM2SuccessfulRunWithoutComment(issueId, agentId);
+    const heartbeat = heartbeatService(db);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+      expect(await heartbeat.getRun(runId)).toMatchObject({
+        status: "succeeded",
+        runNumber: 1,
+        issueCommentStatus: "not_applicable",
+      });
+      // The opted-in policy queued no status-only successor, so the next run
+      // this task starts is the person's explicit Retry.
+      expect(await m2SuccessorRuns(runId)).toHaveLength(0);
+
+      const receipt = await requestTaskRetry({
+        db,
+        companyId,
+        issueId,
+        actorId: "responsible-user",
+        idempotencyKey: randomUUID(),
+        observedRunId: runId,
+      });
+      expect(receipt.accepted).toBe(true);
+      await heartbeat.resumeTaskRetry(companyId, receipt.requestId!);
+      await heartbeat.drainActiveRunExecutions();
+
+      const retried = await waitForValue(
+        async () =>
+          (
+            await db
+              .select()
+              .from(heartbeatRuns)
+              .where(
+                and(
+                  eq(heartbeatRuns.companyId, companyId),
+                  eq(heartbeatRuns.issueId, issueId),
+                ),
+              )
+          ).find((run) => run.id !== runId && run.runNumber === 2) ?? null,
+        10_000,
+      );
+      expect(retried).toMatchObject({
+        runNumber: 2,
+        scopeKind: "issue",
+        issueId,
+        recipeId: pin.recipeId,
+        recipeVersion: pin.recipeVersion,
+      });
+      expect(await heartbeat.getRun(runId)).toMatchObject({ runNumber: 1 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("M2 explicit review keeps the missing-comment retry when the policy is unconfigured", async () => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    const heartbeat = heartbeatService(db);
+    mockM2SuccessfulRunWithoutComment(issueId, agentId);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+
+      expect(await heartbeat.getRun(runId)).toMatchObject({
+        status: "succeeded",
+        issueCommentStatus: "retry_queued",
+      });
+      const successors = await m2SuccessorRuns(runId);
+      expect(successors).toHaveLength(1);
+      expect(successors[0]).toMatchObject({
+        retryOfRunId: runId,
+        contextSnapshot: { retryReason: "missing_issue_comment" },
+      });
+      expect(
+        (await m2MissingCommentWakes(companyId, agentId)).length,
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["different_company", "different_recipe", "unpinned_recipe"] as const)(
+    "M2 explicit review keeps the missing-comment retry for a non-matching %s",
+    async (scenario) => {
+      const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+      const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(
+        undefined,
+        scenario === "unpinned_recipe" ? undefined : { recipePin: pin },
+      );
+      stubM2ReviewOnlyEnv(
+        scenario === "different_company" ? randomUUID() : companyId,
+        scenario === "different_recipe" ? "another-recipe" : pin.recipeId,
+      );
+      const heartbeat = heartbeatService(db);
+      mockM2SuccessfulRunWithoutComment(issueId, agentId);
+      try {
+        await heartbeat.resumeQueuedRuns();
+        await waitForRunToSettle(heartbeat, runId, 5_000);
+        await heartbeat.waitForRunExecutionDrain(runId);
+
+        expect(await heartbeat.getRun(runId)).toMatchObject({
+          status: "succeeded",
+          issueCommentStatus: "retry_queued",
+        });
+        expect(await m2SuccessorRuns(runId)).toHaveLength(1);
+        expect(
+          (await m2MissingCommentWakes(companyId, agentId)).length,
+        ).toBeGreaterThanOrEqual(1);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it("M2 explicit review keeps the missing-comment retry for an assignment wake with retry lineage", async () => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, issueId, runId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    // A preparation retry keeps invocationSource=assignment and
+    // wakeReason=issue_assigned, so only the retry lineage distinguishes it
+    // from the original assignment the policy may suppress.
+    const priorRunId = randomUUID();
+    await db.insert(heartbeatRuns).values({
+      id: priorRunId,
+      companyId,
+      agentId,
+      status: "failed",
+      invocationSource: "assignment",
+      contextSnapshot: { issueId },
+      createdAt: new Date("2026-03-18T00:00:00.000Z"),
+      finishedAt: new Date("2026-03-18T00:05:00.000Z"),
+    });
+    await db
+      .update(heartbeatRuns)
+      .set({ retryOfRunId: priorRunId })
+      .where(eq(heartbeatRuns.id, runId));
+    stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+    mockM2SuccessfulRunWithoutComment(issueId, agentId);
+    const heartbeat = heartbeatService(db);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+
+      expect(await heartbeat.getRun(runId)).toMatchObject({
+        status: "succeeded",
+        invocationSource: "assignment",
+        retryOfRunId: priorRunId,
+        contextSnapshot: { wakeReason: "issue_assigned" },
+        issueCommentStatus: "retry_queued",
+      });
+      expect(await m2SuccessorRuns(runId)).toHaveLength(1);
+      expect(
+        (await m2MissingCommentWakes(companyId, agentId)).length,
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("M2 explicit review leaves failure recovery unchanged for a configured pinned company", async () => {
+    const pin = { recipeId: "m2-review-only-recipe", recipeVersion: 3 };
+    const { companyId, agentId, runId } = await seedQueuedIssueRunFixture(
+      undefined,
+      { recipePin: pin },
+    );
+    stubM2ReviewOnlyEnv(companyId, pin.recipeId);
+    mockAdapterExecute.mockResolvedValueOnce({
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      errorMessage: null,
+      provider: "test",
+      model: "test-model",
+    });
+    const heartbeat = heartbeatService(db);
+    try {
+      await heartbeat.resumeQueuedRuns();
+      await waitForRunToSettle(heartbeat, runId, 5_000);
+      await heartbeat.waitForRunExecutionDrain(runId);
+
+      expect(await heartbeat.getRun(runId)).toMatchObject({
+        status: "failed",
+        error: "Adapter failed",
+        issueCommentStatus: "not_applicable",
+      });
+      const successors = await m2SuccessorRuns(runId);
+      expect(successors).toHaveLength(1);
+      expect(successors[0]).toMatchObject({
+        retryOfRunId: runId,
+        scheduledRetryAttempt: 1,
+      });
+      expect(await m2MissingCommentWakes(companyId, agentId)).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
   }

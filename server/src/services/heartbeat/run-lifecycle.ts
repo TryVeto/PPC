@@ -41,6 +41,7 @@ import { boundHeartbeatRunEventPayloadForStorage } from "./run-log.js";
 import { preserveWorkspaceRestoreRecoveryMetadata } from "../workspace-restore-recovery-state.js";
 import { pendingNativeWorkspaceFinalizationCondition } from "../native-runtime/native-workspace-finalization-state.js";
 import { activeIssueInteractionCondition } from "../issue-question-context.js";
+import { parseIssueExecutionState } from "../issue-execution-policy.js";
 import {
   nativeRetryCancellationCommitCondition,
   rethrowNativeCancellationLockConflict,
@@ -297,6 +298,42 @@ const PRE_ADAPTER_SETUP_FAILURE_CODES = new Set<string>([
   WORKSPACE_VALIDATION_FAILURE_CODE,
   ...NON_RETRYABLE_PREFLIGHT_FAILURE_CODES,
 ]);
+
+// Opt-in escape from the missing-comment follow-up for one recipe-pinned
+// review task set. Both values must match the run's persisted company and
+// recipe, and the task must hold a durable human review, so leaving either
+// unset (or set to anything else) keeps the established policy for every
+// other run.
+const M2_REVIEW_ONLY_COMPANY_ID_ENV = "PAPERCLIP_M2_REVIEW_ONLY_COMPANY_ID";
+const M2_REVIEW_ONLY_RECIPE_ID_ENV = "PAPERCLIP_M2_REVIEW_ONLY_RECIPE_ID";
+
+function readNonBlankEnv(name: string): string | null {
+  const value = process.env[name];
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
+}
+
+function isPositiveInteger(value: number | null | undefined): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+/**
+ * A durable human review is the task's own waiting path: the persisted
+ * execution state is pending at a review/approval stage whose current
+ * participant is the person who must decide. Progress into `in_review`
+ * without this state is not a human decision point.
+ */
+function hasDurableHumanReviewStage(executionState: unknown): boolean {
+  const state = parseIssueExecutionState(executionState);
+  if (!state) return false;
+  if (state.status !== "pending") return false;
+  if (state.currentStageType !== "review" && state.currentStageType !== "approval") {
+    return false;
+  }
+  if (readNonEmptyString(state.currentStageId) === null) return false;
+  return state.currentParticipant?.type === "user";
+}
 
 /** Each attempt waits at most the 1s task-row lock_timeout, so a Stop stays prompt. */
 const LEGACY_TERMINALIZATION_LOCK_ATTEMPTS = 3;
@@ -2696,6 +2733,85 @@ export function createHeartbeatLifecycle(db: Db, dependencies: HeartbeatLifecycl
     return retryRun;
   }
 
+  // A recipe-pinned review task reaches its review through the original
+  // assignment wake. When an operator names that exact company and recipe in
+  // the two env vars, a successful no-comment run that stopped at a durable
+  // human review is complete as it stands: a prose-only follow-up cannot
+  // improve the review, so the missing-comment wake is not queued for it.
+  // Plain `in_review` progress without a human decision point, every other
+  // run, a mismatched company/recipe and any unpinned work keep the existing
+  // policy. This predicate changes nothing about the run's terminal result,
+  // the issue's status or the execution lock.
+  async function isPinnedReviewOnlyAssignmentRun(
+    run: typeof heartbeatRuns.$inferSelect,
+    issueId: string,
+  ): Promise<boolean> {
+    const configuredCompanyId = readNonBlankEnv(M2_REVIEW_ONLY_COMPANY_ID_ENV);
+    const configuredRecipeId = readNonBlankEnv(M2_REVIEW_ONLY_RECIPE_ID_ENV);
+    if (!configuredCompanyId || !configuredRecipeId) return false;
+    if (run.companyId !== configuredCompanyId) return false;
+    if (run.recipeId !== configuredRecipeId) return false;
+    if (!isPositiveInteger(run.recipeVersion)) return false;
+    if (!isPositiveInteger(run.runNumber)) return false;
+    if (run.scopeKind !== "issue") return false;
+    if (run.issueId !== issueId) return false;
+    if (run.status !== "succeeded") return false;
+    if (run.invocationSource !== "assignment") return false;
+    // Preparation retries can preserve the original assignment wake context.
+    if (run.retryOfRunId != null) return false;
+    const contextSnapshot = parseObject(run.contextSnapshot);
+    if (readNonEmptyString(contextSnapshot.wakeReason) !== "issue_assigned") {
+      return false;
+    }
+    const issue = await db
+      .select({
+        status: issues.status,
+        scope: issues.scope,
+        executionState: issues.executionState,
+      })
+      .from(issues)
+      .where(
+        and(eq(issues.companyId, run.companyId), eq(issues.id, issueId)),
+      )
+      .then((rows) => rows[0] ?? null);
+    if (!issue) return false;
+    // The pin applies only while the live task is on the board and waiting at
+    // a human decision point. Any other scope, status or handoff restores the
+    // ordinary comment requirement.
+    if (issue.scope !== "board") return false;
+    if (issue.status !== "in_review") return false;
+    if (hasDurableHumanReviewStage(issue.executionState)) return true;
+    return hasPendingHumanOnlyConfirmation(run, issueId);
+  }
+
+  /**
+   * The other durable human decision point: this run's own pending
+   * `request_confirmation` card, undismissed and resolvable only by a person.
+   */
+  async function hasPendingHumanOnlyConfirmation(
+    run: typeof heartbeatRuns.$inferSelect,
+    issueId: string,
+  ): Promise<boolean> {
+    const interaction = await db
+      .select({ id: issueThreadInteractions.id })
+      .from(issueThreadInteractions)
+      .where(
+        and(
+          eq(issueThreadInteractions.companyId, run.companyId),
+          eq(issueThreadInteractions.issueId, issueId),
+          eq(issueThreadInteractions.sourceRunId, run.id),
+          eq(issueThreadInteractions.kind, "request_confirmation"),
+          eq(issueThreadInteractions.status, "pending"),
+          eq(issueThreadInteractions.effectiveResolverPolicy, "human_only"),
+          isNull(issueThreadInteractions.dismissedAt),
+          activeIssueInteractionCondition({ runId: run.id }),
+        ),
+      )
+      .limit(1)
+      .then((rows) => rows[0] ?? null);
+    return interaction !== null;
+  }
+
   async function hasDeferredIssueCommentWake(
     companyId: string,
     issueId: string,
@@ -2870,6 +2986,22 @@ export function createHeartbeatLifecycle(db: Db, dependencies: HeartbeatLifecycl
           issueCommentRetryQueuedAt: null,
         });
       }
+      return { outcome: "not_applicable" as const, queuedRun: null };
+    }
+
+    if (await isPinnedReviewOnlyAssignmentRun(run, issueId)) {
+      await patchRunIssueCommentStatus(run.id, {
+        issueCommentStatus: "not_applicable",
+        issueCommentSatisfiedByCommentId: null,
+        issueCommentRetryQueuedAt: null,
+      });
+      await appendRunEvent(run, {
+        eventType: "lifecycle",
+        stream: "system",
+        level: "info",
+        message:
+          "Run ended without an issue comment; the pinned review-only task needs no comment follow-up",
+      });
       return { outcome: "not_applicable" as const, queuedRun: null };
     }
 
