@@ -218,6 +218,30 @@ tail -40 "$HOME/Library/Logs/PPC/langfuse-ssh.stderr.log"
 - Remove: stop it first, then remove just `"$plist"` and
   `~/.ssh/ppc-langfuse-little-known-hosts`. Keep the SSH identity and logs.
 
+### Daytime credential cleanup
+
+On Old-Macbook, an ad hoc `psql` preflight read the production connection URI
+from instance config and passed it in `PGDATABASE`. The default socket's
+PostgreSQL logged it as a rejected database name, exposing part of the
+production database password. The production listener was verified on
+`127.0.0.1:54429` only. Do not pass a URI in `PGDATABASE`; pass connection
+fields separately and keep the password out of arguments and output.
+
+- **PostgreSQL log:** `/Users/seb/Library/Application Support/Postgres/var-15/postgresql.log`,
+  observed lines 432973–432974 (`2026-12-03 17:29:54.457 EST` and
+  `2026-12-04 01:07:19.935 EST`). In the daytime window, rotate the log through
+  PostgreSQL's supported procedure and verify it reopened a new file before
+  redacting the two timestamped `FATAL` records from the closed copy. Do not
+  edit or replace an open log. Verify zero matches by count only; never print
+  the affected lines.
+- **Deploy transcript:** the second record also appeared in Desktop Commander
+  output for PID 75989 in the M2 verdict deploy session. Request redaction of
+  that output and any retained copy through the transcript owner's controls.
+  The preflight read the value at runtime; it was not in the command text.
+
+Do not scrub logs or rotate the password overnight. Sebastian will schedule
+daytime credential rotation and coordinate the log and transcript cleanup.
+
 ## Unavailable, no join, and retries
 
 - **400:** invalid request body. Fix the input before retrying.
@@ -239,6 +263,37 @@ note. This keeps the same `verdictId`. Do not resend with a new timestamp.
 - No critic score is read, averaged, or altered.
 - Cases, issue summary sync, Cookbook reads, and recipe-change experiments are
   later M2 slices. Do not call or render them as available yet.
+
+## Process-loss fixture
+
+This is an opt-in macOS qualification for the M1 build lane. Run it from the
+PPC checkout using the repository's pinned OpenCode, native Runner, and
+`/usr/bin/sandbox-exec`. Do not point it at an existing OpenCode service, a
+deployed Paperclip, or a paid provider.
+
+```sh
+node scripts/agent-preflight.mjs
+env -u DATABASE_URL -u PAPERCLIP_TEST_DATABASE_URL -u PAPERCLIP_TEST_POSTGRES_ADMIN_URL \
+  PAPERCLIP_LIVE_OPENCODE_PROCESS_LOSS=1 \
+  pnpm exec vitest run server/src/services/native-runtime/opencode-process-loss.live.test.ts
+```
+
+The fixture uses a disposable Paperclip database and a fake provider on
+`127.0.0.1` with no upstream or real model credentials. Seatbelt prevents
+the Runner and its children from connecting off-host. The test holds a model
+request open, verifies that the run is persisted, kills only that run's
+OpenCode process, then reads Paperclip's persisted recovery result.
+Set `PAPERCLIP_LIVE_EVIDENCE_PATH` to a new path to save the synthetic
+result as JSON. The fixture refuses to overwrite an existing result.
+
+The fixture pins the current behavior: OpenCode `1.18.34` receives one
+nonce-bearing model request. When its process exits, the run fails with
+`adapter_failed` and `opencode_server_exited`. Native finalization stays
+`committed` with no native failure code. The issue becomes blocked, its
+execution lock clears, and Paperclip records an active
+`native_continuation_requires_reconciliation` recovery action. No automatic
+retry is scheduled, and no successor starts during the test's observation
+window. This does not qualify an operator Retry or a successful second run.
 
 ## Local verification
 
