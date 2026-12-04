@@ -174,6 +174,23 @@ When the stopped run was still waiting in line, the task also returns from `in_p
 
 Send an empty body. The optional `cancellationRequestId` is only for native runs; for any other run, the response is `409`.
 
+## Record a Run Verdict
+
+```
+POST /api/heartbeat-runs/{runId}/person-verdict
+```
+
+For a board user who can read the run and mutate its bound task. Requires a
+finished, numbered run tied to an issue and an enabled Langfuse connection.
+Send `{ value, note?, decidedAt }`, where `value` is `accepted` or `sent_back`
+and `decidedAt` is an ISO 8601 UTC timestamp. Sending work back requires a note.
+
+`201` returns `{ scoreId, traceId, issueKey, runNumber }` once Langfuse accepts
+the score for ingestion. Keep the request unchanged when retrying. This endpoint
+does not approve a gate, change issue status, or modify a critic score. See the
+[M2 engine contract](../reference/m2-engine-contract.md) for setup and retry
+details.
+
 ## Assigned-Work Invariant Report
 
 ```

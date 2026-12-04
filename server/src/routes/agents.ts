@@ -5,7 +5,7 @@ import { assertProviderApiPlacementPolicy, managedCursorApiDefaultEnabled, resol
 import { isObjectJournalBusyError } from "../services/object-byte-journal.js";
 import { readTaskPanelActivations } from "../services/plugin-task-panels.js";
 import { enqueueNativeRuntimeResponse } from "../services/native-runtime/native-runtime-response-delivery.js";
-import { latestFailedRunsByAgent } from "@paperclipai/shared";
+import { latestFailedRunsByAgent, personVerdictInputSchema } from "@paperclipai/shared";
 import { agentConfigurationSpec } from "@paperclipai/shared";
 import { agentConfigurationRevision, restoreAgentConfigurationRedactions } from "../lib/agent-configuration-revision.js";
 import { CEO_HIRING_DENIAL_KEY, ceoHiringDenial, normalizeAgentPermissions } from "../lib/agent-permissions.js";
@@ -70,6 +70,7 @@ import { paperclipRunnerTransitionConfig, normalizeLegacyRunnerProvider, isPaper
 import { applyMcpReasoningEffort } from "../services/public-mcp/agent-config.js";
 import { executionProjectionForRun, executionProjectionsForRuns } from "../services/execution-projection.js";
 import { issueRunPresenceService } from "../services/issue-run-presence.js";
+import { createM2LangfuseVerdicts } from "../services/m2-langfuse-verdict.js";
 import { returnStoppedWaitingTaskToTodo } from "../services/heartbeat/stopped-waiting-task.js";
 import { selectDashboardRunIds } from "../services/dashboard-run-selection.js";
 import { Router, type NextFunction, type Request, type Response } from "express";
@@ -7574,6 +7575,110 @@ export function agentRoutes(
     res.json(run ? await runRedactions.redactForRun(run.companyId, run.id, run,
       getActorInfo(req).actorId) : null);
   });
+
+  // An operator's accept or send-back decision on one persisted run, written as
+  // a categorical score on that run's Langfuse trace. The route only decides
+  // whether the run may be scored; the writer derives the trace from the
+  // persisted join and never accepts a caller-selected trace or agent. This
+  // does not change the issue or any approval gate.
+  const TERMINAL_HEARTBEAT_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted"]);
+
+  router.post(
+    "/heartbeat-runs/:runId/person-verdict",
+    validate(personVerdictInputSchema),
+    async (req, res) => {
+      assertBoard(req);
+      const runId = readHeartbeatRunId(req);
+      const run = await getAccessibleResource(req, res, heartbeat.getRun(runId), "Heartbeat run not found");
+      if (!run) return;
+      if (!(await assertRunReadAllowed(req, res, run))) return;
+
+      const issueKey = run.issueKey;
+      const runNumber = run.runNumber;
+      if (
+        !run.issueId ||
+        !issueKey ||
+        typeof runNumber !== "number" ||
+        !Number.isInteger(runNumber) ||
+        runNumber <= 0
+      ) {
+        throw conflict("Heartbeat run has no issue-bound run number to score");
+      }
+      if (!TERMINAL_HEARTBEAT_RUN_STATUSES.has(run.status)) {
+        throw conflict("Heartbeat run is not terminal yet");
+      }
+
+      const [issue] = await db.select({
+        id: issuesTable.id,
+        companyId: issuesTable.companyId,
+        status: issuesTable.status,
+        projectId: issuesTable.projectId,
+        assigneeAgentId: issuesTable.assigneeAgentId,
+        assigneeUserId: issuesTable.assigneeUserId,
+      }).from(issuesTable).where(and(
+        eq(issuesTable.id, run.issueId),
+        eq(issuesTable.companyId, run.companyId),
+      ));
+      if (!issue) {
+        throw conflict("Heartbeat run is not bound to an existing task");
+      }
+      // The run read above only checks issue:read. Recording a person's verdict
+      // writes evidence about the run, so it also needs mutation permission on
+      // the bound issue.
+      const decision = await access.decide({
+        actor: req.actor,
+        action: "issue:mutate",
+        resource: {
+          type: "issue",
+          companyId: issue.companyId,
+          issueId: issue.id,
+          projectId: issue.projectId,
+          status: issue.status,
+          assigneeAgentId: issue.assigneeAgentId,
+          assigneeUserId: issue.assigneeUserId,
+        },
+      });
+      if (!decision.allowed) {
+        throw forbidden(decision.explanation);
+      }
+
+      const actor = getActorInfo(req);
+      const receipt = await createM2LangfuseVerdicts().write(
+        {
+          id: run.id,
+          companyId: run.companyId,
+          issueKey,
+          runNumber,
+          agentId: run.agentId,
+        },
+        req.body,
+        actor.actorId,
+      );
+
+      await logActivity(db, {
+        companyId: run.companyId,
+        ...actor,
+        action: "heartbeat.person_verdict",
+        entityType: "heartbeat_run",
+        entityId: run.id,
+        details: {
+          agentId: run.agentId,
+          issueKey,
+          runNumber,
+          value: req.body.value,
+          scoreId: receipt.scoreId,
+          traceId: receipt.traceId,
+        },
+      });
+
+      res.status(201).json({
+        scoreId: receipt.scoreId,
+        traceId: receipt.traceId,
+        issueKey,
+        runNumber,
+      });
+    },
+  );
 
   router.post(
     "/heartbeat-runs/:runId/runtime-requests/:requestId/resolve",

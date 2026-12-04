@@ -63,6 +63,7 @@ import {
   slackSearchConfigSchema,
   // Agent
   submitAgentCommentarySchema,
+  personVerdictInputSchema,
   sendChatMessageSchema,
   markIssueReadSchema,
   agentCommentaryQuerySchema,
@@ -9166,6 +9167,35 @@ registry.registerPath({
   summary: "Cancel a heartbeat run",
   request: { params: z.object({ runId: heartbeatRunIdParamSchema }) },
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/heartbeat-runs/{runId}/person-verdict",
+  tags: ["runs"],
+  summary: "Record an operator's verdict on a finished run",
+  description: "Requires run read and issue mutation permission. A sent-back verdict requires a note. Keep decidedAt unchanged when retrying. Does not change the issue status or approve any gate.",
+  request: {
+    params: z.object({ runId: heartbeatRunIdParamSchema }),
+    body: jsonBody(personVerdictInputSchema),
+  },
+  responses: {
+    201: r.ok(z.object({
+      scoreId: z.string(),
+      traceId: z.string(),
+      issueKey: z.string(),
+      runNumber: z.number().int().positive(),
+    })),
+    400: r.badRequest,
+    401: r.unauthorized,
+    403: r.forbidden,
+    404: r.notFound,
+    409: r.conflict,
+    422: r.unprocessable,
+    502: { ...r.serverError, description: "Invalid or unsuccessful Langfuse response" },
+    503: { ...r.serverError, description: "Verdict capture is not configured for this company or the trace scan reached its limit" },
+    504: { ...r.serverError, description: "Langfuse deadline exceeded" },
+  },
 });
 
 registry.registerPath({

@@ -35,6 +35,12 @@ import { authorizationService } from "../services/authorization.js";
 import { canActorReadWorkspaceOperation, getHeartbeatRunReadDecisions } from "../services/heartbeat-run-privacy.js";
 import { resolveExternalTestDatabaseUrl } from "./helpers/external-test-database.js";
 import { claimCancellationRequest } from "../services/native-runtime/native-cancellation-request.js";
+import { HttpError } from "../errors.js";
+
+const verdictWrite = vi.hoisted(() => vi.fn());
+vi.mock("../services/m2-langfuse-verdict.js", () => ({
+  createM2LangfuseVerdicts: () => ({ write: verdictWrite }),
+}));
 
 const externalDatabaseUrl = resolveExternalTestDatabaseUrl("PAPERCLIP_RUN_LOG_PRIVACY_TEST_DATABASE_URL");
 const embeddedPostgresSupport = externalDatabaseUrl ? { supported: true } : await getEmbeddedPostgresTestSupport();
@@ -53,6 +59,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    verdictWrite.mockReset();
     await db.delete(activityLog);
     await db.delete(workspaceOperations);
     await db.delete(heartbeatRunEvents);
@@ -248,7 +255,7 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     return app;
   }
 
-  function createBoardApp(companyId: string, userId: string) {
+  function createBoardApp(companyId: string, userId: string, memberships?: Array<{ companyId: string; status: string; membershipRole: string }>) {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
@@ -258,12 +265,28 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
         companyIds: [companyId],
         source: "session",
         isInstanceAdmin: false,
+        ...(memberships ? { memberships } : {}),
       };
       next();
     });
     app.use("/api", agentRoutes(db));
     app.use(errorHandler);
     return app;
+  }
+
+  async function seedVerdictRun(overrides: Partial<typeof heartbeatRuns.$inferInsert> = {}) {
+    const fixture = await seedFixture();
+    await db.update(heartbeatRuns).set({
+      status: "succeeded",
+      issueKey: "RPR-1",
+      runNumber: 1,
+      ...overrides,
+    }).where(eq(heartbeatRuns.id, fixture.privateRunId));
+    return fixture;
+  }
+
+  function personVerdictPath(runId: string) {
+    return `/api/heartbeat-runs/${runId}/person-verdict`;
   }
 
   it("lists workspace operations with small run reads and checks a revoked issue grant again", async () => {
@@ -857,6 +880,148 @@ describeEmbeddedPostgres("heartbeat run privacy routes", { concurrent: false }, 
     expect(await getHeartbeatRunReadDecisions(db, access, actor, [binding])).toEqual([true]);
     await db.delete(issues).where(eq(issues.id, fixture.issueId));
     expect(await getHeartbeatRunReadDecisions(db, access, actor, [binding])).toEqual([false]);
+  });
+
+  it("records an accepted person verdict on the persisted run and returns the receipt", async () => {
+    const fixture = await seedVerdictRun();
+    verdictWrite.mockResolvedValue({ scoreId: "score-accepted", traceId: "trace-accepted" });
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    const body = {
+      value: "accepted",
+      note: "  This is exactly what I asked for  ",
+      decidedAt: "2026-12-03T18:04:00.000Z",
+    };
+
+    const response = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(201);
+
+    expect(response.body).toEqual({
+      scoreId: "score-accepted",
+      traceId: "trace-accepted",
+      issueKey: "RPR-1",
+      runNumber: 1,
+    });
+    expect(verdictWrite).toHaveBeenCalledTimes(1);
+    expect(verdictWrite).toHaveBeenCalledWith(
+      {
+        id: fixture.privateRunId,
+        companyId: fixture.companyId,
+        issueKey: "RPR-1",
+        runNumber: 1,
+        agentId: fixture.ownerAgentId,
+      },
+      {
+        value: "accepted",
+        note: "This is exactly what I asked for",
+        decidedAt: "2026-12-03T18:04:00.000Z",
+      },
+      fixture.ownerUserId,
+    );
+    const activity = await db.select().from(activityLog);
+    expect(activity).toEqual([
+      expect.objectContaining({
+        companyId: fixture.companyId,
+        actorType: "user",
+        actorId: fixture.ownerUserId,
+        action: "heartbeat.person_verdict",
+        entityType: "heartbeat_run",
+        entityId: fixture.privateRunId,
+      }),
+    ]);
+    // The operator's note is evidence on the trace, not an activity-log field.
+    expect(JSON.stringify(activity)).not.toContain("This is exactly what I asked for");
+  });
+
+  it("records a sent-back verdict and keeps the exact submission across a retry", async () => {
+    const fixture = await seedVerdictRun({ runNumber: 4 });
+    verdictWrite.mockResolvedValue({ scoreId: "score-sent-back", traceId: "trace-sent-back" });
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    const body = {
+      value: "sent_back",
+      note: "The second paragraph still claims a rollout date.",
+      decidedAt: "2026-12-03T19:10:00.000Z",
+    };
+
+    await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(201);
+    await request(app).post(personVerdictPath(fixture.privateRunId)).send(body).expect(201);
+
+    expect(verdictWrite).toHaveBeenCalledTimes(2);
+    expect(verdictWrite.mock.calls[0]).toEqual(verdictWrite.mock.calls[1]);
+  });
+
+  it("rejects a malformed verdict body before any egress", async () => {
+    const fixture = await seedVerdictRun();
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    const decidedAt = "2026-12-03T18:04:00.000Z";
+
+    for (const body of [
+      { value: "sent_back", decidedAt },
+      { value: "sent_back", note: "   ", decidedAt },
+      { value: "accepted", note: "x".repeat(4_001), decidedAt },
+      { value: "accepted", note: "ok", decidedAt, traceId: "caller-chosen-trace" },
+      { value: "accepted", note: "ok", decidedAt: "not-a-timestamp" },
+    ]) {
+      const response = await request(app).post(personVerdictPath(fixture.privateRunId)).send(body);
+      expect(response.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+    }
+    expect(verdictWrite).not.toHaveBeenCalled();
+  });
+
+  it("refuses a run that is not terminal yet", async () => {
+    const running = await seedVerdictRun({ status: "running" });
+    const runningApp = createBoardApp(running.companyId, running.ownerUserId);
+    await request(runningApp).post(personVerdictPath(running.privateRunId))
+      .send({ value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" })
+      .expect(409);
+    expect(verdictWrite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { label: "no issue key", overrides: { issueKey: null } },
+    { label: "no run number", overrides: { runNumber: null } },
+    { label: "neither join field", overrides: { issueKey: null, runNumber: null } },
+  ])("refuses an unnumbered run with $label", async ({ overrides }) => {
+    const fixture = await seedVerdictRun(overrides);
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+    await request(app).post(personVerdictPath(fixture.privateRunId))
+      .send({ value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" })
+      .expect(409);
+    expect(verdictWrite).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the caller cannot read or mutate the run", async () => {
+    const fixture = await seedVerdictRun();
+    const body = { value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" };
+
+    // An agent is never the operator who recorded a person verdict.
+    await request(createApp(fixture.companyId, fixture.ownerAgentId))
+      .post(personVerdictPath(fixture.privateRunId)).send(body).expect(403);
+    // A different company's board cannot see the run.
+    await request(createBoardApp(randomUUID(), fixture.ownerUserId))
+      .post(personVerdictPath(fixture.privateRunId)).send(body).expect(404);
+    // A same-company board user without the private task read is concealed.
+    await request(createBoardApp(fixture.companyId, fixture.otherUserId))
+      .post(personVerdictPath(fixture.privateRunId)).send(body).expect(404);
+    // A viewer membership is read-only.
+    await request(createBoardApp(fixture.companyId, fixture.ownerUserId, [
+      { companyId: fixture.companyId, status: "active", membershipRole: "viewer" },
+    ])).post(personVerdictPath(fixture.privateRunId)).send(body).expect(403);
+
+    expect(verdictWrite).not.toHaveBeenCalled();
+    expect(await db.select().from(activityLog)).toEqual([]);
+  });
+
+  it("surfaces a sanitized writer failure without logging activity", async () => {
+    const fixture = await seedVerdictRun();
+    verdictWrite.mockRejectedValue(new HttpError(503, "Verdict service is unavailable"));
+    const app = createBoardApp(fixture.companyId, fixture.ownerUserId);
+
+    const response = await request(app).post(personVerdictPath(fixture.privateRunId))
+      .send({ value: "accepted", decidedAt: "2026-12-03T18:04:00.000Z" })
+      .expect(503);
+
+    expect(response.body).toEqual({ error: "Verdict service is unavailable" });
+    expect(JSON.stringify(response.body)).not.toContain("langfuse");
+    expect(await db.select().from(activityLog)).toEqual([]);
   });
 
 });

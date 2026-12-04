@@ -1419,6 +1419,22 @@ describe("openapi routes", () => {
     expect(operation.description).toContain("save_api_response");
   });
 
+  it("documents the operator verdict contract for a numbered run", () => {
+    const { spec } = loadSpecRoutes();
+    const operation = spec.paths["/api/heartbeat-runs/{runId}/person-verdict"]?.post;
+    expect(operation?.requestBody.content["application/json"].schema).toMatchObject({
+      required: ["value", "decidedAt"],
+      properties: {
+        value: { enum: ["accepted", "sent_back"] },
+        note: { maxLength: 4000 },
+      },
+    });
+    expect(operation?.responses["201"].content["application/json"].schema).toMatchObject({
+      required: ["scoreId", "traceId", "issueKey", "runNumber"],
+    });
+    expect(operation?.responses["503"]).toBeDefined();
+  });
+
   it("covers the mounted server routes exactly", () => {
     const {
       routes: actualRoutes,
@@ -1807,7 +1823,7 @@ describe("heartbeat run ID OpenAPI contract", () => {
         checked++;
       }
     }
-    expect(checked).toBe(12);
+    expect(checked).toBe(13);
   });
 });
 
