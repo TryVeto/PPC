@@ -12,6 +12,12 @@ import type { LifecycleDriver } from "../modules/agent-lifecycle/index.js";
 import { agentHarnessVerificationService } from "./agent-harness-verification.js";
 import { agentInstanceSecretService } from "./agent-instance-secrets.js";
 import { AGENT_LIFECYCLE_STOP_REASON, COMPANY_ARCHIVED_STOP_REASON } from "./governance-pause-stop.js";
+import { closeWarmNativeSessionsForAgents } from "./native-runtime/native-session-executor.js";
+
+// An idle warm owner's close is not stop proof; it only means this process
+// cannot yet prove the Runner stopped. Both keep the lifecycle stop pending.
+const WARM_STOP_BUSY = "native_warm_session_busy";
+const WARM_STOP_UNCONFIRMED = "native_warm_session_stop_unconfirmed";
 
 export function createLifecycleDriver(db: Db, manager: PluginWorkerManager): LifecycleDriver {
   const { verify } = agentHarnessVerificationService(db, manager);
@@ -91,10 +97,26 @@ export function createLifecycleDriver(db: Db, manager: PluginWorkerManager): Lif
             or(inArray(heartbeatRuns.status, [...CANCELLABLE_HEARTBEAT_RUN_STATUSES]), pendingFailedNativeRetryCancellationCondition()),
             sql`not (coalesce(${heartbeatRuns.resultJson}, '{}'::jsonb) ? 'pauseStop')`));
         }
-        const blocker = await heartbeat.agentInvocationStopBlocker(ids, reason,
-          { preservePauseDeferred: agent.lifecycleState === "pausing",
-            ...(agent.lifecycleOperation?.id ? { trigger: `lifecycle:${agent.lifecycleOperation.id}` } : {}) });
+        const stopOptions = { preservePauseDeferred: agent.lifecycleState === "pausing",
+          ...(agent.lifecycleOperation?.id ? { trigger: `lifecycle:${agent.lifecycleOperation.id}` } : {}) };
+        let blocker = await heartbeat.agentInvocationStopBlocker(ids, reason, stopOptions);
+        // A finished run's warm Runner outlives the run by design, and native
+        // finalization can clear the run's process fields before that Runner
+        // exits, so a durable blocker alone cannot prove these agents have no
+        // warm owner. Sweep only these exact agents; busy or unconfirmed owners
+        // stay fenced and never settle the stop.
+        const warm = await closeWarmNativeSessionsForAgents({
+          companyId: agent.companyId, agentIds: ids, reason, db,
+        });
+        // A successful close only earns a fresh look at the same process and
+        // lease proof. It never substitutes for it.
+        if (blocker && warm.closed > 0) {
+          blocker = await heartbeat.agentInvocationStopBlocker(ids, reason, stopOptions);
+        }
         if (blocker) return { pending: blocker };
+        if (warm.busy + warm.failed > 0) {
+          return { pending: warm.failed > 0 ? WARM_STOP_UNCONFIRMED : WARM_STOP_BUSY };
+        }
       }
       return "complete";
     },

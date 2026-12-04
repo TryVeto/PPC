@@ -23,6 +23,10 @@ const state = await lifecycle.get(agentId);
 
 The pause command records the request. The worker completes the external steps.
 Read `lifecycleState` to check progress.
+During a lifecycle stop, the host retires the idle warm native Runners it owns
+for the affected agents. A terminal run alone does not prove that its Runner
+exited. The stop stays pending while execution or lease ownership is still
+unconfirmed, including when a resume has already cleared the pause hold.
 Configuration updates accept only the fields in `AGENT_CONFIGURATION_FIELDS`.
 They reject identity, company, accounting totals, timestamp, and lifecycle fields.
 The public update schema also rejects spend totals. Budget limit changes remain

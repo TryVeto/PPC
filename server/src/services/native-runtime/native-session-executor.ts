@@ -1156,6 +1156,27 @@ export async function closeWarmNativeSessionsForEnvironment(input: {
   return closeIdleWarmNativeSessions(input);
 }
 
+/**
+ * Close the idle warm native owners of the exact agents a lifecycle stop has
+ * fenced. A terminal run leaves its warm Runner process behind by design, so
+ * without this sweep the process proof below could never clear. Busy owners
+ * stay fenced and a failed close stays reported; the caller fences on those
+ * and its own process and lease proof before the stop may settle.
+ */
+export async function closeWarmNativeSessionsForAgents(input: {
+  companyId: string;
+  agentIds: readonly string[];
+  reason: string;
+  db: Db;
+}): Promise<WarmNativeSessionCloseResult> {
+  return closeIdleWarmNativeSessions({
+    companyId: input.companyId,
+    agentIds: input.agentIds,
+    reason: input.reason,
+    db: input.db,
+  });
+}
+
 async function warmSandboxTerminated(db: Db, entry: WarmNativeSession): Promise<boolean> {
   if (!entry.providerLeaseId || !entry.environmentId) return false;
   const leases = await db.select().from(environmentLeases).where(and(
@@ -1305,6 +1326,8 @@ export async function prepareIdleWarmNativeSessionsForSleep(input: {
 
 async function closeIdleWarmNativeSessions(input: {
   environmentId?: string;
+  companyId?: string;
+  agentIds?: readonly string[];
   reason: string;
   closeBusyOnRelease?: boolean;
   detachReleased?: boolean;
@@ -1354,7 +1377,20 @@ async function closeIdleWarmNativeSessions(input: {
         busy += 1;
         return;
       }
-      if (!detach && await warmCloseFailureProvesOwnerGone(entry, error, input.db ?? entry.sandboxLeaseDb)) {
+      let ownerGone = false;
+      if (!detach) {
+        try { ownerGone = await warmCloseFailureProvesOwnerGone(entry, error, input.db ?? entry.sandboxLeaseDb); }
+        catch (proofError) {
+          // The proof helpers can fail outside their own guards (a runner
+          // execute that throws before it returns a promise, for example).
+          // Unknown is not gone: keep this owner fenced and let the sweep
+          // report it unconfirmed, without ending the sweep for other agents.
+          logger.warn({ err: proofError, runId: entry.runId, issueId: entry.issueId,
+            environmentId: entry.environmentId, providerLeaseId: entry.providerLeaseId ?? null,
+            reason: input.reason }, "could not prove the warm session's Runner or sandbox is gone");
+        }
+      }
+      if (ownerGone) {
         logger.warn({ runId: entry.runId, issueId: entry.issueId, environmentId: entry.environmentId,
           providerLeaseId: entry.providerLeaseId ?? null, reason: input.reason, closeFailure: describeWarmCloseFailure(error) },
         "warm native session's Runner or sandbox is gone; released its owner");
@@ -1377,8 +1413,11 @@ async function closeIdleWarmNativeSessions(input: {
     }
   };
   const agentQueues = new Map<string, [string, WarmNativeSession][]>();
+  const scopedAgentIds = input.agentIds === undefined ? undefined : new Set(input.agentIds);
   for (const [sessionId, entry] of [...warmNativeSessions]) {
     if (input.environmentId !== undefined && entry.environmentId !== input.environmentId) continue;
+    if (input.companyId !== undefined && entry.companyId !== input.companyId) continue;
+    if (scopedAgentIds !== undefined && !scopedAgentIds.has(entry.agentId)) continue;
     const agentKey = `${entry.companyId}:${entry.agentId}`;
     const queue = agentQueues.get(agentKey);
     if (queue) queue.push([sessionId, entry]); else agentQueues.set(agentKey, [[sessionId, entry]]);
