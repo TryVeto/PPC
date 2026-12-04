@@ -74,12 +74,15 @@ needed.
 The opt-in qualification uses an isolated database, a real OpenCode agent and
 the local Langfuse `paperclip` project. Build the worktree's daemon with
 `cargo build --manifest-path packages/paperclip-runner/runner/Cargo.toml --locked -p paperclip-runner-core --bin paperclip-runnerd`.
-Provide a development OpenAI credential with completion quota in
-`PAPERCLIP_LIVE_OPENAI_KEY` and run
-`PAPERCLIP_LIVE_OPENCODE_RUN_JOIN=1 pnpm exec vitest run server/src/services/native-runtime/open-code-run-join.live.test.ts`.
-It checks two persisted run ordinals and the provider's retained process
-generation, then reads the grouped traces back. Prompt and response capture
-are off for that run.
+Run the gate with the OpenCode CLI (`OPENCODE_BIN` or `opencode` on `PATH`),
+an existing paid Go sign-in, and completion quota:
+`env -u DATABASE_URL -u PAPERCLIP_TEST_POSTGRES_ADMIN_URL PAPERCLIP_LIVE_OPENCODE_RUN_JOIN=1 pnpm exec vitest run --disableConsoleIntercept server/src/services/native-runtime/open-code-run-join.live.test.ts`.
+The test uses `paperclip/deepseek-v4.1-flash` through a disposable loopback
+gateway. It reads the CLI sign-in into memory and stores a throwaway gateway
+bearer only. No other provider is used as a fallback by this gate. It expects
+ordinals 1 and 2 on one new issue, the same provider session and checkpoint
+with an unchanged nonzero process generation, and two distinct traces in the
+issue-key Langfuse session. Prompt and response capture are off.
 
 For known native task envelopes, OpenCode selects the task identifier, title and
 prompt before the 8 KiB limit. A valid leading fresh-session handoff packet is
