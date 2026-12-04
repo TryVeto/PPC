@@ -1514,6 +1514,8 @@ const BOARD_ONLY_OPERATIONS = new Set([
   "GET /api/agents/{id}/runtime-state",
   "POST /api/agents/{id}/runtime-state/reset-session",
   "GET /api/agents/{id}/task-sessions",
+  // Person verdicts require a board actor (assertBoard in routes/agents.ts).
+  "POST /api/heartbeat-runs/{runId}/person-verdict",
   // Budget changes are board-only (assertBoard in routes/costs.ts).
   "POST /api/companies/{companyId}/budgets/policies",
   "POST /api/companies/{companyId}/budget-incidents/{incidentId}/resolve",

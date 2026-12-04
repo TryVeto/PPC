@@ -307,6 +307,7 @@ describe("M2 person verdicts", () => {
       [{ ...env, PAPERCLIP_M2_LANGFUSE_SECRET_KEY: "" }, run],
       [{ ...env, PAPERCLIP_M2_LANGFUSE_URL: "http://langfuse.example.test" }, run],
       [{ ...env, PAPERCLIP_M2_LANGFUSE_URL: `${origin}/prefix` }, run],
+      [{ ...env, PAPERCLIP_M2_LANGFUSE_SECRET_KEY: " \n" }, run],
       [{ ...env, PAPERCLIP_M2_LANGFUSE_URL: "not a url" }, run],
       [env, { ...run, companyId: "company-2" }],
     ];

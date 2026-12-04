@@ -10,6 +10,7 @@ import {
   deliverM2PersonVerdicts,
   personVerdicts,
   recordM2PersonVerdict,
+  registerConfiguredM2PersonVerdictDeliveryWork,
   registerM2PersonVerdictDeliveryWork,
   type M2VerdictRun,
   type M2VerdictTarget,
@@ -109,6 +110,26 @@ describePostgres("M2 person verdict outbox", () => {
 
   const decided = (note = "The escrow handoff was lost; call before Friday.") =>
     ({ value: "sent_back" as const, note, decidedAt: DECIDED_AT });
+
+  type RegisteredTask = {
+    run: (signal: AbortSignal) => Promise<unknown>;
+    hasPending: () => Promise<boolean>;
+    nextRunAt?: () => number | null;
+  };
+
+  function makeCoordinator() {
+    const tasks: RegisteredTask[] = [];
+    const coordinator = {
+      register(_queue: string, task: RegisteredTask) {
+        tasks.push(task);
+        return { ready: Promise.resolve(), wake: () => {}, stop: async () => {} };
+      },
+    };
+    return {
+      tasks,
+      coordinator: coordinator as unknown as Parameters<typeof registerM2PersonVerdictDeliveryWork>[1],
+    };
+  }
 
   it("wakes an idle registered worker after the committed verdict", async () => {
     const companyId = await makeCompany();
@@ -599,5 +620,134 @@ describePostgres("M2 person verdict outbox", () => {
     expect(posted.filter(entry => entry.run.id === slowRun.id)).toHaveLength(1);
     const [row] = await db.select().from(personVerdicts).where(eq(personVerdicts.id, slow.verdictId));
     expect(row!.attempts).toBe(1);
+  });
+
+  it("stands down on invalid deployment settings without registering a worker", () => {
+    const { tasks, coordinator } = makeCoordinator();
+    const valid = {
+      PAPERCLIP_M2_LANGFUSE_COMPANY_ID: randomUUID(),
+      PAPERCLIP_M2_LANGFUSE_URL: "https://langfuse.example.test",
+      PAPERCLIP_M2_LANGFUSE_PUBLIC_KEY: "public-key",
+      PAPERCLIP_M2_LANGFUSE_SECRET_KEY: "secret-key",
+    } satisfies NodeJS.ProcessEnv;
+    const invalid = [
+      { PAPERCLIP_M2_LANGFUSE_COMPANY_ID: valid.PAPERCLIP_M2_LANGFUSE_COMPANY_ID },
+      { ...valid, PAPERCLIP_M2_LANGFUSE_COMPANY_ID: "company-1" },
+      { ...valid, PAPERCLIP_M2_LANGFUSE_URL: "not a url" },
+      { ...valid, PAPERCLIP_M2_LANGFUSE_URL: "http://langfuse.example.test" },
+      { ...valid, PAPERCLIP_M2_LANGFUSE_SECRET_KEY: "" },
+    ] satisfies NodeJS.ProcessEnv[];
+
+    for (const env of invalid) {
+      expect(registerConfiguredM2PersonVerdictDeliveryWork(db, coordinator, {
+        canRun: () => true,
+        env,
+      })).toBeNull();
+    }
+    expect(tasks).toHaveLength(0);
+
+    // The same settings, only complete, do register — construction never fetches.
+    expect(registerConfiguredM2PersonVerdictDeliveryWork(db, coordinator, {
+      canRun: () => true,
+      env: valid,
+    })).not.toBeNull();
+    expect(tasks).toHaveLength(1);
+  });
+
+  it("wakes from the empty fallback, a retry deadline, or another worker's lease", async () => {
+    const companyId = await makeCompany();
+    const base = new Date(DECIDED_AT).getTime();
+    const { tasks, coordinator } = makeCoordinator();
+    registerM2PersonVerdictDeliveryWork(db, coordinator, {
+      companyId,
+      transport: makeTransport().transport,
+      canRun: () => true,
+      now: () => new Date(base),
+    });
+    const task = tasks[0]!;
+
+    expect(await task.hasPending()).toBe(false);
+    expect(task.nextRunAt?.()).toBe(base + 60_000);
+
+    const run = await makeRun(companyId);
+    const receipt = await recordM2PersonVerdict(db, { run, decision: decided(), actorId: "user-1" });
+    await makeDue(receipt.verdictId, new Date(base + 5_000).toISOString());
+    expect(await task.hasPending()).toBe(false);
+    expect(task.nextRunAt?.()).toBe(base + 5_000);
+
+    await db.update(personVerdicts).set({
+      nextAttemptAt: new Date(base - 1_000),
+      leaseToken: randomUUID(),
+      leaseUntil: new Date(base + 30_000),
+    }).where(eq(personVerdicts.id, receipt.verdictId));
+    expect(await task.hasPending()).toBe(false);
+    expect(task.nextRunAt?.()).toBe(base + 30_000);
+
+    await db.update(personVerdicts).set({
+      leaseUntil: new Date(base - 1_000),
+    }).where(eq(personVerdicts.id, receipt.verdictId));
+    expect(await task.hasPending()).toBe(true);
+    expect(task.nextRunAt?.()).toBe(base - 1_000);
+  });
+
+  it("does not claim or retry while draining, including between attempts", async () => {
+    const companyId = await makeCompany();
+    const firstRun = await makeRun(companyId);
+    const secondRun = await makeRun(companyId);
+    const first = await recordM2PersonVerdict(db, { run: firstRun, decision: decided("first"), actorId: "user-1" });
+    const second = await recordM2PersonVerdict(db, { run: secondRun, decision: decided("second"), actorId: "user-1" });
+    await makeDue(first.verdictId, DECIDED_AT);
+    await makeDue(second.verdictId, "2026-12-03T12:00:00.001Z");
+
+    const base = new Date("2026-12-03T12:00:00.001Z").getTime();
+    const { tasks, coordinator } = makeCoordinator();
+    const idleTransport = makeTransport();
+    registerM2PersonVerdictDeliveryWork(db, coordinator, {
+      companyId,
+      transport: idleTransport.transport,
+      canRun: () => false,
+      now: () => new Date(base),
+    });
+    const task = tasks[0]!;
+    await task.run(new AbortController().signal);
+    expect(idleTransport.posted).toHaveLength(0);
+    const untouched = await db.select().from(personVerdicts);
+    expect(untouched.every(row => row.attempts === 0 && row.leaseToken === null)).toBe(true);
+    expect(await task.hasPending()).toBe(false);
+    expect(task.nextRunAt?.()).toBe(base + 5_000);
+
+    // Drain starting mid-batch stops the next claim, not just the sweep.
+    let allowed = true;
+    const { transport, posted } = makeTransport({ onPost: () => { allowed = false; } });
+    const summary = await deliverM2PersonVerdicts(db, {
+      companyId,
+      transport,
+      now: () => new Date(base),
+      canStartAttempt: () => allowed,
+    });
+    expect(summary).toMatchObject({ claimed: 1, delivered: 1 });
+    expect(posted).toHaveLength(1);
+    const [waiting] = await db.select().from(personVerdicts).where(eq(personVerdicts.id, second.verdictId));
+    expect(waiting!.attempts).toBe(0);
+    expect(waiting!.leaseToken).toBeNull();
+  });
+
+  it("caps retry backoff at one hour", async () => {
+    const companyId = await makeCompany();
+    const run = await makeRun(companyId);
+    const receipt = await recordM2PersonVerdict(db, { run, decision: decided(), actorId: "user-1" });
+    await makeDue(receipt.verdictId, DECIDED_AT);
+    await db.update(personVerdicts).set({ attempts: 10 }).where(eq(personVerdicts.id, receipt.verdictId));
+
+    const { transport } = makeTransport({ onPost: () => { throw new Error("down"); } });
+    await deliverM2PersonVerdicts(db, {
+      companyId,
+      transport,
+      now: () => new Date(DECIDED_AT),
+    });
+
+    const [row] = await db.select().from(personVerdicts).where(eq(personVerdicts.id, receipt.verdictId));
+    expect(row!.attempts).toBe(11);
+    expect(row!.nextAttemptAt.toISOString()).toBe("2026-12-03T13:00:00.000Z");
   });
 });

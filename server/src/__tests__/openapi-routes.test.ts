@@ -1422,6 +1422,8 @@ describe("openapi routes", () => {
   it("documents the operator verdict contract for a numbered run", () => {
     const { spec } = loadSpecRoutes();
     const operation = spec.paths["/api/heartbeat-runs/{runId}/person-verdict"]?.post;
+    expect(operation?.security).toEqual([{ BoardSessionAuth: [] }, { BoardApiKeyAuth: [] }]);
+    expect(operation?.["x-paperclip-authorization"]).toEqual({ actor: "board" });
     expect(operation?.requestBody.content["application/json"].schema).toMatchObject({
       required: ["value", "decidedAt"],
       properties: {

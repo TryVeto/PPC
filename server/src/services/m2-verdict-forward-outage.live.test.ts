@@ -48,6 +48,9 @@ restore() {
   if ! launchctl print "$domain/$label" >/dev/null 2>&1; then
     launchctl bootstrap "$domain" "$plist"
   fi
+  # An SSH login can bootstrap a GUI job without launchd scheduling it yet.
+  # Kick it without -k so the exit trap cannot interrupt a recovered listener.
+  launchctl kickstart "$domain/$label"
 }
 trap restore EXIT
 trap 'exit 1' HUP INT TERM
@@ -65,6 +68,8 @@ for ((attempt=0;attempt<18;attempt++)); do
   fi
   sleep 1
 done
+echo "Restored LaunchAgent did not become healthy" >&2
+launchctl print "$domain/$label" | grep -E 'state =|runs =|last exit code =' >&2 || true
 exit 1`;
 
 it.skipIf(!optIn)("keeps a sent-back note while the actual Old-Macbook forward is down and delivers one score after recovery", async () => {

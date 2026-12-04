@@ -109,8 +109,8 @@ function isLoopback(hostname: string): boolean {
 function readConfiguration(env: NodeJS.ProcessEnv): Configuration {
   const companyId = nonempty(env.PAPERCLIP_M2_LANGFUSE_COMPANY_ID);
   const urlValue = nonempty(env.PAPERCLIP_M2_LANGFUSE_URL);
-  const publicKey = env.PAPERCLIP_M2_LANGFUSE_PUBLIC_KEY;
-  const secretKey = env.PAPERCLIP_M2_LANGFUSE_SECRET_KEY;
+  const publicKey = nonempty(env.PAPERCLIP_M2_LANGFUSE_PUBLIC_KEY);
+  const secretKey = nonempty(env.PAPERCLIP_M2_LANGFUSE_SECRET_KEY);
   if (!companyId || !urlValue || !publicKey || !secretKey) throw unavailable();
 
   let url: URL;
@@ -129,6 +129,11 @@ function readConfiguration(env: NodeJS.ProcessEnv): Configuration {
     companyId,
     authorization: `Basic ${Buffer.from(`${publicKey}:${secretKey}`).toString("base64")}`,
   };
+}
+
+/** Check the worker's local configuration without contacting Langfuse. */
+export function validateM2LangfuseVerdictConfiguration(env: NodeJS.ProcessEnv): void {
+  readConfiguration(env);
 }
 
 function validateRun(run: RunIdentity): RunIdentity {

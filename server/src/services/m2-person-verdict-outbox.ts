@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { personVerdicts, type Db } from "@paperclipai/db";
 import {
+  isUuidLike,
   personVerdictInputSchema,
   type PersonVerdictInput,
   type PersonVerdictReceipt,
@@ -13,10 +14,10 @@ import { DELIVERY_QUEUES, notifyDeliveryWork } from "./delivery-work-notificatio
 import type { createDeliveryWorkCoordinator } from "./delivery-work-coordinator.js";
 import {
   createM2LangfuseVerdicts,
+  validateM2LangfuseVerdictConfiguration,
   type M2VerdictRun,
   type M2VerdictTarget,
   type M2VerdictTransport,
-  type M2VerdictWriter,
 } from "./m2-langfuse-verdict.js";
 
 export type {
@@ -471,20 +472,21 @@ export function registerConfiguredM2PersonVerdictDeliveryWork(
   const env = options.env ?? process.env;
   const companyId = env.PAPERCLIP_M2_LANGFUSE_COMPANY_ID?.trim();
   if (!companyId) return null;
+  if (!isUuidLike(companyId)) {
+    logger.warn("M2 person verdict delivery requires a company UUID; verdicts will queue");
+    return null;
+  }
 
-  let transport: M2VerdictWriter;
   try {
-    transport = createM2LangfuseVerdicts(env);
+    // Validates the deployment settings synchronously; it never contacts
+    // Langfuse. Invalid settings must stand the worker down before it queries
+    // the queue, not fail later inside each delivery.
+    validateM2LangfuseVerdictConfiguration(env);
   } catch {
-    // Missing or malformed configuration: the operator route still records the
-    // verdict, and the row waits for a deployment that can deliver it.
     logger.warn({ companyId }, "M2 person verdict delivery is not configured; verdicts will queue");
     return null;
   }
-  if (typeof transport.resolveTarget !== "function" || typeof transport.postScore !== "function") {
-    logger.warn({ companyId }, "M2 person verdict transport cannot deliver; verdicts will queue");
-    return null;
-  }
+  const transport = createM2LangfuseVerdicts(env);
 
   return registerM2PersonVerdictDeliveryWork(db, coordinator, {
     companyId,
