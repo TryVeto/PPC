@@ -1464,6 +1464,7 @@ const PUBLIC_OPERATIONS = new Set([
 
 const BOARD_ONLY_PREFIXES = [
   "/api/companies/{companyId}/accounting/",
+  "/api/companies/{companyId}/cookbook/",
   "/api/announcements/",
   "/api/auth/",
   "/api/admin/",
@@ -9240,6 +9241,106 @@ registry.registerPath({
     409: r.conflict,
     422: r.unprocessable,
   },
+});
+
+const cookbookRecipeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  version: z.number().int().positive(),
+  status: z.enum(["active", "draft", "proposed", "archived"]),
+});
+
+const cookbookVersionSchema = z.object({
+  version: z.number().int().positive(),
+  manifestVersion: z.string(),
+  gitCommit: z.string().nullable(),
+  status: z.enum(["released", "unreleased"]),
+  designOnly: z.boolean(),
+});
+
+const cookbookCaseSchema = z.object({
+  id: z.string(),
+  recipeId: z.string(),
+  recipeVersion: z.number().int().positive(),
+  runId: z.string(),
+  label: z.string(),
+  note: z.string().optional(),
+  deliveryStatus: z.enum(["pending", "delivered"]),
+});
+
+const cookbookStatsSchema = z.object({
+  costPerAcceptedCents: z.number().int().nonnegative().nullable(),
+  accepted: z.number().int().nonnegative(),
+  firstPass: z.number().nullable(),
+  asOf: z.string(),
+  source: z.enum(["Langfuse"]),
+  window: z.object({ runs: z.number().int().nonnegative() }),
+});
+
+const cookbookReadResponses = (schema: z.ZodTypeAny) => ({
+  200: {
+    ...r.ok(schema),
+    headers: { "Cache-Control": { schema: { type: "string", enum: ["no-store"] } } },
+  },
+  400: r.badRequest,
+  401: r.unauthorized,
+  403: r.forbidden,
+  404: r.notFound,
+  503: r.serverError,
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/cookbook/recipes",
+  tags: ["cookbook"],
+  summary: "List Cookbook recipes",
+  description: "Board-only. Reads committed Git recipe manifests from the operator-configured Cookbook checkout for the one explicitly configured company. A missing company setting or another company answers 404; an unset checkout answers 404 and a non-absolute or unreadable one answers 503. Successful reads carry Cache-Control: no-store.",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: cookbookReadResponses(z.array(cookbookRecipeSchema)),
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/cookbook/recipes/{recipeId}",
+  tags: ["cookbook"],
+  summary: "Get a Cookbook recipe",
+  description: "Board-only. Reads one committed manifest. A missing recipe, an unconfigured company, or an unset checkout answers 404; a non-absolute or unreadable checkout answers 503. Successful reads carry Cache-Control: no-store.",
+  request: { params: z.object({ companyId: z.string(), recipeId: z.string() }) },
+  responses: cookbookReadResponses(cookbookRecipeSchema),
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/cookbook/recipes/{recipeId}/versions",
+  tags: ["cookbook"],
+  summary: "List a Cookbook recipe's revisions",
+  description: "Board-only. Lists the integer Paperclip revisions registered in the committed manifest, each with its own manifest version string and commit. A missing recipe, an unconfigured company, or an unset checkout answers 404; a non-absolute or unreadable checkout answers 503. Successful reads carry Cache-Control: no-store.",
+  request: { params: z.object({ companyId: z.string(), recipeId: z.string() }) },
+  responses: cookbookReadResponses(z.array(cookbookVersionSchema)),
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/cookbook/recipes/{recipeId}/cases",
+  tags: ["cookbook"],
+  summary: "List a Cookbook recipe's saved cases",
+  description: "Board-only. Returns the newest 100 durable cases for this recipe and company whose task is current, open, on the board, has no privacy root or parent, is not a personal conversation, and has no project or an open same-company project. Hidden or ineligible tasks are omitted. The projection carries no dataset, output reference, lease or held-out state. Pending delivery is still a saved case. Successful reads carry Cache-Control: no-store.",
+  request: { params: z.object({ companyId: z.string(), recipeId: z.string() }) },
+  responses: cookbookReadResponses(z.array(cookbookCaseSchema)),
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/cookbook/recipes/{recipeId}/stats",
+  tags: ["cookbook"],
+  summary: "Read bounded Cookbook statistics for one recipe revision",
+  description: "Board-only. Samples at most the 30 most recent eligible finished numbered runs pinned to the selected recipe revision, rechecks each run's task eligibility, and reads only the configured Langfuse company. Omit version to select the recipe's current integer pin; supply a registered revision to read that revision. Returns cost per accepted run in cents, accepted runs, first-pass rate over Run 1 verdicts, the sample time and the run count. Missing trace or usage data is unknown, not zero or accepted evidence; an unavailable provider answers a sanitized 503. A supplied malformed or out-of-range version is 400, and a missing recipe or valid but unregistered revision is 404. Successful reads carry Cache-Control: no-store.",
+  request: {
+    params: z.object({ companyId: z.string(), recipeId: z.string() }),
+    query: z.object({ version: z.number().int().min(1).max(2_147_483_647).describe("Optional integer Paperclip recipe revision; omit for the current pin").optional() }),
+  },
+  responses: cookbookReadResponses(cookbookStatsSchema),
 });
 
 registry.registerPath({

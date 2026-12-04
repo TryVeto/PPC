@@ -16,6 +16,7 @@ const ROUTES_DIR = path.resolve(__dirname, "../routes");
 const apiPrefixes: Record<string, string> = {
   "canvases.ts": "/api",
   "cases.ts": "/api",
+  "m2-cookbook.ts": "/api",
   "case-handoffs.ts": "/api",
   "workflows.ts": "/api",
   "smoke-lab.ts": "/api",
@@ -1487,6 +1488,27 @@ describe("openapi routes", () => {
     expect(operation?.responses["502"]).toBeUndefined();
     expect(operation?.responses["503"]).toBeUndefined();
     expect(operation?.responses["504"]).toBeUndefined();
+  });
+
+  it("documents every mounted Cookbook read as board-only", () => {
+    const prefix = "/api/companies/{companyId}/cookbook/recipes";
+    const { spec, routes: specRoutes } = loadSpecRoutes();
+    const { routes: actualRoutes } = loadActualRoutes();
+    const expected = ["", "/{recipeId}", "/{recipeId}/versions", "/{recipeId}/cases", "/{recipeId}/stats"]
+      .map((suffix) => `GET ${prefix}${suffix}`).sort();
+    for (const routes of [actualRoutes, specRoutes]) {
+      expect([...routes].filter((entry) => entry.includes(prefix)).sort()).toEqual(expected);
+    }
+    for (const key of expected) {
+      const operation = spec.paths[key.slice(4)]?.get;
+      expect(operation?.security).toEqual([{ BoardSessionAuth: [] }, { BoardApiKeyAuth: [] }]);
+      expect(operation?.["x-paperclip-authorization"]).toMatchObject({ actor: "board" });
+    }
+    const stats = spec.paths[`${prefix}/{recipeId}/stats`]?.get;
+    const version = stats?.parameters?.find((parameter: { name?: string; in?: string }) =>
+      parameter.name === "version" && parameter.in === "query");
+    expect(version?.schema?.type).toBe("integer");
+    expect(version?.required ?? false).toBe(false);
   });
 
   it("covers the mounted server routes exactly", () => {

@@ -22,9 +22,10 @@ replaces it.
 | `POST /api/heartbeat-runs/:runId/person-verdict` and delivery outbox | `server` | Saves in Paperclip; Langfuse delivery is asynchronous |
 | `POST /api/heartbeat-runs/:runId/cases` and delivery outbox | `server` | Saves only on an explicit Add to cases action |
 | Cached critic score and sent-back count | `packages/db`, `server` | Updated in the background; issue reads use Paperclip only |
+| Cookbook recipe, revision, case, and stats reads | `server` | Board-only reads for the configured company |
 | Wiring the operator actions in Inbox, Reviews, and Run View | build lane | Not part of the engine slice |
 
-Verdict and case read APIs are outside this slice. An endpoint only becomes
+Per-run verdict reads are outside this slice. An endpoint only becomes
 available on an instance after it runs the corresponding server revision.
 
 ## Operator action
@@ -262,7 +263,7 @@ note. This keeps the same `verdictId`. Do not resend with a new timestamp.
 - No change to Inbox or Reviews workflow, and no new page.
 - `0536` adds the outbox table. Deploy with a verified backup and a drain.
 - Recording or delivering a verdict does not write a critic score.
-- Cookbook reads and recipe-change experiments are later M2 slices.
+- Recipe-change experiments are outside the Cookbook read slice.
 
 ## Issue summary sync
 
@@ -366,6 +367,17 @@ pnpm exec vitest run packages/shared/src/validators/recipe-case.test.ts \
   server/src/__tests__/heartbeat-run-privacy-routes.test.ts
 pnpm --filter @paperclipai/db check:migrations
 ```
+
+## Cookbook reads
+
+The [Cookbook API](../api/cookbook.md) reads committed Git recipe metadata,
+locally captured cases, and bounded Langfuse statistics for a recipe revision.
+The recipe's `version` is its integer Paperclip pin; the revisions list also
+returns the manifest's semantic version as `manifestVersion`.
+It does not install or approve recipes, edit cases, or run experiments.
+Git is the working catalog for this slice; approved recipes moving to Langfuse
+Skill Management is a separate cutover. A case can be read while its delivery
+is pending without consulting Langfuse.
 
 ## Process-loss fixture
 
