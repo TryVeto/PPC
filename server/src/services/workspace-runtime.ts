@@ -11,6 +11,7 @@ import { verifiedRecordedIsolatedRemoteSource } from "./isolated-remote-workspac
 import { assertCurrentWorkspaceSourceHeld, workspaceSourceIdentities, withWorkspaceSourceLocks } from "./workspace-source-lock.js";
 import { localWorkspaceSourcePaths } from "./execution-workspace-source-roots.js";
 import { recoverMissingWorkspaceFolder } from "./missing-workspace-recovery.js";
+import type { GitRemoteAuthProvider } from "./git-credentials.js";
 export { sanitizeRuntimeServiceBaseEnv } from "./runtime-service-env.js";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -156,21 +157,6 @@ export interface ExecutionWorkspaceInput {
   repoRef: string | null;
   additionalWorkspaces?: ExecutionWorkspaceAdditionalInput[];
 }
-
-/**
- * A prepared credential-bearing git invocation for one remote URL, or null to keep ambient
- * behavior. Structurally compatible with the provider built by `git-credentials.ts` — this
- * module deliberately takes prepared invocations rather than tokens, so it never imports the
- * secrets layer and test fakes stay trivial.
- */
-export type GitRemoteAuthInvocation = {
-  configArgs: string[];
-  env: Record<string, string>;
-  source?: string;
-  secretName?: string | null;
-};
-
-export type GitRemoteAuthProvider = (remoteUrl: string) => Promise<GitRemoteAuthInvocation | null>;
 
 export interface ExecutionWorkspaceIssueRef {
   id: string;

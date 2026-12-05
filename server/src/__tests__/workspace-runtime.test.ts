@@ -646,7 +646,7 @@ describe("refreshRemoteTrackingBaseRef git auth", () => {
     const warnings = await refreshRemoteTrackingBaseRef(repoRoot, "origin/main", async () => ({
       configArgs: [],
       env: { GIT_TERMINAL_PROMPT: "0" },
-      source: "server_environment",
+      source: "server_env",
       secretName: null,
     }));
     expect(warnings).toHaveLength(1);
@@ -1471,7 +1471,7 @@ process.stderr.write(${JSON.stringify(stderr)}, () => { process.exitCode = ${cod
 `);
     await fs.chmod(path.join(bin, "git"), 0o700);
     const error = await realizeWorktreeForTest(repoRoot, "absent-fixture", async () => ({
-      configArgs: [], env: { PATH: `${bin}:${process.env.PATH}` }, source: "server_env",
+      configArgs: [], env: { PATH: `${bin}:${process.env.PATH}` }, source: "server_env", secretName: null,
     })).catch(error => error);
     expect(error).toBeInstanceOf(UnresolvedWorkspaceBaseRefError);
     const diagnostic = readUnresolvedWorkspaceBaseRefDiagnostic(error);
