@@ -5,7 +5,7 @@ import { useConnectionModels } from "./ai-connections/useConnectionModels";
 import { agentHarnessName, agentHarnessType, agentRunner, paperclipRunnerProfileForHarness, normalizeClaudeRunnerOptions, type AgentRunnerChoice } from "@paperclipai/shared";
 import { adaptersApi } from "../api/adapters";
 import { canQualifyRunnerEnvironment, qualifyRunnerEnvironment } from "../lib/qualify-claude-setup";
-import { aiRoutingHarness, pickerAgentModels } from "@paperclipai/shared";
+import { aiRoutingHarness, CURRENT_AGENT_MODELS, pickerAgentModels } from "@paperclipai/shared";
 import { AiConnectionField } from "./ai-connections/AiConnectionField";
 import { isAiConnectionCompatibleForSelection, personalAiDefault } from "./ai-connections/model";
 import { aiConnectionsApi } from "@/api/ai-connections";
@@ -332,6 +332,7 @@ const claudeThinkingEffortOptions = [
   { id: "medium", label: "Medium" },
   { id: "high", label: "High" },
 ] as const;
+const claudeSubagentModels = CURRENT_AGENT_MODELS.filter(model => model.aiProvider === "anthropic");
 
 // Kimi exposes low/high/max (no "medium") via each model's support_efforts;
 // the kimi_local adapter maps a legacy "medium" onto "high" at runtime.
@@ -1190,6 +1191,15 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
     enabled: !isCreate && Boolean(selectedCompanyId && currentAiConnection),
   });
   const selectedHarness = aiRoutingHarness(adapterType, runnerProvider, runnerAcpxAgent);
+  const selectedClaudeAccount = modelAiBinding?.provider === "anthropic" && aiAccounts.data
+    ? modelAiBinding.mode === "responsible_user"
+      ? personalAiDefault(aiAccounts.data.connections, { companyId: selectedCompanyId!, provider: "anthropic" }, aiAccounts.data.currentUserId ?? "")
+      : aiAccounts.data.connections.find(account => account.id === modelAiBinding.connectionId && account.grantId === modelAiBinding.grantId)
+    : undefined;
+  const showClaudeSubagentModel = !isCreate && adapterType === "paperclip_runner" && runnerAcpxAgent === "claude"
+    && selectedClaudeAccount && !selectedClaudeAccount.routing
+    && eff("adapterConfig", "homeMode", config.homeMode) !== "preconfigured";
+  const claudeSubagentModel = String(eff("adapterConfig", "claudeSubagentModel", config.claudeSubagentModel) ?? "");
   const selectedConnectionModel = isCreate ? undefined : String(eff("adapterConfig", "model", config.model) ?? "");
   useEffect(() => {
     if (isCreate || agentHarnessType(props.agent.adapterType, props.agent.adapterConfig)
@@ -2336,6 +2346,17 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
                       </p>
                     )}
                 </>
+              )}
+              {showClaudeSubagentModel && (
+                <Field label="Subagent model" hint="Default for Claude Code subagents that do not specify their own model. The main model stays the same.">
+                  <NativeSelect aria-label="Subagent model" value={claudeSubagentModel}
+                    onChange={event => mark("adapterConfig", "claudeSubagentModel", event.target.value || undefined)}>
+                    <option value="">Claude default</option>
+                    {claudeSubagentModel && !claudeSubagentModels.some(model => model.id === claudeSubagentModel)
+                      && <option value={claudeSubagentModel}>{claudeSubagentModel}</option>}
+                    {claudeSubagentModels.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+                  </NativeSelect>
+                </Field>
               )}
           </>)}
         </div>

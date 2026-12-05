@@ -1,4 +1,5 @@
 import { resolveGrokDisableWebSearch } from "../../vendor/paperclip-runner/index.js";
+import { isDirectClaudeSubagentModel } from "../ai-provider-routing.js";
 import { agentHarnessType, normalizeClaudeRunnerOptions } from "@paperclipai/shared";
 import { resolveClaudeEffort, resolveGrokEffort, resolveQualifiedAcpxProfile } from "../../vendor/paperclip-runner/index.js";
 import {
@@ -502,6 +503,10 @@ export function resolvePaperclipRunnerProviderProfile(
     const unsupported = claudeRunnerUnsupportedSettings(config);
     if (unsupported.length) throw new PaperclipRunnerProviderProfileError("agent_runner_config_incompatible",
       `Paperclip Runner cannot honor these settings: ${unsupported.join(", ")}. Remove them before retrying.`);
+    if (config.claudeSubagentModel != null && !isDirectClaudeSubagentModel(config.claudeSubagentModel)) {
+      throw new PaperclipRunnerProviderProfileError("paperclip_runner_claude_subagent_model_invalid",
+        "Choose an Anthropic Claude model ID for subagents.");
+    }
   }
   assertPermissionMode(candidate, config);
   try {

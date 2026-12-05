@@ -380,9 +380,10 @@ describePostgres("heartbeat execution configuration through adapter dispatch", (
     const resolvedInstanceSettings = await instanceSettingsService(db).get();
     const appendRunEvent = vi.fn();
     const environment = selectedEnvironmentForConfig ?? await environmentService(db).ensureLocalEnvironment();
-    return { run, appendRunEvent, prepare: () => prepareHeartbeatExecutionConfiguration(db, {
+    let managedRuntime: Awaited<ReturnType<typeof aiRuntime.prepareManagedAiRuntime>> | undefined;
+    return { run, appendRunEvent, cleanup: () => managedRuntime?.cleanup(), prepare: () => prepareHeartbeatExecutionConfiguration(db, {
       run, agent,
-      task: { issueId: f.issueId, context: { ...snapshot, issueId: f.issueId }, responsibleUserId: null, pinnedSkillTest, adoptingLiveRunner,
+      task: { issueId: f.issueId, context: { ...snapshot, issueId: f.issueId }, responsibleUserId: f.userId, pinnedSkillTest, adoptingLiveRunner,
         acceptedPlanContinuationWake: false, acceptedPlanWakeRoutingDecision: null,
         taskProjectContext: null, routineEnvContext: { routineId: null, env: null, responsibleUserId: null } },
       config: { sourceWorkspaceConfig: config, aiBinding },
@@ -393,9 +394,47 @@ describePostgres("heartbeat execution configuration through adapter dispatch", (
           ? { schema: "paperclip.native-execution-input.v7", runtimeContext: {} } as unknown as HeartbeatExecutionConfigurationInput["environment"]["persistedNativeExecutionInput"]
           : null },
       services: { secretsSvc: secretService(db), companySkills: companySkillService(db), appendRunEvent, finalizeAiConnectionBusyDeferral: vi.fn() },
-      onFailureSecretsResolved: () => {}, onManagedAiRuntimeAcquired: () => {}, onIdentityRedactorPrepared: () => {},
+      onFailureSecretsResolved: () => {}, onManagedAiRuntimeAcquired: runtime => { managedRuntime = runtime; }, onIdentityRedactorPrepared: () => {},
     }) };
   }
+
+  it("prepares the saved Claude subagent model for one agent and leaves the other on Claude's default", async () => {
+    const f = await seed();
+    const otherAgentId = randomUUID();
+    const saved = await aiConnectionService(db).save(f.companyId, f.userId, {
+      provider: "anthropic", method: "api_key", ownership: "shared", name: "Direct Anthropic",
+      apiKey: f.credential, agentIds: [], allAgents: true,
+    }, f.credential);
+    const binding = { mode: "shared", provider: "anthropic", method: "api_key", connectionId: saved.connectionId, grantId: saved.grantId } as const;
+    const config = { provider: "acpx", acpxAgent: "claude", model: "claude-opus-5-5" };
+    await db.update(agents).set({ runtimeConfig: { aiConnection: binding } }).where(eq(agents.id, f.agentId));
+    await db.insert(agents).values({
+      id: otherAgentId, companyId: f.companyId, name: "Default Claude agent", adapterType: "paperclip_runner",
+      adapterConfig: config, runtimeConfig: { aiConnection: binding },
+    });
+    const start = (agentFixture: typeof f, config: Record<string, unknown>) => configuration(
+      agentFixture, config, {}, "paperclip_runner", false, "shared_workspace", null, undefined, false, binding,
+    );
+    const override = "claude-haiku-5-5";
+    const selected = await start(f, { ...config, claudeSubagentModel: override });
+    const unconfigured = await start({ ...f, agentId: otherAgentId }, config);
+    try {
+      const overridden = await selected.prepare();
+      expect(overridden).toMatchObject({ prepared: true, resolvedConfig: { model: config.model, env: { CLAUDE_CODE_SUBAGENT_MODEL: override } },
+        configuredTaskEnvironment: { CLAUDE_CODE_SUBAGENT_MODEL: override } });
+      if (!overridden.prepared) throw new Error("Expected prepared runtime");
+      expect(overridden.secretKeys.has("CLAUDE_CODE_SUBAGENT_MODEL")).toBe(false);
+      const [savedRun] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, selected.run.id));
+      expect(savedRun?.contextSnapshot?.aiConnection).toMatchObject({ claudeSubagentModel: override });
+
+      const unchanged = await unconfigured.prepare();
+      expect(unchanged).toMatchObject({ prepared: true, resolvedConfig: { model: config.model, env: { CLAUDE_CODE_SUBAGENT_MODEL: "" } } });
+      if (!unchanged.prepared) throw new Error("Expected prepared runtime");
+      expect(unchanged.configuredTaskEnvironment).not.toHaveProperty("CLAUDE_CODE_SUBAGENT_MODEL");
+    } finally {
+      await Promise.all([selected.cleanup(), unconfigured.cleanup()]);
+    }
+  });
 
   it.each([undefined, true, false])("defaults existing SSH environments to remote authentication and honors the saved choice (saved=%s)", async useHostAuth => {
     const f = await seed(true);

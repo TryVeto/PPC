@@ -83,6 +83,13 @@ describe("host ACPX qualification admission", () => {
   it("does not alter existing qualified providers", () => {
     expect(resolveAcpxQualification({ ...provider, agent: "codex" } as typeof provider, authorize([]))).toBeUndefined();
   });
+  it("validates a Claude subagent override without changing the main model", () => {
+    const config = { provider: "acpx", acpxAgent: "claude", model: "claude-opus-5-5" };
+    expect(resolvePaperclipRunnerProviderProfile({ ...config, claudeSubagentModel: "claude-haiku-5-5" }))
+      .toEqual(resolvePaperclipRunnerProviderProfile(config));
+    expect(() => resolvePaperclipRunnerProviderProfile({ ...config, claudeSubagentModel: "openrouter/anthropic/claude-haiku-5-5" }))
+      .toThrow(expect.objectContaining({ code: "paperclip_runner_claude_subagent_model_invalid" }));
+  });
   it.each(["claude", "codex", "grok", "cursor", "pi"])("keeps %s model selection open to native verification", (acpxAgent) => {
     const adapterConfig = { provider: "acpx", acpxAgent, model: "explicit-new-model" };
     expect(resolvePaperclipRunnerProviderProfile(adapterConfig))
