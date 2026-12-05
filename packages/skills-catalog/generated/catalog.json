@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "packageName": "@paperclipai/skills-catalog",
   "packageVersion": "0.3.1",
-  "generatedAt": "2026-11-09T20:56:52.178Z",
+  "generatedAt": "2026-12-02T17:04:46.415Z",
   "skills": [
     {
       "id": "paperclipai:bundled:docs:doc-maintenance",
@@ -107,6 +107,45 @@
         }
       ],
       "contentHash": "sha256:f2592d81f616628a3eba92636616424f2eed82ec22bb504240a58f6be115e407"
+    },
+    {
+      "id": "paperclipai:bundled:paperclip-operations:status-board",
+      "key": "paperclipai/bundled/paperclip-operations/status-board",
+      "kind": "bundled",
+      "category": "paperclip-operations",
+      "slug": "status-board",
+      "name": "status-board",
+      "description": "Show a compact status board in chat or the terminal when someone asks where a batch of work stands, what is running, or what needs them. Use verified evidence. For a Paperclip summary slot, use summarize-status instead.",
+      "path": "catalog/bundled/paperclip-operations/status-board",
+      "entrypoint": "SKILL.md",
+      "trustLevel": "markdown_only",
+      "compatibility": "compatible",
+      "defaultInstall": false,
+      "recommendedForRoles": [
+        "general",
+        "manager"
+      ],
+      "requires": [],
+      "tags": [
+        "reporting",
+        "status",
+        "operations"
+      ],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "kind": "skill",
+          "sizeBytes": 1835,
+          "sha256": "f2e6f6d279af3f53d95d2e553df415744f75fdda9ebf06b10364944e534f6d0e"
+        },
+        {
+          "path": "examples/rollout.md",
+          "kind": "markdown",
+          "sizeBytes": 616,
+          "sha256": "83161fe0585024d445c2c389b4394fe7963bf67d3c32210cb0f8cee3f40436f5"
+        }
+      ],
+      "contentHash": "sha256:e10c2f415a6916520abf3739e4f7e7628dc7153a9f4283a495da04beeea5b3c3"
     },
     {
       "id": "paperclipai:bundled:paperclip-operations:status-card-query",
