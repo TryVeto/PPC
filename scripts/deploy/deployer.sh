@@ -255,18 +255,22 @@ identify_server() {
 }
 
 arm_restart() {
-  local rc
+  local rc release="$releases/$1"
   identify_server
   if [[ -z "$listener" ]]; then return; fi
+  # Run the hot-restart request from the prepared release, which has its own
+  # installed dependencies. The deploy checkout is source only and may have no
+  # node_modules (a fresh clone or a copied checkout on a new machine).
+  [[ -f "$release/.deploy-ready" ]] || block "release $1 is not prepared"
   while true; do
     wait_for_idle
     if (
-      cd "$checkout"
+      cd "$release"
       unset DATABASE_URL PAPERCLIP_API_KEY PAPERCLIP_RUN_ID
       PAPERCLIP_HOME="$data" PAPERCLIP_CONFIG="$data/instances/default/config.json" \
         PAPERCLIP_INSTANCE_ID=default PAPERCLIP_API_URL="$local_url" \
         PPC_DEPLOYER=1 node cli/node_modules/tsx/dist/cli.mjs \
-        "$scripts/../request-hot-restart.ts" --server-pid "$listener" --drain-required
+        scripts/request-hot-restart.ts --server-pid "$listener" --drain-required
     ); then
       break
     else
@@ -411,7 +415,7 @@ deploy_batch() {
     block "git refused to fast-forward PPC master: $(head -n 1 <<< "$ff")"
   fi
   log "$ff"
-  arm_restart
+  arm_restart "$target"
   start_release "$target" || log "Launch attempt failed for $target"
   if verify_release "$target" "$restart_pid"; then
     store last-good "$target"
@@ -425,7 +429,7 @@ deploy_batch() {
   log "Rolling back $target to verified build $good"
   # The immutable last-good build was prepared before cutover and already has
   # its own dependencies and build outputs. Reuse it even if master is dirty.
-  arm_restart
+  arm_restart "$good"
   start_release "$good" || block "rollback launch failed for $good"
   verify_release "$good" "$restart_pid" || block "rollback health failed for $good"
   result "ROLLED-BACK $target to $good"
