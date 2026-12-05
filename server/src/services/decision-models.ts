@@ -290,7 +290,10 @@ export function decisionModelService(db: Db, options: { provider?: typeof runDec
     const invocation = admission.invocation!;
     let outcome: DecisionProviderOutcome;
     try { outcome = await providerCall({ provider: selected.connection.provider, model: invocation.model, apiKey: credential,
-      request: parsed.data, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) }); }
+      request: parsed.data, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+      trace: { name: `decision.${context.feature.id}`, companyId: context.companyId, userId: invocation.responsibleUserId,
+        tags: ["decision", context.feature.id], metadata: { invocationId: invocation.id, agentId: invocation.agentId,
+          issueId: invocation.issueId, projectId: invocation.projectId, runId: invocation.runId, provider: invocation.provider } } }); }
     catch { outcome = { errorCode: "provider_failed", receipt: decisionReceipt(selected.connection.provider, null) }; }
     await settle(invocation, outcome);
     const { inputTokens, outputTokens, costCents, costStatus } = outcome.receipt;

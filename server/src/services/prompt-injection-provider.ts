@@ -8,6 +8,7 @@ import {
 } from "@paperclipai/shared";
 import { providerUsageReceipt } from "./provider-usage.js";
 import type { DecisionProviderReceipt } from "./decision-model-provider.js";
+import { providerOutcomeTrace, traceLlmCall, type LlmTelemetryOptions, type LlmTraceContext } from "../llm-tracing.js";
 
 // Custom policy format: scope, violations, exceptions, then a closed output contract.
 export const PROMPT_INJECTION_POLICY = `# Tool-result prompt injection policy ${PROMPT_INJECTION_POLICY_VERSION}
@@ -65,7 +66,17 @@ export interface PromptInjectionProviderOutcome {
 const object = (v: unknown): Record<string, unknown> => v && typeof v === "object" ? v as Record<string, unknown> : {};
 export async function runPromptInjectionProvider(input: {
   credential: string; model: string; prompt: string; signal?: AbortSignal;
+  /** Optional Langfuse trace context; ignored when Langfuse is off. */
+  trace?: LlmTraceContext;
 }, options: { fetch?: typeof fetch; deadlineMs?: number } = {}): Promise<PromptInjectionProviderOutcome> {
+  return traceLlmCall(input.trace && { input: input.prompt, ...input.trace }, async (scope) => {
+    const outcome = await classify(input, options, scope.telemetry);
+    scope.end(providerOutcomeTrace(outcome, outcome.verdict ?? null));
+    return outcome;
+  });
+}
+async function classify(input: Parameters<typeof runPromptInjectionProvider>[0],
+  options: { fetch?: typeof fetch; deadlineMs?: number }, telemetry: LlmTelemetryOptions): Promise<PromptInjectionProviderOutcome> {
   input.signal?.throwIfAborted();
   let receipt = providerUsageReceipt();
   if (!promptInjectionRequestFits(input.prompt, input.model)) return { receipt, errorCode: "input_too_large", noProviderWork: true };
@@ -93,7 +104,7 @@ export async function runPromptInjectionProvider(input: {
     };
     const result = await generateText({ model, system: PROMPT_INJECTION_POLICY, prompt: input.prompt,
       maxOutputTokens: PROMPT_INJECTION_MAX_OUTPUT_TOKENS, maxRetries: 0, abortSignal: signal,
-      telemetry: { isEnabled: false, recordInputs: false, recordOutputs: false },
+      telemetry,
     });
     const normalized = providerUsageReceipt(result);
     receipt = { ...receipt, inputTokens: normalized.inputTokens ?? receipt.inputTokens,

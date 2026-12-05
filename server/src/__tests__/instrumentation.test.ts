@@ -143,7 +143,7 @@ describe("checkExactPeerVersions", () => {
 describe("bootstrapOtel exact-version gate", () => {
   it("does not mention the two exporters OTEL_EXPORTER_OTLP_PROTOCOL did not select", async () => {
     process.env[ENDPOINT_ENV] = "http://collector:4318";
-    process.env[PROTOCOL_ENV] = "http/json";
+    process.env[PROTOCOL_ENV] = "http/protobuf";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const { instrumentationReady } = await importFreshInstrumentation();
@@ -151,16 +151,17 @@ describe("bootstrapOtel exact-version gate", () => {
 
     // The OTel packages are absent in this test environment, so the gate
     // reports every checked package as missing. It must have checked the
-    // selected exporter (http/json → exporter-trace-otlp-http) and skipped
-    // the two the protocol did not select.
+    // selected exporter (http/protobuf → exporter-trace-otlp-proto) and skipped
+    // the two the protocol did not select. (The http/json exporter is not used
+    // here: Langfuse tracing depends on it, so pnpm's test runner can resolve it.)
     const diagnosticCall = warn.mock.calls.find((call) =>
       String(call[0]).includes("@opentelemetry/* packages are not installed"),
     );
     expect(diagnosticCall).toBeDefined();
     const message = String(diagnosticCall![0]);
-    expect(message).toContain("@opentelemetry/exporter-trace-otlp-http");
+    expect(message).toContain("@opentelemetry/exporter-trace-otlp-proto");
     expect(message).not.toContain("@opentelemetry/exporter-trace-otlp-grpc");
-    expect(message).not.toContain("@opentelemetry/exporter-trace-otlp-proto");
+    expect(message).not.toContain("@opentelemetry/exporter-trace-otlp-http");
   });
 
   it("emits exactly one diagnostic when the endpoint is set and packages are absent", async () => {

@@ -258,7 +258,13 @@ export function promptInjectionPreventionService(db: Db, options: {
           ...providerUsageReceipt(), inputTokens: 0, outputTokens: 0, costCents: "0.0000000", costStatus: "estimated",
           pricingProvenance: { source: "unknown", evidence: "Caller cancelled before provider dispatch" },
         } }
-      : await providerCall({ credential, model: invocation.model, prompt, signal });
+      : await providerCall({ credential, model: invocation.model, prompt, signal, trace: {
+          name: "prompt-injection.classify", companyId: context.companyId, userId: invocation.responsibleUserId,
+          tags: ["prompt-injection", context.source],
+          metadata: { invocationId: invocation.id, toolName: context.toolName, toolInvocationId: context.toolInvocationId,
+            agentId: invocation.agentId, issueId: invocation.issueId, runId: invocation.runId,
+            policyVersion: invocation.policyVersion, model: invocation.model },
+        } });
     await settle(invocation, outcome);
     signal?.throwIfAborted();
     const { inputTokens, outputTokens, costCents, costStatus } = outcome.receipt;

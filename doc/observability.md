@@ -164,6 +164,35 @@ for this workload; everything else from
   `PAPERCLIP_POSTHOG_PROJECT_TOKEN` and `PAPERCLIP_POSTHOG_BROWSER_ENABLED=1`.
   See [Cloud browser product analytics](cloud-browser-analytics.md).
 
+## Langfuse tracing of server model calls
+
+The server can send its own model calls to [Langfuse](https://langfuse.com):
+fast responses, responsibility summaries, decision models and the
+prompt-injection classifier. Agent runs (Claude Code, Codex and the other
+adapters) run in their own processes and are not covered.
+
+It is off unless an operator sets both keys. With them unset, no Langfuse
+package is imported, AI SDK telemetry stays off on every call, and nothing
+leaves the instance.
+
+| Variable | Meaning |
+| --- | --- |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Required. A project key pair. |
+| `LANGFUSE_BASE_URL` (or `LANGFUSE_HOST`) | The Langfuse address, such as `http://localhost:3000` for a local instance. Default `https://cloud.langfuse.com`. |
+| `LANGFUSE_TRACING_ENVIRONMENT` | Environment label, such as `production`. |
+| `LANGFUSE_RELEASE` | Release label. Default: the build commit, then the git commit. |
+| `PAPERCLIP_LANGFUSE_RECORD_CONTENT=false` | Send names, identifiers, tokens, cost and timing only, without prompts or completions. |
+
+Each call is its own trace, named for the feature (for example
+`fast-response.acknowledgement` or `decision.<feature>`), with the company
+in metadata, the responsible user as the Langfuse user, and the task thread as
+the session for fast responses. Prompts and completions pass through
+`redactSensitiveText` before export. Langfuse runs on an isolated tracer
+provider, so its spans never reach the OTLP collector above, and HTTP and
+database spans never reach Langfuse. Export is batched and asynchronous: an
+unreachable Langfuse never delays or fails a model call. The code is in
+`server/src/llm-tracing.ts`.
+
 ## Sentry Error Monitoring
 
 Paperclip ships with **opt-in** Sentry error monitoring for the server

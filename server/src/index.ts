@@ -95,6 +95,7 @@ import { chatCompletionDeliveryService } from "./services/chat-completion-delive
 // instrumentationReady before opening DB connections or constructing the
 // HTTP server, so trace coverage does not depend on incidental timing.
 import { instrumentationReady, shutdownInstrumentation } from "./instrumentation.js";
+import { initLlmTracing, shutdownLlmTracing } from "./llm-tracing.js";
 import { controllerInstanceLeaseEnabled, registerControllerInstanceDb, registerControllerInstanceLeaseWork,
   stopControllerInstanceLease } from "./services/controller-instance-lease.js";
 import { sentryReady, shutdownSentry, captureException } from "./sentry.js";
@@ -353,6 +354,10 @@ async function startServerWithDatabaseTeardown(
   // sentry.ts.
   await sentryReady;
   const startupConfig = isCloudManagedInstance() ? loadCloudBootstrapConfig() : loadConfig();
+  // Optional Langfuse tracing of the server's own model calls. It starts after
+  // OpenTelemetry (which owns the context manager when both are on) and after
+  // config loading has read the env files — see llm-tracing.ts.
+  await initLlmTracing();
   if ("deploymentMode" in startupConfig) {
     assertEphemeralServerConfig(startupConfig);
     ensureDecisionSigningSecret();
@@ -2507,7 +2512,9 @@ async function startServerWithDatabaseTeardown(
         return closeDatabaseClients();
       },
       stopEmbeddedPostgres,
-      shutdownInstrumentation,
+      shutdownInstrumentation: async () => {
+        await Promise.all([shutdownInstrumentation(), shutdownLlmTracing()]);
+      },
       shutdownSentry,
       log: logger,
     });

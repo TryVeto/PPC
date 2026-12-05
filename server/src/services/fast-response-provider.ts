@@ -19,6 +19,7 @@ import { priceCodexReceipt } from "./codex-pricing.js";
 import { priceAnthropicReceipt } from "./anthropic-pricing.js";
 import type { AdapterUsageCheckpoint } from "@paperclipai/adapter-utils";
 import type { DecisionProviderReceipt } from "./decision-model-provider.js";
+import { providerOutcomeTrace, traceLlmCall, type LlmTelemetryOptions, type LlmTraceContext } from "../llm-tracing.js";
 
 const SYSTEM = `Return only a brief positive acknowledgement as plain text in the assigned assistant's voice and the user's language.
 One sentence, at most two, at most 320 characters.
@@ -84,6 +85,9 @@ export function fastResponsePrompt(input: FastResponsePromptInput) {
   }
   return prompt();
 }
+const jsonOrText = (text: string): unknown => {
+  try { return JSON.parse(text); } catch { return text; }
+};
 const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 
@@ -166,15 +170,20 @@ export async function runFastResponseProvider(
     prompt: string;
     companyInstructions?: string;
     signal: AbortSignal;
+    /** Optional Langfuse trace context; ignored when Langfuse is off. */
+    trace?: LlmTraceContext;
   },
   options: { fetch?: typeof fetch } = {},
 ): Promise<FastResponseOutcome> {
+  const prompt = input.prompt.startsWith(SYSTEM + "\n\n")
+    ? input.prompt.slice(SYSTEM.length + 2)
+    : input.prompt;
   return runTextGenerationProvider({
     ...input,
+    // The trace input is the acknowledgement context (message, title, recent turns), not the fixed instructions.
+    trace: input.trace && { input: jsonOrText(prompt), ...input.trace },
     system: input.companyInstructions ? `${input.companyInstructions}${SYSTEM}` : SYSTEM,
-    prompt: input.prompt.startsWith(SYSTEM + "\n\n")
-      ? input.prompt.slice(SYSTEM.length + 2)
-      : input.prompt,
+    prompt,
     maxOutputTokens: 256,
     accept: (text, finishReason) => !(
       /^(?:\{|\[)/.test(text) ||
@@ -206,8 +215,22 @@ export async function runTextGenerationProvider(
     signal: AbortSignal;
     /** False discards the text as `invalid_output`; usage is still returned. */
     accept: (text: string, finishReason: string) => boolean;
+    /** Optional Langfuse trace context; ignored when Langfuse is off. */
+    trace?: LlmTraceContext;
   },
   options: { fetch?: typeof fetch } = {},
+): Promise<FastResponseOutcome> {
+  return traceLlmCall(input.trace, async (scope) => {
+    const outcome = await textGenerationOutcome(input, options, scope.telemetry);
+    scope.end(providerOutcomeTrace(outcome));
+    return outcome;
+  });
+}
+
+async function textGenerationOutcome(
+  input: Parameters<typeof runTextGenerationProvider>[0],
+  options: { fetch?: typeof fetch },
+  telemetry: LlmTelemetryOptions,
 ): Promise<FastResponseOutcome> {
   let receipt = fastResponseReceipt();
   try {
@@ -260,11 +283,7 @@ export async function runTextGenerationProvider(
       maxOutputTokens: input.maxOutputTokens,
       maxRetries: 0,
       abortSignal: input.signal,
-      telemetry: {
-        isEnabled: false,
-        recordInputs: false,
-        recordOutputs: false,
-      },
+      telemetry,
     });
     // Vercel normalizes token counts for the public result.
     const normalized = fastResponseReceipt(result);
