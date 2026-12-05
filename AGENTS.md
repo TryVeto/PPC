@@ -206,6 +206,10 @@ When you are asked to fix a bug, attempt to use test-driven development and prov
 4. Run the test and confirm that it passes.
 5. Verify that the fix worked: repeat the reproduction from step 1 and confirm that the error is gone.
 
+Check whether the original failure produced an automatic diagnostic. If the bug
+was silent, fix and verify that reporting gap as part of the repair. Report the
+failure with bounded, redacted context and group repeated occurrences by cause.
+
 ## 11. Pull Requests
 
 Fill in every section of [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), however you create the pull request. Do not write an ad-hoc body. See "PR Requirements" in `CONTRIBUTING.md` for the details and thinking-path examples.
