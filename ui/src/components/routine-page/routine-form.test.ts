@@ -57,12 +57,14 @@ describe("routine form saving", () => {
 });
 
 describe("routine addresses", () => {
-  it("sends old section links to the page and keeps the two sub-views", () => {
+  it("preserves old links and keeps run history separate from versions and audit", () => {
     expect(routinePath("r")).toBe("/routines/r");
     for (const section of ["overview", "triggers", "variables", "secrets", "delivery", "runs"]) {
       expect(resolveRoutineAddress({ routineId: "r", section })).toEqual({ view: "routine", redirectTo: "/routines/r" });
     }
     expect(resolveRoutineAddress({ routineId: "r" })).toEqual({ view: "routine", redirectTo: null });
+    expect(routinePath("r", "run-history")).toBe("/routines/r/run-history");
+    expect(resolveRoutineAddress({ routineId: "r", section: "run-history" })).toEqual({ view: "run-history", redirectTo: null });
     expect(resolveRoutineAddress({ routineId: "r", section: "history" })).toEqual({ view: "history", redirectTo: null });
     expect(resolveRoutineAddress({ routineId: "r", section: "activity" })).toEqual({ view: "activity", redirectTo: null });
     expect(resolveRoutineAddress({ routineId: "r", legacyTab: "history" })).toEqual({ view: "history", redirectTo: "/routines/r/history" });

@@ -71,6 +71,7 @@ export type RoutineScheduleChange = { cronExpression: string; timezone: string }
 
 export type RoutinePageProps = {
   routine: RoutineDetail;
+  viewNavigation?: ReactNode;
   agent: RoutinePageAgent | null;
   project: RoutinePageProject | null;
   responsibleUser: RoutinePerson | null;
@@ -433,6 +434,7 @@ function Instructions({
 
 export function RoutinePage({
   routine,
+  viewNavigation,
   agent,
   project,
   responsibleUser,
@@ -482,6 +484,7 @@ export function RoutinePage({
           <Repeat className="size-4" />
         </span>
         <h1 className="text-2xl font-semibold tracking-tight text-balance">{routine.title}</h1>
+        {viewNavigation}
         {routine.managedByPlugin ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />

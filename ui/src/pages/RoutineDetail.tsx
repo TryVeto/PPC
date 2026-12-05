@@ -17,6 +17,7 @@ import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { RoutineHistoryTab } from "@/components/RoutineHistoryTab";
 import { RoutineRunVariablesDialog, type RoutineRunDialogSubmitData } from "@/components/RoutineRunVariablesDialog";
 import { RoutineEditDialog, type RoutineFormDraft } from "@/components/routine-page/RoutineEditDialog";
+import { RoutineRunHistory } from "@/components/routine-page/RoutineRunHistory";
 import {
   RoutinePage,
   RoutinePageActions,
@@ -41,6 +42,7 @@ import { routineAutomationState } from "@/components/routine-page/routine-summar
 import { useRoutineFormOptions } from "@/components/routine-page/useRoutineFormOptions";
 import { useRoutineWebhookDialog } from "@/components/routine-page/useRoutineWebhookDialog";
 import { RoutineAuditActivity } from "@/pages/audit/RoutineAuditActivity";
+import { buttonVariants } from "@/components/ui/button";
 import { useBreadcrumbs } from "@/context/BreadcrumbContext";
 import { useCompany } from "@/context/CompanyContext";
 import { useSidebar } from "@/context/SidebarContext";
@@ -50,7 +52,13 @@ import { configurationWarningMessages } from "@/lib/configuration-warnings";
 import { createIssueDetailLocationState } from "@/lib/issueDetailBreadcrumb";
 import { useResolvedViewerId } from "@/hooks/useResolvedViewerId";
 import { queryKeys } from "@/lib/queryKeys";
-import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "@/lib/router";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "@/lib/router";
+
+const subpageTitles = {
+  "run-history": "Run history",
+  history: "Version history",
+  activity: "Audit log",
+};
 
 /** Tasks shown per History page; "Load more" fetches the next page. */
 export const ROUTINE_HISTORY_PAGE_SIZE = 20;
@@ -59,7 +67,7 @@ export function routineHistoryQueryKey(companyId: string, routineId: string) {
   return [...queryKeys.issues.list(companyId), "routine", routineId, "history"] as const;
 }
 
-/** `/routines/:routineId` and its two sub-views; every older section address redirects here. */
+/** `/routines/:routineId` and its named sub-views. */
 export function RoutineDetail() {
   const { routineId, section } = useParams<{ routineId: string; section?: string }>();
   const [searchParams] = useSearchParams();
@@ -407,7 +415,7 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
         : [
             { label: "Routines", href: "/routines" },
             { label: routineTitle, href: routinePath(routineId) },
-            { label: view === "history" ? "Version history" : "Audit log" },
+            { label: subpageTitles[view] },
           ],
     );
   }, [routineId, routineTitle, setBreadcrumbs, view]);
@@ -520,11 +528,29 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
     <RoutineWebhookDialog {...webhook.dialogProps} routineTitle={routine.title} routineActive={routineActive} />
   );
   const descriptionDocument = routine.descriptionDocument;
+  const viewNavigation = (
+    <nav aria-label="Loop views" className="flex w-fit gap-1">
+      {([
+        ["routine", "Overview"],
+        ["run-history", "Run history"],
+      ] as const).map(([target, label]) => (
+        <Link
+          key={target}
+          to={routinePath(routine.id, target)}
+          aria-current={view === target ? "page" : undefined}
+          className={buttonVariants({ size: "sm", variant: view === target ? "secondary" : "ghost" })}
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
 
   const page =
     view === "routine" ? (
       <RoutinePage
         routine={routine}
+        viewNavigation={viewNavigation}
         agent={agent}
         project={project}
         responsibleUser={responsibleUser}
@@ -593,10 +619,18 @@ function RoutineDetailPage({ companyId, routineId, view }: { companyId: string; 
     ) : (
       <RoutineSubpage
         routineTitle={routine.title}
-        title={view === "history" ? "Version history" : "Audit log"}
+        title={subpageTitles[view]}
         onBack={() => navigate(routinePath(routine.id))}
       >
-        {view === "history" ? (
+        {view === "run-history" ? (
+          <>
+            {viewNavigation}
+            <RoutineRunHistory
+              routineId={routine.id}
+              issueLinkState={createIssueDetailLocationState(routine.title, routinePath(routine.id, view), "issues")}
+            />
+          </>
+        ) : view === "history" ? (
           <RoutineHistoryTab
             routine={routine}
             isEditDirty={false}

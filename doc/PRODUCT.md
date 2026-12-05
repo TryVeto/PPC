@@ -258,6 +258,12 @@ Existing tasks keep their responsibility. Manual runs use the person who starts
 them. Agents cannot transfer routine responsibility.
 
 The Routines list shows the agent and responsible user in adjacent columns.
+
+Loop Detail's **Run history** shows up to 200 recent trigger attempts, including
+attempts that did not create a task. Search by task, trigger, status, or failure
+reason. Expand a run to see its trigger, elapsed time when finished, and linked
+task or failure reason when available. The overview's task list and the separate
+**Version history** and **Audit log** views still serve their existing purposes.
 People can choose project, agent, responsible user, last run, and enabled columns.
 Search, sort, group, and project, agent, enabled, responsible user, and source
 filters are saved in the URL when changed. A shared filter URL takes precedence
