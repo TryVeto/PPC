@@ -555,6 +555,10 @@ hide that sidebar. The command palette keeps Sessions and the secondary pages
 available. Channel stars in this layout are saved in the current browser for the
 signed-in person and company.
 
+Use **Mark all as read** in the Sessions toolbar to clear your unread sessions
+in this organization, including archived sessions and sessions outside the
+current filter. Requests that still need a decision or approval stay open.
+
 Open channel threads, tasks, sessions, and files beside the conversation. The
 channel URL keeps the open panes and the selected pane, including through
 reload and Back. On a phone, use Back to return to the conversation. Use
