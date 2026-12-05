@@ -198,8 +198,61 @@ describe("slow warnings", () => {
       level: "warning",
       fingerprint: ["slow-api-request", "GET", "/api/companies/:id"],
       tags: { event_kind: "slow_api_request", http_method: "GET", route_pattern: "/api/companies/:id" },
-      contexts: { slow_api_request: { total_ms: 5_001 } },
+      contexts: { slow_api_request: { total_ms: 5_001, outcome: "finished" } },
     });
+  });
+
+  it.each([
+    { suffix: "/companies/private-company", outcome: "pending", elapsed: 30_000, pattern: "/api/companies/:id", count: 1 },
+    { suffix: "/companies/private-company", outcome: "closed", elapsed: 6_000, pattern: "/api/companies/:id", count: 1 },
+    { suffix: "/before-routing/private-company", outcome: "pending", elapsed: 30_000, pattern: "/api/[unmatched]", count: 1 },
+    { suffix: "/companies/private-company", outcome: "closed", elapsed: 1_000, pattern: "/api/companies/:id", count: 0 },
+    { suffix: "/heartbeat-runs/private-run/log", outcome: "pending", elapsed: 30_000, pattern: "", count: 0 },
+    { suffix: "/custom-stream", outcome: "pending", elapsed: 30_000, pattern: "", count: 0 },
+  ])("reports $outcome requests safely: $suffix at $elapsed ms", async ({ suffix, outcome, elapsed, pattern, count }) => {
+    const { sdk } = await enableSentry();
+    const { slowApiRequest } = await import("../middleware/slow-api-request.js");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    const entered = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    const hold: express.RequestHandler = (_req, res) => {
+      res.once("close", closed.resolve);
+      entered.resolve();
+    };
+    const app = express();
+    const api = express.Router();
+    const companies = express.Router();
+    app.use("/api", slowApiRequest);
+    app.use("/api/before-routing", hold);
+    app.use("/api", api);
+    api.use("/companies", companies);
+    companies.get("/:id", hold);
+    api.get("/heartbeat-runs/:runId/log", hold);
+    api.get("/custom-stream", (_req, res, next) => {
+      res.type("text/event-stream").flushHeaders();
+      next();
+    }, hold);
+
+    const client = request(app).get(`/api${suffix}?token=private-query`).end(() => {});
+    try {
+      await entered.promise;
+      now.mockReturnValue(elapsed);
+      await vi.advanceTimersByTimeAsync(elapsed);
+      if (outcome === "pending") expect(sdk.captureMessage).toHaveBeenCalledTimes(count);
+    } finally {
+      client.abort();
+      await closed.promise;
+    }
+    expect(sdk.captureMessage).toHaveBeenCalledTimes(count);
+    if (count) {
+      expect(sdk.captureMessage).toHaveBeenCalledExactlyOnceWith(`Slow API request: GET ${pattern}`, {
+        level: "warning",
+        fingerprint: ["slow-api-request", "GET", pattern],
+        tags: { event_kind: "slow_api_request", http_method: "GET", route_pattern: pattern },
+        contexts: { slow_api_request: { total_ms: elapsed, outcome } },
+      });
+    }
   });
 
   it("does not capture slow warnings without a DSN", async () => {
