@@ -264,6 +264,15 @@ export function responsibilitySummaryModelGenerator(db: Db, options: { provider?
           system: request.system, prompt: request.prompt, maxOutputTokens: request.maxOutputTokens, signal: request.signal,
           // A paragraph cut off at the token limit is not usable; the summaries module checks the rest.
           accept: (_text, finishReason) => finishReason !== "length",
+          trace: {
+            name: `responsibility-summary.${request.feature}`, companyId, userId,
+            tags: ["responsibility-summary", request.feature],
+            metadata: {
+              invocationId: invocation.id, responsibilityId: request.subject.responsibilityId, ownerUserId: request.subject.ownerUserId,
+              promptVersion: String(request.promptVersion), provider: invocation.provider, model: invocation.model,
+            },
+            input: request.prompt,
+          },
         });
       } catch {
         // The provider maps its failures to codes; anything else leaves the charge unknown.

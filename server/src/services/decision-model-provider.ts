@@ -3,6 +3,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { experimental_decide as decide, type Experimental_DecisionModel } from "ai";
 import { centsToUnits, unitsToCents, type DecisionAnswer, type DecisionProvider, type DecisionRequest } from "@paperclipai/shared";
+import { providerOutcomeTrace, traceLlmCall, type LlmTraceContext } from "../llm-tracing.js";
 
 export interface DecisionProviderReceipt {
   inputTokens: number | null; outputTokens: number | null; providerRequestId: string | null;
@@ -121,7 +122,30 @@ async function runTypesafeDecision(input: {
 }
 export async function runDecisionProvider(input: {
   provider: DecisionProvider; model: string; apiKey: string; request: DecisionRequest; signal: AbortSignal;
+  /** Optional Langfuse trace context; ignored when Langfuse is off. */
+  trace?: LlmTraceContext;
 }, options: { fetch?: typeof fetch } = {}): Promise<DecisionProviderOutcome> {
+  // `experimental_decide` and TypeSafe emit no AI SDK telemetry events, so the
+  // provider call is recorded as one Langfuse generation by hand.
+  return traceLlmCall(input.trace && { input: input.request, ...input.trace }, async (scope) => {
+    const outcome = await scope.generation(`${input.provider}.decide`, () => decisionOutcome(input, options), (result) => ({
+      model: input.model,
+      input: input.request,
+      output: result.answers ?? null,
+      usageDetails: {
+        ...(result.receipt.inputTokens !== null ? { input: result.receipt.inputTokens } : {}),
+        ...(result.receipt.outputTokens !== null ? { output: result.receipt.outputTokens } : {}),
+      },
+      ...(result.receipt.costCents !== null && result.receipt.costStatus !== "unpriced"
+        ? { costDetails: { total: Number(result.receipt.costCents) / 100 } } : {}),
+      ...(result.errorCode ? { level: result.errorCode === "refused" ? "WARNING" as const : "ERROR" as const, statusMessage: result.errorCode } : {}),
+      metadata: { provider: input.provider, costStatus: result.receipt.costStatus, providerRequestId: result.receipt.providerRequestId },
+    }));
+    scope.end(providerOutcomeTrace(outcome, outcome.answers ?? null));
+    return outcome;
+  });
+}
+async function decisionOutcome(input: Parameters<typeof runDecisionProvider>[0], options: { fetch?: typeof fetch }): Promise<DecisionProviderOutcome> {
   if (input.provider === "typesafe") return runTypesafeDecision(input, options.fetch ?? fetch);
   const native = input.provider === "openai"
     ? createOpenAI({ apiKey: input.apiKey, fetch: options.fetch }).decisionModel(input.model)

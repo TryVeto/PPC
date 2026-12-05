@@ -974,6 +974,18 @@ export function fastResponseService(
         prompt,
         companyInstructions: await companyInstructionsLayer(request.companyId),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        trace: {
+          name: "fast-response.acknowledgement",
+          companyId: request.companyId,
+          userId: request.responsibleUserId,
+          // One Langfuse session per task thread or chat conversation.
+          sessionId: request.issueId ?? request.conversationId,
+          tags: ["fast-response", request.endpointId ? "external-chat" : "task-thread"],
+          metadata: {
+            fastResponseRequestId: request.id, issueId: request.issueId, projectId: request.projectId,
+            agentId: request.agentId, provider: admitted.provider, model: admitted.model,
+          },
+        },
       });
     } catch {
       outcome = {
