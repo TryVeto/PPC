@@ -13,7 +13,8 @@ const worker = readFileSync(new URL("../../ui/public/sw.js", import.meta.url), "
 test.use({ serviceWorkers: "allow" });
 
 test.describe("browser bootstrap recovery", () => {
-  let mode: "ready" | "failed" | "pending" | "throws";
+  let mode: "ready" | "failed" | "pending" | "throws" | "transient";
+  let documentRequests: number;
   let pending: ServerResponse[];
   let baseURL: string;
   let server: ReturnType<typeof createServer>;
@@ -22,6 +23,7 @@ test.describe("browser bootstrap recovery", () => {
   test.beforeEach(async () => {
     mode = "ready";
     pending = [];
+    documentRequests = 0;
     server = createServer((request, response) => {
       const pathname = new URL(request.url!, "http://localhost").pathname;
       if (pathname === "/sw.js") {
@@ -35,11 +37,13 @@ test.describe("browser bootstrap recovery", () => {
           pending.push(response);
           return;
         }
-        response.writeHead(mode === "failed" ? 503 : 200, {
+        const failed = mode === "failed" || (mode === "transient" && documentRequests === 1);
+        response.writeHead(failed ? 503 : 200, {
           "Content-Type": "text/javascript", "Cache-Control": "no-store",
         });
         response.end(mode === "throws" ? 'throw new Error("startup fixture failure")' : readyModule);
       } else if (pathname === "/tasks/reload") {
+        documentRequests += 1;
         response.writeHead(200, { "Content-Type": "text/html" });
         response.end(html);
       } else {
@@ -57,6 +61,21 @@ test.describe("browser bootstrap recovery", () => {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   });
 
+  test("a transient startup failure reloads the same task automatically", async ({ page }) => {
+    mode = "transient";
+    const taskUrl = `${baseURL}/tasks/reload?view=activity#comment`;
+    await page.goto(taskUrl, { waitUntil: "commit" });
+    await expect(page.getByRole("main")).toHaveText("Task ready");
+    await expect(page).toHaveURL(taskUrl);
+    expect(documentRequests).toBe(2);
+
+    // A successful mount gives the next visit a fresh retry.
+    documentRequests = 0;
+    await page.reload({ waitUntil: "commit" });
+    await expect(page.getByRole("main")).toHaveText("Task ready");
+    expect(documentRequests).toBe(2);
+  });
+
   for (const controlled of [false, true]) {
     test(`failed dependency offers a working retry (${controlled ? "service worker controlled" : "first visit"})`, async ({ page }) => {
       if (controlled) {
@@ -67,10 +86,12 @@ test.describe("browser bootstrap recovery", () => {
         });
         await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
       }
+      const requestsBeforeFailure = documentRequests;
       mode = "failed";
       await page.goto(`${baseURL}/tasks/reload`);
       await expect(page.getByRole("heading", { name: "Paperclip couldn’t start" })).toBeVisible();
       expect(await page.locator("#root").evaluate(root => root.childElementCount)).toBe(0);
+      expect(documentRequests - requestsBeforeFailure).toBe(2);
       mode = "ready";
       await page.getByRole("button", { name: "Reload page" }).click();
       await expect(page.getByRole("main")).toHaveText("Task ready");
