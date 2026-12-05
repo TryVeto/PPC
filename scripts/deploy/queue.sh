@@ -18,9 +18,10 @@ store() {
 }
 
 pending() {
-  local request
+  local request name
   for request in "$queue"/requests/*.json; do
-    if [[ -f "$request" && ! -f "$queue/done/${request##*/}" ]]; then
+    name=${request##*/}
+    if [[ -f "$request" && ! -f "$queue/done/$name" && ! -f "$queue/bad/${name%.json}" ]]; then
       printf '%s\n' "$request"
     fi
   done
