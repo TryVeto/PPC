@@ -68,6 +68,7 @@ Messages waiting for the current reply can be canceled while they are queued.
 If a run ends without an answer, the chat shows a stopped notice with links to
 retry the original request or open the run. Chat synchronization retries in
 the background and shows one notice when failures persist.
+In the Agent Chat composer, `/` opens commands and `$` opens the skill picker.
 
 The Agents chat list shows live work, idle, error, and paused states alongside
 unread message counts. The open chat names the agent and links to its current
