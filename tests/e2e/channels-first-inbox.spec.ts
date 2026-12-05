@@ -8,6 +8,107 @@ const origin = "https://channels-first.test";
 const dist = process.env.CHANNELS_FIRST_UI_DIST ?? path.resolve(import.meta.dirname, "../../server/ui-dist");
 test.use({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block", trace: "retain-on-failure" });
 
+test("regular Inbox uses task review verdicts and preserves the task fallback", async ({ page, context }) => {
+  const userId = "fixture-board";
+  const now = "2026-12-01T12:00:00Z";
+  const company = { id: "dcda3579-4032-4cfd-b0e2-5420210dc423", name: "Review fixture", issuePrefix: "REV",
+    status: "active", createdAt: now, updatedAt: now };
+  const inbox = `${origin}/REV/inbox/mine`;
+  const cases = [
+    { title: "Release brief", policy: "human_only", owner: userId, obligationKey: null },
+    { title: "Draft handoff", policy: "anyone", owner: userId, obligationKey: null },
+    { title: "Task with a linked approval", policy: "anyone", owner: userId, obligationKey: "approval:linked" },
+    { title: "Task with a restricted policy", policy: "not_creator", owner: userId, obligationKey: null },
+    { title: "Task assigned to someone else", policy: "anyone", owner: "other-reviewer", obligationKey: null },
+  ];
+  const rows = cases.map(({ title, policy, owner, obligationKey }, index) => {
+    const issueId = `a41dd13a-b210-464b-9be3-9c2b021aca1${index}`;
+    const identifier = `REV-${index + 1}`;
+    return {
+      id: `review-${index}`, companyId: company.id, sourceKind: "review", inlineResolvable: false, severity: "medium",
+      createdAt: now, activityAt: now, updatedAt: now, closeModes: ["archive", "snooze"], obligationKey,
+      audience: { kind: "user", userId: owner, reason: index === 1 ? "assignee" : "reviewer" },
+      subject: { id: issueId, companyId: company.id, title, kind: "issue", identifier,
+        status: "in_review", href: `/REV/issues/${identifier}`, metadata: { reviewPolicy: policy, assigneeUserId: owner } },
+      whyNow: "The task is ready for review.",
+    } satisfies Partial<AttentionItem>;
+  });
+  const writes: Array<{ id: string; body: unknown }> = [];
+  const completed = new Set<string>();
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    const { origin: requestOrigin, pathname, searchParams } = new URL(request.url());
+    if (requestOrigin !== origin) return route.abort();
+    if (!pathname.startsWith("/api/")) {
+      const file = path.join(dist, pathname);
+      return route.fulfill({ path: (await stat(file).catch(() => null))?.isFile() ? file : path.join(dist, "index.html") });
+    }
+    const respond = (json: unknown) => route.fulfill({ json });
+    if (pathname === "/api/health") return respond({ status: "ok", deploymentMode: "local_trusted", authReady: true });
+    if (pathname === "/api/auth/get-session") return respond({ session: { id: "fixture-session", userId },
+      user: { id: userId, email: null, name: "Reviewer", image: null }, sentryDsn: null });
+    if (pathname === "/api/companies") return respond([company]);
+    if (pathname === `/api/companies/${company.id}`) return respond(company);
+    if (pathname === "/api/cli-auth/me") return respond({ userId, role: "admin", companies: [company] });
+    if (pathname === "/api/workspace-preferences/me") return respond({ userId, coordinatorWorkspaceEnabled: true });
+    if (pathname.startsWith("/api/instance/settings")) return respond({});
+    if (pathname.endsWith("/attention")) {
+      const items = searchParams.get("view") === "archived" ? [] : rows.filter((row) => !completed.has(row.id));
+      return respond({ companyId: company.id, items, receipts: [], totalCount: items.length, deskBadgeCount: items.length });
+    }
+    if (pathname.endsWith("/inbox/mine")) return respond({ userId, issues: [] });
+    if (request.method() === "PATCH") {
+      const row = rows.find((entry) => pathname === `/api/issues/${entry.subject.id}`);
+      if (!row) return route.fulfill({ status: 404, json: { error: "Unexpected task" } });
+      const body = request.postDataJSON();
+      writes.push({ id: row.id, body });
+      if (writes.length === 1) return route.fulfill({ status: 403, json: { code: "review_policy_denied", error: "Review verdict denied" } });
+      completed.add(row.id);
+      return respond({
+        ...row.subject,
+        status: body.status,
+        comment: { id: "04e465b2-2b15-4263-8338-0db3db25af19", issueId: row.subject.id, body: body.comment },
+      });
+    }
+    if (request.method() !== "GET") return route.fulfill({ status: 405, json: { error: "Unexpected write" } });
+    return respond([]);
+  });
+
+  await page.goto(inbox);
+  await expect(page.getByRole("region", { name: "Pending requests" })).toHaveCount(0);
+  const openReview = (title: string) => page.getByText(`Review “${title}”`, { exact: true }).click({ timeout: 10_000 });
+  await openReview(cases[0]!.title);
+  await expect(page.getByRole("button", { name: "Request changes", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("inbox-thread-view").getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("This thread is closed")).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to the Inbox" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openReview(cases[1]!.title);
+  await page.getByRole("textbox", { name: "Review note" }).fill("  Include the validation results.  ");
+  await page.getByRole("button", { name: "Request changes", exact: true }).click();
+  await expect(page.getByText("This thread is closed")).toBeVisible();
+  expect(writes).toEqual([
+    { id: "review-0", body: { status: "done", comment: "Approved." } },
+    { id: "review-0", body: { status: "done", comment: "Approved." } },
+    { id: "review-1", body: { status: "in_progress", comment: "Include the validation results." } },
+  ]);
+
+  for (const entry of cases.slice(2)) {
+    await page.getByRole("button", { name: /^Back to (?:the )?inbox$/i }).click();
+    await openReview(entry.title);
+    await expect(page.getByRole("button", { name: "Open task", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Request changes", exact: true })).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Open task", exact: true }).first().press("Enter");
+  await expect(page).toHaveURL(/\/REV\/issues\/REV-5$/);
+  expect(writes).toHaveLength(3);
+});
+
 test("channels-first Inbox groups matching requests and keeps legacy totals and resolution flows", async ({ page, context }) => {
   const userId = "fixture-board";
   const now = "2026-12-01T12:00:00Z";

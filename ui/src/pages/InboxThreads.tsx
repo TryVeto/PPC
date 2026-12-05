@@ -331,6 +331,7 @@ export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolea
               agentMap={agentMap}
               userLabelMap={userLabelMap}
               currentUserId={userId}
+              showTaskReviewActions={!channelsFirst}
               onOpen={(href) => navigate(href)}
               onResolved={() => advanceFrom(current)}
             />

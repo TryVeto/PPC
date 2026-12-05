@@ -547,6 +547,10 @@ The Channels sidebar opens existing agent chats. Its presence dots use the agent
 
 Use **Also send to #channel** when a reply belongs in the channel timeline. The timeline shows the reply with a link to its place in the thread.
 
+In the regular thread Inbox, open a task review assigned to you to approve it
+or request changes when the review supports those actions. Use **Open task**
+for review policies that require a decision on the task.
+
 **Channels-first layout** in Settings → Experimental is off by default and applies
 to the current browser. It opens the workspace in Channels, moves Overview’s
 entry point to Inbox, and gives each section a collapsible sidebar beside the
