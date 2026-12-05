@@ -111,7 +111,7 @@ import {
   releaseMaterializedNativeRuntimeSkills,
 } from "../drivers/runtime-context-materializer.js";
 import { resolvePackagedRunnerBinary, resolvePackagedRunnerBinaryAsync } from "./runner-binary.js";
-import { RUNNERD_CANONICAL_ITEM, RUNNERD_RUN_TERMINAL, RUNNERD_RUNTIME_ACTIVITY } from "../drivers/codex/codex-driver-values.js";
+import { RUNNERD_CANONICAL_ITEM, RUNNERD_CODEX_TERMINAL_FALLBACK, RUNNERD_RUN_TERMINAL, RUNNERD_RUNTIME_ACTIVITY } from "../drivers/codex/codex-driver-values.js";
 import { crashPoint } from "../crash-point.js";
 import { isTerminalOperation, settleEarlierToolCalls, staleTerminalCallResult } from "./terminal-call-freshness.js";
 
@@ -2436,8 +2436,10 @@ export function rehydrateRunnerdResultNotification(
   openedThreadId: string,
   activeTurnId: string,
   itemId: string,
+  codexTerminalFallback = false,
 ): Record<string, unknown> {
   return {
+    ...(codexTerminalFallback ? { [RUNNERD_CODEX_TERMINAL_FALLBACK]: true } : {}),
     threadId: openedThreadId,
     // The durable controller turn belongs to the runner envelope, while a
     // protocol facade may expose a different provider-native turn. The result
@@ -4725,7 +4727,12 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
             // runner's authoritative result with the exact retained turn,
             // rather than launching work again just to obtain a disposition.
             const id = `runner-result-${event.sourceSeq}`;
-            semanticResultItem = { turnId: observedTurn, item: { id, type: "agentMessage", text: JSON.stringify(payload) } };
+            semanticResultItem = { turnId: observedTurn, item: {
+              id, type: "agentMessage", text: JSON.stringify(payload),
+              ...((this.options.provider ?? "codex") === "codex"
+                ? { [RUNNERD_CODEX_TERMINAL_FALLBACK]: true }
+                : {}),
+            } };
           }
           if (event.eventType !== "item.completed" || observedTurn !== params.turnId) continue;
           const item = record(rehydrateRunnerdItemNotification(payload, this.#threadId, observedTurn).item);
@@ -8856,6 +8863,9 @@ class DurablePrpCodexTransport implements CodexAppServerTransport {
                   typeof event.envelope.itemId === "string"
                     ? event.envelope.itemId
                     : "semantic-result",
+                  // Codex runnerd reserves proxy result notifications for other
+                  // providers. Its canonical proposal here is a terminal fallback.
+                  event.eventType === "run.result.proposed" && (this.options.provider ?? "codex") === "codex",
                 )
             : method === "thread/goal/updated" ||
                 method === "thread/goal/cleared"

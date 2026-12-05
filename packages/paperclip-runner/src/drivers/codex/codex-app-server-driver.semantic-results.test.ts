@@ -43,7 +43,7 @@ import {
   type PrpEvent,
   type PrpStructuredRunResult,
 } from "./codex-app-server-driver.test-support.js";
-import { RUNNERD_CANONICAL_ITEM } from "./codex-driver-values.js";
+import { RUNNERD_CODEX_TERMINAL_FALLBACK, RUNNERD_CANONICAL_ITEM } from "./codex-driver-values.js";
 
 describe("Codex app-server Codex driver", () => {
   it.each([
@@ -842,7 +842,7 @@ describe("Codex app-server Codex driver", () => {
     ).toBe(false);
   });
 
-  it("normalizes finish and block tools into one canonical result contract", async () => {
+  it.each(["no fallback", "runner fallback", "terminal replay of runner fallback", "conflicting notification"] as const)("preserves a tool-committed blocker with %s", async (scenario) => {
     const transport = new FakeCodexTransport();
     const session = await makeDriver([transport]).openSession({
       runId: "run-tools",
@@ -899,11 +899,44 @@ describe("Codex app-server Codex driver", () => {
     expect(await transport.invoke({ ...request, id: 11 })).toMatchObject({
       success: true,
     });
+    if (scenario === "runner fallback" || scenario === "conflicting notification") {
+      transport.push("paperclip/runResult", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "semantic-result",
+        result,
+        ...(scenario === "runner fallback"
+          ? { [RUNNERD_CODEX_TERMINAL_FALLBACK]: true }
+          : {}),
+      });
+    }
     transport.push("turn/completed", {
       threadId: "thread-1",
-      turn: { id: "turn-1", status: "completed", items: [] },
+      turn: {
+        id: "turn-1",
+        status: "completed",
+        items: scenario === "terminal replay of runner fallback" ? [
+          {
+            [RUNNERD_CANONICAL_ITEM]: true,
+            id: "older-assistant-message",
+            type: "agentMessage",
+            text: JSON.stringify(result),
+          },
+          {
+            [RUNNERD_CODEX_TERMINAL_FALLBACK]: true,
+            id: "runner-result-1",
+            type: "agentMessage",
+            text: JSON.stringify(blocked),
+          },
+        ] : [],
+      },
     });
     const events = await collectUntilTerminal(session.events());
+    expect(events.some((event) => event.eventType === "session.failed"))
+      .toBe(scenario === "conflicting notification");
+    expect(events.some((event) => event.eventType === "turn.completed"))
+      .toBe(scenario !== "conflicting notification");
+    expect((await session.snapshot()).semanticResult?.result).toEqual(blocked);
     expect(
       events.filter((event) => event.eventType === "run.result.proposed"),
     ).toHaveLength(1);
