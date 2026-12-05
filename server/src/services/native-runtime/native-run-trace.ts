@@ -16,7 +16,7 @@ import {
   type SpeedBudgetBreach,
   type SpeedBudgetStart,
 } from "./native-speed-budgets.js";
-import { noteRunStartupStep } from "../run-startup-stage.js";
+import { beginTimedRunStartupStep, noteRunStartupStep } from "../run-startup-stage.js";
 
 export const NATIVE_RUN_SPAN_EVENT_TYPE = "run.performance.span";
 export const NATIVE_RUN_TRACE_SCHEMA_VERSION = 3;
@@ -199,6 +199,7 @@ interface NativeRunSpanScopeState extends NativeRunSpanScope {
   attributes: Record<string, string | number | boolean>;
   ended: boolean;
   persistRunLog: boolean;
+  finishStartupStep?: () => void;
 }
 
 const NOOP_SPAN: SpanHandle = {
@@ -461,10 +462,15 @@ export function createNativeRunTrace(input: {
       attributes?: Record<string, string | number | boolean>;
       /** False only when an existing durable diagnostic batch already contains the measurements. */
       persistRunLog?: boolean;
+      historical?: boolean;
     } = {},
   ): NativeRunSpanScope => {
     const startedAtMs = finiteMs(options.startedAtMs ?? Date.now());
-    try { noteRunStartupStep(input.runId, name); } catch { /* Status display never fails the trace. */ }
+    let finishStartupStep: (() => void) | undefined;
+    try {
+      if (options.historical) noteRunStartupStep(input.runId, name);
+      else finishStartupStep = beginTimedRunStartupStep(input.runId, name, startedAtMs);
+    } catch { /* Status display never fails the trace. */ }
     if (name === PROVIDER_SESSION_LOAD_SPAN) {
       providerLoadStartsMs.push(startedAtMs);
       // The measurement can arrive before its provider span is recorded; judge now.
@@ -509,6 +515,7 @@ export function createNativeRunTrace(input: {
       attributes,
       ended: false,
       persistRunLog: options.persistRunLog !== false,
+      finishStartupStep,
     };
     scopes.add(state);
     openScopes.add(state);
@@ -547,6 +554,7 @@ export function createNativeRunTrace(input: {
     if (state.ended) return;
     state.ended = true;
     openScopes.delete(state);
+    state.finishStartupStep?.();
     const endedAtMs = Math.max(
       state.startedAtMs,
       finiteMs(options.endedAtMs ?? Date.now()),
@@ -616,6 +624,7 @@ export function createNativeRunTrace(input: {
       startedAtMs: span.startedAtMs,
       attributes: span.attributes,
       persistRunLog: options.persistRunLog,
+      historical: true,
     });
     await end(scope, {
       endedAtMs: span.endedAtMs,

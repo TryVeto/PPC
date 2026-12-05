@@ -1,5 +1,10 @@
 # Observability
 
+An in-flight slow-start warning can name the current native startup operation
+and how long it has been running. After the operation finishes, use the saved
+run timing spans for the full breakdown; the warning captures only the step
+active when the threshold elapsed.
+
 This document covers how an operator turns on the two opt-in observability
 paths, OpenTelemetry traces and Sentry error monitoring, and what Sentry events
 may contain. See the

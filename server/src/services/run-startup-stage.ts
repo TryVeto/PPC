@@ -33,6 +33,14 @@ const STARTUP_END_STEPS: ReadonlySet<string> = new Set([
   "task.time_to_first_agent_activity",
 ]);
 
+// These live measurements refine a native startup warning without changing
+// the board stage. Historical measurements are never active steps.
+const RUNNER_STARTUP_DETAILS: ReadonlySet<string> = new Set([
+  "runner.runtime.stage",
+  "runner.process.launch",
+  "provider.session.load",
+]);
+
 const STAGE_ORDER = new Map(RUN_STARTUP_STAGES.map((stage, index) => [stage, index]));
 
 /** Bounds a store that a crashed executor might never clear. */
@@ -129,7 +137,9 @@ export function noteRunStartupStep(runId: string, stepName: string) {
 export function beginTimedRunStartupStep(runId: string, name: string, startedAtMs: number) {
   noteRunStartupStep(runId, name);
   const entry = entriesByRunId.get(runId);
-  if (!entry?.stage || !runStartupStageForStep(name)) return undefined;
+  if (!entry?.stage) return undefined;
+  const nativeStartupDetail = entry.stage === "starting_agent" && RUNNER_STARTUP_DETAILS.has(name);
+  if (!runStartupStageForStep(name) && !nativeStartupDetail) return undefined;
   const step = { name, startedAtMs };
   entry.activeSteps.add(step);
   return () => { entry.activeSteps.delete(step); };
