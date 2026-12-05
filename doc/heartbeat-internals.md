@@ -2,6 +2,15 @@
 
 Module map and behavior notes for the heartbeat service and the server's background workers. The rules are in [Heartbeat execution boundaries](../rules/heartbeat-execution-boundaries.mdc).
 
+## Provider usage limit compatibility
+
+An older Claude ACP Runner can return an unclassified settled turn failure
+with a named account allowance and its reset time. The controller keeps the
+reported reset and applies the normal usage-limit wait, including when it reads
+the saved terminal after a restart. Context, turn, and configured budget limits
+do not qualify. The existing Retry checks still require an accountable user and
+preserve task ownership, approvals, budgets, and stop proof.
+
 ## Agent status recovery
 
 Lifecycle verification stops automatic attempts after missing authentication,

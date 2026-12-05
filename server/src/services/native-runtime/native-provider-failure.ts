@@ -1,4 +1,5 @@
 import type { PrpEvent, PrpTerminalState } from "../../vendor/paperclip-runner/index.js";
+import { ACPX_SESSION_LIMIT, parseProviderQuotaClockReset } from "../../vendor/paperclip-runner/index.js";
 import { antigravityModelRefusalMessage, readProviderFailure, type AntigravityAuthRoute, type ProviderFailure } from "@paperclipai/shared";
 
 /** The runner driver's provider code for a model Google refused for the connection. */
@@ -30,16 +31,41 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
+const ACP_TERMINAL_LIMIT_MESSAGE = "ACP agent reported a terminal limit failure.";
+const CLAUDE_ALLOWANCE_RESET = /^you['’]ve hit your (?:5-hour|(?:opus )?weekly) limit · resets [^\r\n]+$/i;
+
+/** Older ACP Runners shipped Claude's allowance title in an unclassified turn failure. */
+export function readNativeTurnProviderFailure(payload: unknown, observedAt: Date | undefined): ProviderFailure | null {
+  const turn = record(payload);
+  const error = record(turn.error);
+  const failure = readProviderFailure(error.providerFailure);
+  if (turn.status !== "failed" || turn.providerTerminalObserved === false ||
+      !observedAt || !Number.isFinite(observedAt.getTime()) ||
+      error.code !== "RUNTIME" || error.message !== ACP_TERMINAL_LIMIT_MESSAGE ||
+      failure?.phase !== "turn" || failure.provider !== "anthropic" || failure.category !== "unknown" ||
+      failure.retryability !== "unknown" || failure.providerCode !== undefined) return failure;
+  const prefix = `${ACP_TERMINAL_LIMIT_MESSAGE}\n`;
+  const title = failure.message.slice(prefix.length);
+  if (!failure.message.startsWith(prefix) || !CLAUDE_ALLOWANCE_RESET.test(title)) return failure;
+  const reset = parseProviderQuotaClockReset(title, observedAt);
+  if (!reset || reset <= observedAt) return failure;
+  return {
+    schema: failure.schema, provider: failure.provider, phase: failure.phase,
+    category: "quota_exhausted", retryability: "requires_action",
+    providerCode: ACPX_SESSION_LIMIT, message: ACP_TERMINAL_LIMIT_MESSAGE, retryAt: reset.toISOString(),
+  };
+}
+
 /** Classify only a committed provider terminal, never model prose or tool output. */
 export function nativeProviderUsageLimitFromEvent(
-  event: Pick<PrpEvent, "sourceKind" | "eventType" | "payload">,
+  event: Pick<PrpEvent, "sourceKind" | "eventType" | "payload"> & Partial<Pick<PrpEvent, "emittedAt">>,
 ): boolean {
   const payload = record(event.payload);
   if (event.sourceKind !== "runner" || event.eventType !== "turn.failed" || payload.status !== "failed") return false;
   const error = record(payload.error);
   if (error.codexErrorInfo === "usageLimitExceeded") return true;
   // ACP harnesses type the same exhausted allowance as a provider failure.
-  const category = readProviderFailure(error.providerFailure)?.category;
+  const category = readNativeTurnProviderFailure(payload, event.emittedAt ? new Date(event.emittedAt) : undefined)?.category;
   return category === "quota_exhausted" || category === "rate_limit";
 }
 
@@ -274,7 +300,7 @@ export function createNativeProviderFailureObservation(
     observe(event: PrpEvent) {
       if (event.sourceKind === "runner" && event.eventType === "turn.failed" && event.turnId
         && event.payload.status === "failed") {
-        const failure = readProviderFailure(record(event.payload.error).providerFailure);
+        const failure = readNativeTurnProviderFailure(event.payload, new Date(event.emittedAt));
         if (failure && !providerFailures.has(event.turnId)) providerFailures.set(event.turnId, failure);
         // Antigravity's owned patch types Google's 503 as a transient overload:
         // it takes the same bounded capacity retry as Codex's serverOverloaded.

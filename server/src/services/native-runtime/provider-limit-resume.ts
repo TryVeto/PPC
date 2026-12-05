@@ -19,6 +19,7 @@ import { parseProviderQuotaClockReset } from "../provider-quota-reset.js";
 import { registerScopedDeadlineWork } from "../scoped-deadline-work.js";
 import { PROVIDER_LIMIT_DEFAULT_COOLDOWN_MS } from "../system-recovery-state.js";
 import { requestTaskRetry } from "../task-retry.js";
+import { readNativeTurnProviderFailure } from "./native-provider-failure.js";
 
 /** The chat service's Retry callback, which a connected conversation's Retry needs. */
 export type PrepareChatRetry = NonNullable<Parameters<typeof requestTaskRetry>[0]["prepareChatRetry"]>;
@@ -44,12 +45,6 @@ const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 /** The provider-reported failure on a settled turn event, raw or PRP-wrapped. */
-function providerFailureOf(payload: unknown) {
-  const direct = asRecord(asRecord(payload).error).providerFailure;
-  const wrapped = asRecord(asRecord(asRecord(asRecord(payload).prpEvent).payload).error).providerFailure;
-  return readProviderFailure(direct) ?? readProviderFailure(wrapped);
-}
-
 export type ProviderLimitReset = {
   resetAt: Date; observedAt: Date;
   /** False for a reset further out than Paperclip waits by itself (a monthly limit). */
@@ -97,8 +92,14 @@ export async function readNativeUsageLimitReset(
   if (lastTurn) {
     // An unsettled or unobserved turn may still be working: its outcome is unknown.
     if (lastTurn.eventType !== "turn.failed" || !isProvenTurnSettlement(lastTurn)) return null;
-    failure = providerFailureOf(lastTurn.payload);
-    observedAt = lastTurn.createdAt;
+    const event = asRecord(asRecord(lastTurn.payload).prpEvent);
+    const runnerTimestamp = event.sourceKind === "runner" && typeof event.emittedAt === "string"
+      ? new Date(event.emittedAt) : lastTurn.createdAt;
+    // A buffered terminal can be committed after the reset it reports.
+    observedAt = Number.isFinite(runnerTimestamp.getTime()) && runnerTimestamp <= lastTurn.createdAt
+      ? runnerTimestamp : lastTurn.createdAt;
+    failure = readNativeTurnProviderFailure(lastTurn.payload, observedAt) ??
+      readNativeTurnProviderFailure(event.payload, event.sourceKind === "runner" ? observedAt : undefined);
   } else {
     // No turn started, so no provider work began; only the session start's own refusal counts.
     failure = startup?.failure ?? readProviderFailure(asRecord(run.resultJson).providerFailure);
