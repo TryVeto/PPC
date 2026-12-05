@@ -1,9 +1,9 @@
-import { useSessionTabs } from "@/components/session-tabs/SessionTabsContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Issue } from "@paperclipai/shared";
 import { PaneStrip } from "@/components/pane-strip/PaneStrip";
 import { useSidebar } from "@/context/SidebarContext";
 import { sessionsLocationState, type useSessions } from "@/hooks/useSessions";
+import { hasBlockingShortcutDialog } from "@/lib/keyboardShortcuts";
 import { useLocation, useNavigate } from "@/lib/router";
 import {
   closeSessionStripPane, isSessionDraft, matchSessionStripPath, newSessionDraftId, openSessionStripPane,
@@ -14,7 +14,6 @@ import { SessionsBoard, SessionsList, SessionsListHeader, SessionsNav, SessionsS
 
 export function SessionPaneStrip({ routeRef, state }: { routeRef: string | null; state: ReturnType<typeof useSessions> }) {
   const { isMobile } = useSidebar();
-  const tabsEnabled = useSessionTabs() !== null;
   const location = useLocation();
   const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
@@ -91,10 +90,22 @@ export function SessionPaneStrip({ routeRef, state }: { routeRef: string | null;
   }
   const onNewPane = () => go(openSessionStripPane(current, newSessionDraftId()));
 
+  useEffect(() => {
+    if (isMobile) return;
+    function keydown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.metaKey === event.ctrlKey ||
+        event.altKey || event.shiftKey || event.key.toLowerCase() !== "t" || hasBlockingShortcutDialog()) return;
+      event.preventDefault();
+      if (!event.repeat) onNewPane();
+    }
+    window.addEventListener("keydown", keydown, true);
+    return () => window.removeEventListener("keydown", keydown, true);
+  }, [isMobile, onNewPane]);
+
   return (
     <div data-channels-first="true" data-session-strip-page="" className="flex min-h-0 min-w-0 flex-1">
       {!isMobile && (
-        <div ref={listRef} tabIndex={-1} aria-label="Sessions list" data-sessions-sidebar={tabsEnabled ? "" : undefined} className="min-h-0 shrink-0" onClickCapture={focusOpenSession}>
+        <div ref={listRef} tabIndex={-1} aria-label="Sessions list" data-sessions-sidebar="" className="min-h-0 shrink-0" onClickCapture={focusOpenSession}>
           <SessionsSidebarContent state={state} tiled={open.ids.length > 1} sessionHref={href} onNewPane={onNewPane} />
         </div>
       )}

@@ -28,6 +28,7 @@ export function fixedGlobalShortcuts(): ShortcutEntry[] {
     { keys: ["⌥", "Space"], label: "Quick add from anywhere, even mid-typing", combo: true },
     { keys: ["⌥", "⇧", "R"], label: "Quick Ramble from anywhere", combo: true },
     { keys: [modKeyLabel(), "\\"], label: "Collapse or expand sidebar", combo: true },
+    { keys: [modKeyLabel(), "."], label: "Toggle focus mode on desktop", combo: true },
     ...HISTORY_SHORTCUTS.map(({ key, label }) => ({
       keys: [modKeyLabel(), key],
       label,
@@ -116,7 +117,7 @@ export function buildSections(overrides: ShortcutOverrides, channelsFirst = fals
     ...(sessionTabs ? [{
       title: "Open places",
       shortcuts: [
-        { keys: ["⌘", "T"], label: "New tab", combo: true },
+        { keys: ["⌘", "T"], label: "New tab outside Sessions", combo: true },
         { keys: ["⌘", "1–9"], label: "Select a tab", combo: true },
         { keys: ["Ctrl", "Tab"], label: "Next tab", combo: true },
         { keys: ["Ctrl", "⇧", "Tab"], label: "Previous tab", combo: true },
@@ -124,7 +125,7 @@ export function buildSections(overrides: ShortcutOverrides, channelsFirst = fals
         { keys: ["⌘", "W"], label: "Close the focused pane or tab", combo: true },
       ],
     }] : []),
-    ...PAGE_SHORTCUT_SECTIONS.filter((section) => !sessionTabs || section.title !== "Sessions"),
+    ...PAGE_SHORTCUT_SECTIONS,
   ];
 }
 

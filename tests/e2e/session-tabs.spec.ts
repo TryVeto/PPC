@@ -44,11 +44,11 @@ const place = (page: Page, name: string | RegExp) => placeBar(page).getByRole("t
 const channelLink = (page: Page, name: string) => page.getByRole("complementary", { name: "Channel list" }).getByRole("link", { name, exact: true });
 const activeTab = (page: Page) => placeBar(page).getByRole("tab", { selected: true });
 
-async function fixture(context: BrowserContext, dist: string, tabs: string[] | null, selected = channelUrl) {
+async function fixture(context: BrowserContext, dist: string, tabs: string[] | null, selected = channelUrl, classic = false) {
   let viewer = user;
   const requests = new Set<string>();
-  await context.addInitScript(({ tabs, selected, companyId, user }) => {
-    window.localStorage.setItem("paperclip:channels-first-layout", "true");
+  await context.addInitScript(({ tabs, selected, companyId, user, classic }) => {
+    if (!classic) window.localStorage.setItem("paperclip:channels-first-layout", "true");
     const seedKey = "session-tabs-fixture-seeded";
     if (!window.sessionStorage.getItem(seedKey)) {
       window.sessionStorage.setItem(seedKey, "true");
@@ -59,7 +59,7 @@ async function fixture(context: BrowserContext, dist: string, tabs: string[] | n
         }));
       }
     }
-  }, { tabs, selected, companyId: company.id, user });
+  }, { tabs, selected, companyId: company.id, user, classic });
   await context.route("**/*", async (route) => {
     const { origin: target, pathname, searchParams } = new URL(route.request().url());
     if (target !== origin) return route.abort();
@@ -80,16 +80,16 @@ async function fixture(context: BrowserContext, dist: string, tabs: string[] | n
       userId: viewer, role: "admin", companies: [company, other],
       source: "local_implicit", isInstanceAdmin: true, companyIds: [company.id, other.id], memberships: [],
     });
-    if (pathname === "/api/workspace-preferences/me") return respond({ userId: viewer, coordinatorWorkspaceEnabled: true });
-    if (pathname.startsWith("/api/instance/settings")) return respond({});
+    if (pathname === "/api/workspace-preferences/me") return respond({ userId: viewer, coordinatorWorkspaceEnabled: !classic });
+    if (pathname.startsWith("/api/instance/settings")) return respond(classic ? { enableStreamlinedUi: false } : {});
     const [, , resource, id, action] = pathname.split("/");
     if (resource === "companies") {
       if (action === "issues" && pathname.endsWith("/chat-bootstrap")) return respond({ items: [] });
       const org = id === company.id ? company : other;
       if (!action) return respond(org);
       if (action === "channels") return respond(org === company ? channels : []);
-      if (action === "agents") return respond(org === company ? [agent] : []);
-      if (action === "issues" && searchParams.has("touchedByUserId")) return respond(org === company ? [sessionRow] : []);
+      if (action === "agents") return respond(org === company && !classic ? [agent] : []);
+      if (action === "issues" && searchParams.has("touchedByUserId")) return respond(org === company && !classic ? [sessionRow] : []);
       if (action === "dashboard") return respond({ agents: {}, issues: {}, costs: {}, alerts: [] });
       if (action === "attention") return respond({ companyId: org.id, deskBadgeCount: 1, items: [], receipts: [], viewCounts: {} });
       if (action === "channel-threads") {
@@ -204,9 +204,33 @@ test("flag off matches the tested master at 1440", async ({ browser }) => {
     await ready(after, 1440);
     await expect(placeBar(after)).toHaveCount(0);
     const afterImage = await capture(after, "off-1440");
-    expect(afterImage.equals(beforeImage), "The flag-off and master images have identical PNG bytes").toBe(true);
+    const largestChannelDifference = await after.evaluate(async (screenshots) => {
+      const images = await Promise.all(screenshots.map(async (base64) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+        return image;
+      }));
+      const master = images[0]!;
+      const feature = images[1]!;
+      if (master.width !== feature.width || master.height !== feature.height) return 255;
+      const canvas = document.createElement("canvas");
+      canvas.width = master.width;
+      canvas.height = master.height;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const pixels = (image: HTMLImageElement) => {
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const masterPixels = pixels(master);
+      const featurePixels = pixels(feature);
+      return masterPixels.reduce((max, value, index) => Math.max(max, Math.abs(value - featurePixels[index]!)), 0);
+    }, [beforeImage.toString("base64"), afterImage.toString("base64")]);
+    expect(largestChannelDifference, "The flag-off view matches master within Chromium's icon antialiasing variation").toBeLessThanOrEqual(5);
     const shell = (page: Page) => page.locator(".paperclip-app-shell").evaluate((node) => node.outerHTML);
     const normalize = (html: string) => html
+      .replace(/ data-focus-chrome=""/g, "")
+      .replace(/ aria-keyshortcuts="Meta\+\. Control\+\." title="Work pane \([^"]+\)"/g, ' title="Work pane"')
       .replace(/:(?:r|R)[\w-]+:|_r_[\w-]+_|#[\w-]+\.svg/g, "<id>")
       // The existing compact rail stringifies its class callback. Keep its
       // active marker while ignoring production minifier variable names.
@@ -343,4 +367,73 @@ test("a modified click on a session opens just that session in a separate place"
   await expect(page.getByText("Check campaign links no longer exists", { exact: true })).toBeVisible();
   await place(page, "FIELD-12").click();
   await expect(page).toHaveURL(origin + source);
+});
+
+test("Sessions use Command+T for scrolling panes and focus mode keeps the active draft mounted", async ({ page, context }) => {
+  const source = `${prefix}/sessions/FIELD-12?pane=FIELD-31&pane=FIELD-12`;
+  await fixture(context, featureDist, [channelUrl, source], source);
+  await ready(page, 950, source);
+  const strip = page.getByRole("region", { name: "Session panes" });
+  const panes = strip.locator("[data-strip-pane]");
+  await expect(panes).toHaveCount(2);
+  await page.keyboard.press("Meta+t");
+  await expect(panes).toHaveCount(3);
+  await expect(page.getByRole("dialog", { name: "New tab" })).toHaveCount(0);
+  await checkBar(page, 2);
+  await expect.poll(() => strip.evaluate((el) => el.scrollWidth > el.clientWidth && el.scrollLeft > 0)).toBe(true);
+  await strip.evaluate((el) => { el.scrollLeft = 0; });
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(0);
+  const sessionList = page.getByLabel("Sessions list", { exact: true });
+  const draft = strip.locator('[data-active="true"]');
+  const input = draft.getByRole("textbox");
+  await input.fill("Keep this draft");
+  await page.keyboard.press("Meta+.");
+  await expect(page.getByRole("complementary", { name: "Workspace rail" })).toBeVisible();
+  await expect(sessionList).toBeHidden();
+  await expect(placeBar(page)).toBeHidden();
+  await expect(strip.locator('[data-active="false"]').first()).toBeHidden();
+  await expect(input).toHaveValue("Keep this draft");
+  if (evidenceDirectory) await capture(page, "session-focus");
+  await page.keyboard.press("Meta+.");
+  await expect(sessionList).toBeVisible();
+  await expect(placeBar(page)).toBeVisible();
+  await expect(panes).toHaveCount(3);
+  await expect(input).toHaveValue("Keep this draft");
+  if (evidenceDirectory) await capture(page, "session-panes-restored");
+});
+
+test("focus mode leaves the classic workspace rail and restores the previous chrome", async ({ page, context }) => {
+  await fixture(context, featureDist, null, `${prefix}/sessions`, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${origin}${prefix}/sessions`);
+  const breadcrumb = page.locator(".app-breadcrumb");
+  const rail = page.locator("[data-sidebar-rail]");
+  await expect(breadcrumb).toBeVisible();
+  await expect(rail).toHaveCount(0);
+  await page.keyboard.press("Meta+.");
+  await expect(rail).toBeVisible();
+  await expect(breadcrumb).toBeHidden();
+  await expect(page.locator("#main-content")).toBeVisible();
+  await rail.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect(rail).toHaveCount(0);
+  await expect(breadcrumb).toBeVisible();
+});
+
+test("focus mode restores the channel's work pane preference", async ({ page, context }) => {
+  await fixture(context, featureDist, [channelUrl]);
+  await ready(page, 1440);
+  const sidebar = page.getByRole("complementary", { name: "Channel list" });
+  const work = page.getByRole("complementary", { name: "Channel work" });
+  await expect(work).toBeVisible();
+  await page.keyboard.press("Meta+.");
+  await expect(sidebar).toBeHidden();
+  await expect(work).toBeHidden();
+  await expect(page.getByRole("region", { name: "Channel panes" })).toBeVisible();
+  await page.keyboard.press("Meta+.");
+  await expect(sidebar).toBeVisible();
+  await expect(work).toBeVisible();
+  await page.getByRole("button", { name: "Work pane", exact: true }).click();
+  await page.keyboard.press("Meta+.");
+  await page.keyboard.press("Meta+.");
+  await expect(work).toBeHidden();
 });

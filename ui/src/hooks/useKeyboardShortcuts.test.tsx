@@ -18,6 +18,7 @@ function TestHarness({
   onGoTo,
   onToggleSidebar,
   onTogglePanel,
+  onToggleFocusMode,
   onNavigateHistory,
 }: {
   onNewIssue: () => void;
@@ -28,6 +29,7 @@ function TestHarness({
   onGoTo?: (destination: NavShortcutId) => void;
   onToggleSidebar?: () => void;
   onTogglePanel?: () => void;
+  onToggleFocusMode?: () => void;
   onNavigateHistory?: (delta: -1 | 1) => void;
 }) {
   useKeyboardShortcuts({
@@ -39,6 +41,7 @@ function TestHarness({
     onGoTo,
     onToggleSidebar,
     onTogglePanel,
+    onToggleFocusMode,
     onNavigateHistory,
   });
 
@@ -55,6 +58,32 @@ describe("useKeyboardShortcuts", () => {
 
   afterEach(() => {
     container.remove();
+  });
+
+  it("toggles focus mode while typing without retriggering on repeat or modal keys", () => {
+    const root = createRoot(container);
+    const toggle = vi.fn();
+    act(() => root.render(<TestHarness onNewIssue={vi.fn()} onToggleFocusMode={toggle} />));
+    const input = container.appendChild(document.createElement("textarea"));
+    const composer = vi.fn();
+    input.addEventListener("keydown", composer, true);
+    const press = (modifiers: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key: ".", bubbles: true, cancelable: true, ...modifiers });
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press({ metaKey: true })).toBe(true);
+    expect(press({ ctrlKey: true })).toBe(true);
+    expect(press({ metaKey: true, repeat: true })).toBe(true);
+    expect(composer).not.toHaveBeenCalled();
+    expect(press({ metaKey: true, shiftKey: true })).toBe(false);
+    expect(press({ metaKey: true, isComposing: true })).toBe(false);
+    const dialog = container.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    expect(press({ metaKey: true })).toBe(false);
+    expect(toggle).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
   });
 
   it("opens New session with Command or Control plus J and keeps Q on Quick Add", () => {

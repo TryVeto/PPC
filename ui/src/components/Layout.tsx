@@ -173,10 +173,17 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
   const inAgents = isAgentChatRoute || companyPathSegments[0]?.toLowerCase() === "agents";
   // Desktop collapse to the icon rail. Mobile and the design sandbox keep their own nav.
   const sidebarRailState = useSidebarRailState(inAgents);
-  const railCollapsed = sidebarRailState.collapsed && !isMobile && !designSandbox;
+  const [focusModeEnabled, setFocusModeEnabled] = useState(false);
+  const focusMode = focusModeEnabled && !isMobile;
+  const exitFocusMode = useCallback(() => setFocusModeEnabled(false), []);
+  const railCollapsed = (focusMode || sidebarRailState.collapsed) && !isMobile && !designSandbox;
   const sidebarRail = useMemo<SidebarRailValue>(
-    () => ({ ...sidebarRailState, collapsed: railCollapsed }),
-    [sidebarRailState, railCollapsed],
+    () => ({
+      ...sidebarRailState,
+      collapsed: railCollapsed,
+      toggleCollapsed: focusMode ? exitFocusMode : sidebarRailState.toggleCollapsed,
+    }),
+    [sidebarRailState, railCollapsed, focusMode, exitFocusMode],
   );
   // Sessions keeps its filters and list beside the reading pane, like Chat.
   const isSessionsRoute = companyPathSegments[0]?.toLowerCase() === "sessions";
@@ -490,6 +497,7 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
     onSearch: openSearch,
     onToggleSidebar: handleToggleSidebar,
     onTogglePanel: togglePanel,
+    onToggleFocusMode: isMobile ? undefined : () => setFocusModeEnabled((enabled) => !enabled),
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
     onGoTo: handleGoTo,
@@ -636,18 +644,20 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
       <WorktreeBanner />
       <DevRestartBanner devServer={health?.devServer} />
       <div className={cn("app-main-row min-h-0 flex-1", isMobile && !channelsFirst ? "w-full" : "flex overflow-clip", channelsFirst && "relative")}
+        data-focus-mode={focusMode ? "" : undefined}
         data-session-tabs-layout={sessionTabs ? "" : undefined}
         onClickCapture={sessionTabs ? (event) => openSidebarPlace(event, sessionTabs.open) : undefined}
         onAuxClickCapture={sessionTabs ? (event) => openSidebarPlace(event, sessionTabs.open) : undefined}>
         {sessionTabs && <SessionTabsBar />}
         {channelsFirst ? (
           <SidebarRail channelsFirst={{ section, companyId: routeSidebarCompanyId, deploymentMode: health?.deploymentMode,
-            collapsed: channelsFirstSidebar.collapsed, toggleSidebar: section ? channelsFirstSidebar.toggleCollapsed : undefined }} />
+            collapsed: focusMode || channelsFirstSidebar.collapsed,
+            toggleSidebar: focusMode ? exitFocusMode : section ? channelsFirstSidebar.toggleCollapsed : undefined }} />
         ) : !isMobile ? (
           <SidebarShell
-            open={sidebarOpen}
+            open={focusMode || sidebarOpen}
             collapsed={railCollapsed}
-            rail={sidebarOpen && railCollapsed ? (
+            rail={(focusMode || sidebarOpen) && railCollapsed ? (
               <>
                 <div className="flex min-h-0 flex-1"><SidebarRail /></div>
                 <SidebarAccountMenu deploymentMode={health?.deploymentMode} compact />
@@ -726,7 +736,7 @@ function LayoutBody({ sidebarSections }: { sidebarSections?: ReactNode }) {
               {!isMobile && useInsetTaskDetailHeader ? (
                 <>
                   <StandaloneBrowserControls mobile={false} />
-                  <BreadcrumbBar taskDetailLayout />
+                  <div className="contents" data-focus-chrome=""><BreadcrumbBar taskDetailLayout /></div>
                 </>
               ) : null}
               <main

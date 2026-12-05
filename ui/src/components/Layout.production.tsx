@@ -33,6 +33,9 @@ import { appsRouteHasRail } from "../pages/apps/apps-rail";
 import { AppDetailSidebar } from "./AppConnectionSidebar.production";
 import { BreadcrumbBar } from "./BreadcrumbBar.production";
 import { PropertiesPanel } from "./PropertiesPanel";
+import { SidebarRail } from "./SidebarRail";
+import { SIDEBAR_RAIL_WIDTH, SidebarRailProvider } from "@/hooks/useSidebarRail";
+import { SidebarAccountMenu as CompactSidebarAccountMenu } from "./SidebarAccountMenu";
 import { CommandPalette } from "./CommandPalette";
 import { KeyboardShortcutsCheatsheet } from "./KeyboardShortcutsCheatsheet";
 import { ToastViewport } from "./ToastViewport";
@@ -163,6 +166,9 @@ export function Layout() {
   const mobileNavVisible = useMobileNavVisibility(isMobile, location.pathname);
   const mobileViewportRef = useMobileVisualViewport(true);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusModeEnabled, setFocusModeEnabled] = useState(false);
+  const focusMode = focusModeEnabled && !isMobile;
+  const exitFocusMode = () => setFocusModeEnabled(false);
   useEffect(() => {
     const open = () => setShortcutsOpen(true);
     window.addEventListener(OPEN_SHORTCUTS_EVENT, open);
@@ -343,6 +349,7 @@ export function Layout() {
     onSearch: openSearch,
     onToggleSidebar: toggleSidebar,
     onTogglePanel: togglePanel,
+    onToggleFocusMode: isMobile ? undefined : () => setFocusModeEnabled((enabled) => !enabled),
     onShowShortcuts: () => setShortcutsOpen(true),
     onNavigateHistory: navigate,
     onGoTo: (destination) => navigate(resolveNavShortcutPath(destination)),
@@ -490,6 +497,7 @@ export function Layout() {
         <WorktreeBanner />
         <DevRestartBanner devServer={health?.devServer} />
         <div
+          data-focus-mode={focusMode ? "" : undefined}
           className={cn(
             "app-main-row min-h-0 flex-1",
             isMobile ? "w-full" : "flex overflow-clip",
@@ -518,9 +526,10 @@ export function Layout() {
               </div>
               <SidebarAccountMenu deploymentMode={health?.deploymentMode} />
             </div>
-          ) : (
+          ) : <>
             <SidebarShell
               open={sidebarOpen}
+              className={focusMode ? "hidden" : undefined}
               resizable
               storageKey={designSandbox ? "paperclip.design-proposals.sandbox.sidebar-width" : undefined}
             >
@@ -531,7 +540,13 @@ export function Layout() {
                 <SidebarAccountMenu deploymentMode={health?.deploymentMode} />
               </>}
             </SidebarShell>
-          )}
+            {focusMode && <SidebarRailProvider value={{ collapsed: true, setCollapsed: exitFocusMode, toggleCollapsed: exitFocusMode }}>
+              <div className="flex h-full shrink-0 flex-col" style={{ width: SIDEBAR_RAIL_WIDTH }}>
+                <div className="flex min-h-0 flex-1"><SidebarRail /></div>
+                <CompactSidebarAccountMenu deploymentMode={health?.deploymentMode} compact />
+              </div>
+            </SidebarRailProvider>}
+          </>}
 
           {!isMobile && hasSecondarySidebar && !isCompanySettingsRoute ? (
             <SecondarySidebar>{secondarySidebar}</SecondarySidebar>

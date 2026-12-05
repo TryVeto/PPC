@@ -22,6 +22,7 @@ interface ShortcutHandlers {
   onSearch?: () => void;
   onToggleSidebar?: () => void;
   onTogglePanel?: () => void;
+  onToggleFocusMode?: () => void;
   onShowShortcuts?: () => void;
   onNavigateHistory?: (delta: -1 | 1) => void;
   onGoToInbox?: () => void;
@@ -52,6 +53,7 @@ export function useKeyboardShortcuts({
   onSearch,
   onToggleSidebar,
   onTogglePanel,
+  onToggleFocusMode,
   onShowShortcuts,
   onNavigateHistory,
   onGoToInbox,
@@ -82,6 +84,15 @@ export function useKeyboardShortcuts({
       }, 1200);
     };
     const chordEnabled = Boolean(onGoToInbox || onGoTo);
+
+    function handleFocusMode(e: KeyboardEvent) {
+      if (!onToggleFocusMode || e.defaultPrevented || (e.key !== "." && e.code !== "Period") ||
+        e.metaKey === e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || hasBlockingShortcutDialog()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      disarmGoChord();
+      if (!e.repeat) onToggleFocusMode();
+    }
 
     /** Returns true when the key was consumed by the go chord. */
     function handleGoChord(e: KeyboardEvent): boolean {
@@ -217,11 +228,13 @@ export function useKeyboardShortcuts({
     document.addEventListener("pointerdown", handlePointerDown, true);
     document.addEventListener("focusin", handleFocusIn, true);
     document.addEventListener("keydown", handleKeyDown);
+    if (onToggleFocusMode) window.addEventListener("keydown", handleFocusMode, true);
     return () => {
       disarmGoChord();
       document.removeEventListener("pointerdown", handlePointerDown, true);
       document.removeEventListener("focusin", handleFocusIn, true);
       document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleFocusMode, true);
     };
-  }, [onNewIssue, onNewSession, onQuickAdd, onSearch, onToggleSidebar, onTogglePanel, onShowShortcuts, onNavigateHistory, onGoToInbox, onGoTo]);
+  }, [onNewIssue, onNewSession, onQuickAdd, onSearch, onToggleSidebar, onTogglePanel, onToggleFocusMode, onShowShortcuts, onNavigateHistory, onGoToInbox, onGoTo]);
 }

@@ -4,6 +4,31 @@
 @import "./rational.css";
 @plugin "@tailwindcss/typography";
 
+.app-main-row[data-focus-mode] :is(
+  .app-breadcrumb,
+  [data-focus-chrome],
+  [data-secondary-sidebar],
+  .channels-first-inner-sidebar,
+  [data-session-tabs],
+  .channel-workspace-bar,
+  .channel-work-panel
+),
+.app-main-row[data-focus-mode] [data-session-strip-page]:has([data-strip-pane][data-active="true"]) > [data-sessions-sidebar],
+.app-main-row[data-focus-mode] .app-content-row > [data-sessions-sidebar],
+.app-main-row[data-focus-mode] [data-session-panes] > [data-session-pane]:not([data-focused]),
+.app-main-row[data-focus-mode] [data-pane-strip]:has(> [data-strip-pane][data-active="true"]) > [data-strip-pane][data-active="false"] {
+  display: none;
+}
+
+.app-main-row[data-focus-mode][data-session-tabs-layout] {
+  display: flex;
+}
+
+.app-main-row[data-focus-mode] [data-pane-strip] > [data-strip-pane][data-active="true"] {
+  flex: 1 1 100%;
+  border-inline-end: 0;
+}
+
 @theme inline {
   --animate-spin: spin var(--ui-motion-duration-max) linear infinite;
   --animate-ping: ping var(--ui-motion-duration-max) cubic-bezier(0, 0, 0.2, 1) infinite;

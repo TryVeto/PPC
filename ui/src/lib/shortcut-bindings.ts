@@ -49,7 +49,7 @@ export const GO_TO_SHORTCUTS: readonly RebindableShortcut[] = NAV_SHORTCUTS.map(
 const ALL = new Map<string, RebindableShortcut>([...GLOBAL_SHORTCUTS, ...GO_TO_SHORTCUTS].map((s) => [s.id, s]));
 
 /** Keys that keep fixed meanings and can't be taken by a global shortcut. */
-const RESERVED_GLOBAL = new Set(["g", "Escape", "Enter", "Tab", "Shift+Tab", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Mod+k", "Mod+Shift+f", "Mod+\\", "Mod+t", "Mod+w", "Mod+j", "Mod+[", "Mod+]", "q", "Shift+q", "Alt+Space", "Alt+Shift+r", "Mod+c", "Mod+v", "Mod+x", "Mod+z", "Mod+a"]);
+const RESERVED_GLOBAL = new Set(["g", "Escape", "Enter", "Tab", "Shift+Tab", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Mod+k", "Mod+Shift+f", "Mod+\\", "Mod+t", "Mod+w", "Mod+j", "Mod+[", "Mod+]", "Mod+.", "q", "Shift+q", "Alt+Space", "Alt+Shift+r", "Mod+c", "Mod+v", "Mod+x", "Mod+z", "Mod+a"]);
 /** Keys that already mean something after G on the task page. */
 const RESERVED_GO_TO = new Set(["g", "c"]);
 
