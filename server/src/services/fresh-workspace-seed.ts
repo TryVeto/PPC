@@ -1,4 +1,4 @@
-import { execFile as execFileCallback } from "node:child_process";
+import { execFile as execFileCallback, type ExecFileException } from "node:child_process";
 import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -125,7 +125,17 @@ export async function materializeFreshWorkspaceSeed(input: {
       const resolved = await execFile("git", ["-C", input.sourceCwd, "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], gitOptions);
       commit = resolved.stdout.trim();
       if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new Error("Invalid fresh workspace seed commit");
-      await execFile("git", ["clone", "--no-local", "--no-checkout", "--", input.sourceCwd, staging], gitOptions);
+      const cloneStartedAt = performance.now();
+      try {
+        await execFile("git", ["clone", "--no-local", "--no-checkout", "--", input.sourceCwd, staging], gitOptions);
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        const { code, signal, killed } = error as ExecFileException;
+        const elapsedMs = Math.round(performance.now() - cloneStartedAt);
+        const exitCode = typeof code === "number" ? code : "none";
+        throw new Error(`Fresh workspace Git clone failed\nelapsed_ms=${elapsedMs} deadline_ms=${gitOptions.timeout} `
+          + `exit_code=${exitCode} signal=${signal ?? "none"} killed=${killed === true}\n${error.message}`, { cause: error });
+      }
       await execFile("git", ["-C", staging, "-c", "core.hooksPath=/dev/null", "checkout", "--detach", commit], gitOptions);
       // The old local directory is not a publication target for this attempt.
       await execFile("git", ["-C", staging, "remote", "remove", "origin"], gitOptions);

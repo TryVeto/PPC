@@ -1459,6 +1459,40 @@ describe.skipIf(!support.supported && !externalDatabaseUrl)("heartbeat workspace
       changedFilesKnown: true, changedFileCount: 1, changedFiles: ["unpublished.txt"] });
   }, 30_000);
 
+  it.each([
+    { termination: "exit 128", outcome: "exit_code=128 signal=none" },
+    { termination: "kill -TERM $$", outcome: "exit_code=none signal=SIGTERM" },
+  ])("retains elapsed time and termination evidence when a fresh workspace clone fails: $termination", async ({ termination, outcome }) => {
+    const { input, issue, source } = await fixture(true);
+    const companyId = input.agent.companyId;
+    const runId = input.run.id;
+    const bin = await mkdtemp(join(home, "git-fixture-"));
+    await writeFile(join(bin, "git"), `#!/bin/sh
+if [ "$1" = clone ]; then
+  printf 'Cloning into fixture...\\n' >&2
+  ${termination}
+fi
+PATH="\${PATH#*:}" exec git "$@"
+`, { mode: 0o700 });
+    const seed = { companyId, issueId: issue.id, runId, sourceCwd: source };
+    const originalPath = process.env.PATH!;
+    try {
+      process.env.PATH = `${bin}:${originalPath}`;
+      const error = await freshWorkspaceSeed.materializeFreshWorkspaceSeed(seed).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toMatch(/elapsed_ms=\d+ deadline_ms=120000/);
+      expect(message).toContain(outcome);
+      expect(message).toContain("Cloning into fixture...");
+    } finally {
+      process.env.PATH = originalPath;
+    }
+    const attempt = join(await realpath(resolvePaperclipInstanceRoot()), "isolated-workspace-attempts", companyId, issue.id, runId);
+    expect(await readdir(attempt)).toEqual([]);
+    const workspace = await freshWorkspaceSeed.materializeFreshWorkspaceSeed(seed);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe("source content\n");
+  });
+
   it.each(["historical_first", "recovery_first"] as const)(
     "prepares the admitted fresh directory with sibling holds in either order: %s", async order => {
       const { input, source, issue } = await fixture(true);
