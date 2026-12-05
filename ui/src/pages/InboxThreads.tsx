@@ -18,7 +18,7 @@ import { useCoordinatorWorkspaceEnabled } from "@/hooks/useCoordinatorWorkspaceE
 import { buildCompanyUserLabelMap } from "@/lib/company-members";
 import { createIssueDetailPath } from "@/lib/issueDetailBreadcrumb";
 import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "@/lib/keyboardShortcuts";
-import { groupInboxRequests, inboxApprovalThreadKey } from "@/lib/inbox-request-groups";
+import { groupInboxRequests, inboxApprovalThreadKey, inboxPendingApprovalEntries } from "@/lib/inbox-request-groups";
 import { queryKeys } from "@/lib/queryKeys";
 import { useLocation, useNavigate, useSearchParams } from "@/lib/router";
 import {
@@ -142,10 +142,13 @@ export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolea
     queryFn: () => decisionsApi.list(companyId!, { status: "open" }),
     enabled: !!companyId && decisionThreads.length > 1,
   });
+  const pendingEntries = useMemo(() => showPending
+    ? inboxPendingApprovalEntries(queue.entries, queue.attention.data?.items ?? [], tabAll, userId)
+    : [], [showPending, queue.entries, queue.attention.data, tabAll, userId]);
   const requestGroups = useMemo(() => showPending
-    ? groupInboxRequests(queue.entries, decisionThreads, queue.board.data ?? [], openDecisions.data ?? [])
-    : [], [showPending, queue.entries, decisionThreads, queue.board.data, openDecisions.data]);
-  const approvalThreadKeys = useMemo(() => new Set(queue.entries.map(inboxApprovalThreadKey)), [queue.entries]);
+    ? groupInboxRequests(pendingEntries, decisionThreads, queue.board.data ?? [], openDecisions.data ?? [])
+    : [], [showPending, pendingEntries, decisionThreads, queue.board.data, openDecisions.data]);
+  const approvalThreadKeys = useMemo(() => new Set(pendingEntries.map(inboxApprovalThreadKey)), [pendingEntries]);
   const personalThreads = useMemo(() => {
     const bySubject = new Map<string, string>();
     if (showPending) {
@@ -155,6 +158,10 @@ export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolea
     }
     return bySubject;
   }, [showPending, tabAll]);
+  const otherPendingApprovalCount = pendingEntries.filter((entry) => {
+    const key = inboxApprovalThreadKey(entry);
+    return key === null || !personalThreads.has(key);
+  }).length;
   const otherThreads = useMemo(() => showPending ? tabAll.filter(({ item }) =>
     !item || (item.sourceKind !== "decision" && !approvalThreadKeys.has(`${item.sourceKind}:${item.subject.id}`))) : tabAll,
   [showPending, tabAll, approvalThreadKeys]);
@@ -377,7 +384,7 @@ export function InboxThreads({ channelsFirst = false }: { channelsFirst?: boolea
           <p aria-label="Inbox summary" className="flex flex-wrap gap-x-2 text-(length:--channels-first-type-meta) tabular-nums text-muted-foreground">
             {mine.data ? <span className="text-(--channels-first-needs-you)">{needsYouCount} {needsYouCount === 1 ? "needs" : "need"} you</span> : null}
             {queue.accountReady && [queue.attention, queue.board, queue.tools].every((source) => source.data !== undefined) ? (
-              <span>{mine.data ? "· " : ""}{queue.entries.length} pending {queue.entries.length === 1 ? "approval" : "approvals"}</span>
+              <span>{mine.data ? "· " : ""}{otherPendingApprovalCount} other pending {otherPendingApprovalCount === 1 ? "approval" : "approvals"}</span>
             ) : null}
           </p>
         ) : undefined}

@@ -177,7 +177,7 @@ test("channels-first Inbox groups matching requests and keeps legacy totals and 
   const rail = page.getByRole("complementary", { name: "Workspace rail" });
   const badge = rail.locator('[data-slot="sidebar-rail-count"]');
   const region = page.getByRole("region", { name: "Pending requests" });
-  await expect(summary).toContainText("4 pending approvals");
+  await expect(summary).toHaveText(/need you.*1 other pending approval$/);
   const initialNeedsYou = pendingApprovals(company.id).filter((approval) => approval.requestedByUserId === userId).length + decisions.length + 1;
   await expect(badge).toHaveText(String(initialNeedsYou));
   const badgeInsideRail = await badge.evaluate((element) => {
@@ -190,7 +190,7 @@ test("channels-first Inbox groups matching requests and keeps legacy totals and 
   await expect(region.getByText("Outside this company")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Threads" })).toContainText("Confirm the rollout owner");
   await expect(page.getByRole("list", { name: "Threads" })).not.toContainText(title);
-  await expect(page.getByRole("button", { name: /Confirm the rollout owner/ })).toHaveCSS("background-color", "rgb(27, 28, 33)");
+  await expect(page.getByRole("list", { name: "Threads" }).getByRole("link", { name: /Confirm the rollout owner/ })).toHaveCSS("background-color", "rgb(27, 28, 33)");
   await expect(rail.locator("[data-sidebar-account]")).toHaveCSS("background-color", "rgb(27, 28, 33)");
   await expect(region.getByText("2 approvals", { exact: true })).toHaveCount(1);
   await expect(region.getByText("2 decisions", { exact: true })).toHaveCount(1);
@@ -236,7 +236,7 @@ test("channels-first Inbox groups matching requests and keeps legacy totals and 
     response.request().method() === "POST" && [first.id, duplicate.id].some((id) => response.url().endsWith(`/api/approvals/${id}/approve`)));
   await approve.first().click();
   expect((await action).ok()).toBe(true);
-  await expect(summary).toContainText("3 pending approvals");
+  await expect(summary).toHaveText(/need you.*1 other pending approval$/);
   await expect(badge).toHaveText(String(initialNeedsYou - 2));
   await expect(region.getByText("2 approvals", { exact: true })).toHaveCount(0);
 
@@ -248,7 +248,7 @@ test("channels-first Inbox groups matching requests and keeps legacy totals and 
   await expect(page).toHaveURL(new RegExp(`${prefix}/approvals/${unique.id}$`));
   await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
   await page.goBack();
-  await expect(summary).toContainText("3 pending approvals");
+  await expect(summary).toHaveText(/need you.*1 other pending approval$/);
   await page.goto(preferences);
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Approval } from "@paperclipai/shared";
+import type { Approval, AttentionItem } from "@paperclipai/shared";
 import type { DecisionListItem } from "@/api/decisions";
 import type { InboxThread } from "@/components/inbox-symphony/inbox-threads";
-import { groupInboxRequests } from "./inbox-request-groups";
+import { groupInboxRequests, inboxPendingApprovalEntries } from "./inbox-request-groups";
 import type { ApprovalQueueEntry } from "./approval-queue";
 
 const createdAt = new Date("2026-12-01T10:00:00Z");
@@ -54,5 +54,37 @@ describe("channels-first Inbox request groups", () => {
       ["decision:wake-mira"], ["decision:wake-tess"], ["decision:unknown"],
     ]);
     expect(groups.flat()).toHaveLength(approvals.length + decisions.length + 1);
+  });
+});
+
+describe("personal placement in Channels-first pending requests", () => {
+  const activeDismissal = { isActive: true } as AttentionItem["dismissal"];
+  const attention = (id: string, overrides: Partial<AttentionItem> = {}): AttentionItem => ({
+    id, sourceKind: "review", audience: { kind: "user", userId: "me", reason: "reviewer" },
+    ...overrides,
+  } as AttentionItem);
+  const entry = (item: AttentionItem): ApprovalQueueEntry => ({
+    kind: "attention", key: item.id, item, createdAt: createdAt.toISOString(),
+  });
+
+  it("uses the visible obligation lead once and honors personal dismissal without changing other queues", () => {
+    const lead = attention("budget", { sourceKind: "budget_alert" });
+    const hiddenLead = attention("hidden-budget", { sourceKind: "budget_alert", dismissal: activeDismissal });
+    const entries = [
+      entry(attention("evidence", { obligationLeadId: lead.id })),
+      entry(attention("hidden-evidence", { obligationLeadId: hiddenLead.id })),
+      entry(attention("hidden-review", { dismissal: activeDismissal })),
+      entry(attention("independent-review")),
+      entry(attention("missing-lead", { obligationLeadId: "not-loaded" })),
+      entry(attention("other-reviewer", {
+        audience: { kind: "user", userId: "other", reason: "reviewer" },
+        dismissal: activeDismissal,
+      })),
+      board("board-fallback"),
+    ];
+
+    expect(inboxPendingApprovalEntries(entries, [lead, hiddenLead], [{ item: lead } as InboxThread], "me")
+      .map((row) => row.key)).toEqual(["independent-review", "missing-lead", "other-reviewer", "board-fallback"]);
+    expect(inboxPendingApprovalEntries(entries, [lead, hiddenLead], [], null)).toEqual(entries);
   });
 });

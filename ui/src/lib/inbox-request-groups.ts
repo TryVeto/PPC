@@ -1,4 +1,4 @@
-import type { Approval } from "@paperclipai/shared";
+import type { Approval, AttentionItem } from "@paperclipai/shared";
 import type { DecisionListItem } from "@/api/decisions";
 import type { InboxThread } from "@/components/inbox-symphony/inbox-threads";
 import type { ApprovalQueueEntry } from "./approval-queue";
@@ -45,6 +45,31 @@ function requestIdentity(
   const identity = canonicalJson(["approval", approval.companyId, approval.type, taskId, approval.payload]);
   // A masked action may look identical even when its underlying arguments differ.
   return identity.includes("***REDACTED***") ? null : identity;
+}
+
+/**
+ * The company-wide queue includes dismissed cards and obligation evidence.
+ * Apply the personal Inbox placement only to the viewer's internal entries.
+ */
+export function inboxPendingApprovalEntries(
+  entries: readonly ApprovalQueueEntry[],
+  attention: readonly AttentionItem[],
+  personalThreads: readonly InboxThread[],
+  userId: string | null,
+): ApprovalQueueEntry[] {
+  const byId = new Map(attention.map((item) => [item.id, item]));
+  const visibleLeadIds = new Set(personalThreads.map((thread) => thread.item?.id));
+  return entries.filter((entry) => {
+    if (entry.kind !== "attention" || !userId) return true;
+    const item = entry.item;
+    if (item.audience.kind !== "user" || item.audience.userId !== userId) return true;
+    if (item.obligationLeadId && item.obligationLeadId !== item.id) {
+      const lead = byId.get(item.obligationLeadId);
+      if (lead?.dismissal?.isActive || visibleLeadIds.has(item.obligationLeadId)) return false;
+      if (lead) return true;
+    }
+    return !item.dismissal?.isActive;
+  });
 }
 
 export function groupInboxRequests(
