@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Bot, Folder, Hash, LayoutDashboard, Plus, X } from "lucide-react";
-import type { Agent } from "@paperclipai/shared";
+import type { Agent, Issue } from "@paperclipai/shared";
 import { agentsApi } from "../api/agents";
 import { authApi } from "../api/auth";
 import { issuesApi } from "../api/issues";
@@ -63,6 +63,15 @@ export function defaultHomeAgentId(
   return fallback?.id ?? "";
 }
 
+export function homeTaskCreatedToast(issue: Pick<Issue, "assigneeAgentId" | "identifier" | "id">, prefix: string) {
+  const ref = issue.identifier ?? issue.id;
+  return {
+    title: issue.assigneeAgentId ? `Created ${ref} and assigned it` : `Created ${ref}`,
+    tone: "success" as const,
+    action: prefix ? { label: `Open ${ref}`, href: `/${prefix}/issues/${ref}` } : undefined,
+  };
+}
+
 function HomeComposer({ companyId }: { companyId: string }) {
   const queryClient = useQueryClient();
   const { openNewIssue } = useDialogActions();
@@ -119,12 +128,7 @@ function HomeComposer({ companyId }: { companyId: string }) {
       queryClient.invalidateQueries({ queryKey: queryKeys.issues.listMineByMe(companyId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.sidebarBadges(companyId) });
       const prefix = (companies.find((company) => company.id === companyId)?.issuePrefix ?? "").trim();
-      const ref = issue.identifier ?? issue.id;
-      pushToast({
-        title: issue.assigneeAgentId ? `Created ${ref}, started work` : `Created ${ref}`,
-        tone: "success",
-        action: prefix ? { label: `Open ${ref}`, href: `/${prefix}/issues/${ref}` } : undefined,
-      });
+      pushToast(homeTaskCreatedToast(issue, prefix));
       setTitle("");
       inputRef.current?.focus();
     },

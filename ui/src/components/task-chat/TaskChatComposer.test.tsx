@@ -149,7 +149,7 @@ vi.mock("@mdxeditor/editor", async () => {
     listsPlugin: () => ({}),
     markdownShortcutPlugin: () => ({}),
     quotePlugin: () => ({}),
-    realmPlugin: (plugin: unknown) => plugin,
+    realmPlugin: (plugin: unknown) => () => plugin,
     tablePlugin: () => ({}),
     thematicBreakPlugin: () => ({}),
   };
@@ -2021,6 +2021,21 @@ describe("TaskChatComposer", () => {
     await flushAsync();
 
     expect(editable().textContent).toBe(`[/deploy](${SLASH_HREF}) `);
+  });
+
+  it("opens the skill picker directly from $ in Agent Chat and inserts the skill mention", async () => {
+    const onAdd = vi.fn();
+    renderComposer({ onAdd, workMode: "standard", conversationMode: true });
+
+    typeText("$");
+    await placeCaretAtEnd();
+    autocompleteOption("/deploy");
+    expect(document.querySelector('[data-testid="mention-autocomplete-menu"]')?.textContent).not.toContain("New session");
+
+    pressKey("Tab");
+    await flushAsync();
+    expect(editable().textContent).toBe(`[/deploy](${SLASH_HREF}) `);
+    expect(onAdd).not.toHaveBeenCalled();
   });
 
   describe("/swarm command", () => {

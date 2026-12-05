@@ -1,6 +1,6 @@
 import type { Db } from "@paperclipai/db";
 import { activityLog, agents, dotRunnerAssignments, externalAgentHolds, heartbeatRuns, museRunnerAssignments } from "@paperclipai/db";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { fenceEndedDotAssignments, withExternalAdmissionGuard } from "../../external-agents/index.js";
 import { persistActivity } from "../../../services/activity-log.js";
 import { notifyQueuedRunDispatch } from "../../../services/run-dispatch-notifications.js";
@@ -126,6 +126,17 @@ export function postgresRecoveryActions(db: Db): RecoveryActions {
           eq(activityLog.entityType, "heartbeat_run"), eq(activityLog.entityId, runId)))
         .limit(1);
       return Boolean(row);
+    },
+    async firstUnknownWaitAt(companyId, runId) {
+      const [row] = await db
+        .select({ createdAt: activityLog.createdAt })
+        .from(activityLog)
+        .where(and(eq(activityLog.companyId, companyId), eq(activityLog.action, QUEUED_RUN_WAIT_ACTION),
+          eq(activityLog.entityType, "heartbeat_run"), eq(activityLog.entityId, runId),
+          sql`${activityLog.details}->'blocker'->>'kind' = 'unknown'`))
+        .orderBy(asc(activityLog.createdAt))
+        .limit(1);
+      return row?.createdAt ?? null;
     },
   };
 }

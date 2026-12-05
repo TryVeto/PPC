@@ -10,6 +10,8 @@ export type RecoveryPolicy = {
 
 export const DEFAULT_RECOVERY_POLICY: RecoveryPolicy = { maxRepairs: 2, wakeGraceMs: 15 * 60_000, recheckMs: 10 * 60_000 };
 
+const UNKNOWN_BLOCKER_RECHECK_MS = 2 * 60_000;
+
 export type RecoveryOutcome = { runId: string; step: RecoveryStep | "gone"; fenced?: number };
 
 export type RecoveryPassResult = {
@@ -66,6 +68,23 @@ export function createRecoverStuckQueuedRuns(deps: {
           wakeGraceMs: policy.wakeGraceMs,
         });
         const target = { ...run, issueId: run.issueId ?? context.issueId };
+        if (step === "escalate" && diagnosis.blocker.kind === "unknown") {
+          // The ownership pass also asks dispatch to retry. Give that wake
+          // time to be consumed before declaring this queue entry stuck.
+          const firstWaitAt = await deps.actions.firstUnknownWaitAt(run.companyId, run.runId);
+          const recheckAt = new Date((firstWaitAt ?? now).getTime() + UNKNOWN_BLOCKER_RECHECK_MS);
+          if (now < recheckAt) {
+            if (!firstWaitAt) {
+              await deps.actions.record({
+                run: target, agentId: context.agentId, diagnosis, step: "wait",
+                message: "No queue blocker was identified. Checking again after dispatch has had time to retry.",
+              });
+            }
+            outcomes.push({ runId: run.runId, step: "wait" });
+            due(recheckAt);
+            continue;
+          }
+        }
         const message = describeBlocker(diagnosis.blocker);
         // One record per change of blocker or step, so a long wait is not a flood.
         const fingerprint = `${step}:${JSON.stringify(diagnosis.blocker)}`;

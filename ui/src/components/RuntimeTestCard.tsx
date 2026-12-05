@@ -76,6 +76,7 @@ export function RuntimeTestCard({
     : metadataOnly && state === "running"
       ? "Checking the saved token, runtime, and selected model…"
       : content.description;
+  const testDisabled = disabled || state === "running";
   const Icon =
     state === "running"
       ? Loader2
@@ -91,8 +92,13 @@ export function RuntimeTestCard({
       className={tone === "tile" ? "rounded-lg bg-(--agent-detail-tile)" : "rounded-lg border border-border bg-card"}
     >
       <div className={cn("flex items-start gap-3 sm:items-center", tone === "tile" ? "p-(--agent-detail-module-inset)" : "p-4")}>
-        <span
-          aria-hidden="true"
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={content.action}
+          disabled={testDisabled}
+          onClick={onTest}
           className={cn(
             "flex size-9 shrink-0 items-center justify-center rounded-full bg-muted",
             state === "pass"
@@ -103,12 +109,13 @@ export function RuntimeTestCard({
           )}
         >
           <Icon
+            aria-hidden="true"
             className={cn(
               "size-4",
               state === "running" && "animate-spin motion-reduce:animate-none",
             )}
           />
-        </span>
+        </Button>
         <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div
             role={state === "fail" ? "alert" : "status"}
@@ -125,7 +132,7 @@ export function RuntimeTestCard({
             variant="outline"
             size="sm"
             className="shrink-0 self-start sm:self-center"
-            disabled={disabled || state === "running"}
+            disabled={testDisabled}
             onClick={onTest}
           >
             {content.action}

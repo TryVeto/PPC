@@ -1485,6 +1485,7 @@ export function TaskChatComposer({
           <div data-testid="task-chat-composer-input">
             <MarkdownEditor
               snippetsEnabled
+              dollarSkillShortcut={conversationMode}
               ref={editorRef}
               value={body}
               onChange={changeBody}

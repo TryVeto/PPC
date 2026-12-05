@@ -18,6 +18,8 @@ export interface RecoveryActions {
   record(input: { run: StuckQueuedRun; agentId: string; diagnosis: Diagnosis; step: RecoveryStep; message: string }): Promise<void>;
   /** Has this run already been escalated? Durable, so a restart does not escalate twice. */
   wasEscalated(companyId: string, runId: string): Promise<boolean>;
+  /** First observation that let a newly redriven dispatch pass run before escalating. */
+  firstUnknownWaitAt(companyId: string, runId: string): Promise<Date | null>;
 }
 
 export interface Clock {

@@ -56,6 +56,38 @@ describe("public MCP configuration", () => {
     expect(publicMcpConfig({ PAPERCLIP_PUBLIC_MCP_ENABLED: "true" })).toBeNull();
     expect(publicMcpCapabilities.map((c) => c.name)).not.toEqual(expect.arrayContaining(["run_tool", "call_api"]));
   });
+
+  it("returns private cache hints for the MCP 2.0 tool catalog and discovery only", async () => {
+    const oauth = {
+      config,
+      assertEnabled: vi.fn(),
+      authenticate: vi.fn().mockResolvedValue({}),
+    } as unknown as ReturnType<typeof createPublicMcpOAuth>;
+    const app = express();
+    app.use(express.json(), publicMcpIngressRoutes(oauth, vi.fn()));
+    const rpc = (method: string, modern: boolean) => request(app).post("/mcp/paperclip")
+      .set("Authorization", "Bearer test-token")
+      .set(modern
+        ? { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method }
+        : { Accept: "application/json, text/event-stream" })
+      .send({
+        jsonrpc: "2.0", id: 1, method,
+        params: modern ? {
+          _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} },
+        } : {},
+      }).expect(200);
+
+    const catalog = (await rpc("tools/list", true)).body.result;
+    expect(catalog).toMatchObject({ resultType: "complete", ttlMs: 0, cacheScope: "private" });
+    expect(catalog.tools).toHaveLength(publicMcpCapabilities.length);
+    expect((await rpc("server/discover", true)).body.result).toMatchObject({
+      resultType: "complete", supportedVersions: ["2026-07-28"], ttlMs: 0, cacheScope: "private",
+    });
+    const legacy = (await rpc("tools/list", false)).body.result;
+    expect(legacy.tools).toEqual(catalog.tools);
+    expect(legacy).not.toHaveProperty("ttlMs");
+    expect(legacy).not.toHaveProperty("cacheScope");
+  });
 });
 
 describe.skipIf(!support.supported)("public MCP OAuth and tool boundary", () => {

@@ -372,7 +372,8 @@ The same authenticated endpoint now supports MCP 2.0 (`2026-07-28`) alongside
 legacy MCP. It advertises `events` through `server/discover` and implements
 `events/list`, `events/subscribe`, and `events/unsubscribe`. MCP 2.0 requests
 include matching `MCP-Protocol-Version`/`Mcp-Method` headers, per-request version
-and client-capability metadata, and `Mcp-Name` for tool calls. Existing
+and client-capability metadata, and `Mcp-Name` for tool calls. Discovery and
+tool-catalog results declare private, immediately stale cache hints. Existing
 initialize-based direct clients receive the same expanded tool catalog. The central
 directory broker keeps its original ten-tool connection.
 

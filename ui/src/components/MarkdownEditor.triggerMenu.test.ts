@@ -78,6 +78,14 @@ describe("findMentionMatch triggers", () => {
     });
     expect(findMentionMatch("/open issue", 11)).toBeNull();
   });
+
+  it("detects the opt-in dollar shortcut at a token boundary", () => {
+    expect(findMentionMatch("$tri", 4, true)).toMatchObject({
+      trigger: "skill", marker: "$", query: "tri", atPos: 0, endPos: 4,
+    });
+    expect(findMentionMatch("$tri", 4)).toBeNull();
+    expect(findMentionMatch("foo$tri", 7, true)).toBeNull();
+  });
 });
 
 describe("parseScopedQuery", () => {
@@ -110,6 +118,13 @@ describe("fuzzyMatchScore", () => {
 });
 
 describe("buildTriggerMenu", () => {
+  it("lists only skills directly for the dollar shortcut", () => {
+    const skills = buildTriggerMenu("skill", "", mentions, slashCommands, "$");
+    expect(skills.options.map(option => option.id)).toEqual(["skill:s1", "skill:s2"]);
+    const search = buildTriggerMenu("skill", "release", mentions, slashCommands, "$");
+    expect(search.options.map(option => option.id)).toEqual(["skill:s1"]);
+  });
+
   it("shows categories with counts at the @ root", () => {
     const menu = buildTriggerMenu("mention", "", mentions, slashCommands);
     expect(menu.mode).toBe("root");
