@@ -595,7 +595,7 @@ export const LegacyAdoption: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: "Choose a managed connection" }),
+      canvas.getByRole("button", { name: "Choose an AI connection" }),
     );
     await expect(
       canvas.getByRole("button", { name: "Adopt connection" }),

@@ -10,16 +10,15 @@ export function AiConnectionLegacyNotice({
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
       <h3 className="text-sm font-semibold">
-        Existing authentication — not managed by Connections
+        This agent uses its existing sign-in
       </h3>
       <p className="text-sm text-muted-foreground">
-        This agent keeps its current authentication until you choose and test a
-        managed connection. Confirm the account and who may use it before
-        adopting.
+        To change how this agent signs in, choose an AI connection in Paperclip.
+        Check which account it uses and who can use it before saving.
       </p>
       {!readOnly && (
         <Button variant="outline" className="self-start" onClick={onAdopt}>
-          Choose a managed connection
+          Choose an AI connection
         </Button>
       )}
     </div>
