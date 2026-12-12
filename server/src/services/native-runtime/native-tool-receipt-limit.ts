@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { agentWakeupRequests, heartbeatRunEvents, type heartbeatRuns, type Db } from "@paperclipai/db";
 import { validatePrpEvent } from "../../vendor/paperclip-runner/index.js";
 import { nativeSha256 } from "./canonical.js";
@@ -42,10 +42,17 @@ export async function readPersistedNativeToolReceiptLimitStop(
   turnId: string | null,
 ): Promise<boolean> {
   if (run.runtimeMode !== "native" || !run.runnerInstanceId || !run.nativeSessionId || !turnId) return false;
+  const diagnostic = sql`${heartbeatRunEvents.payload}->'prpEvent'->'payload'`;
   const rows = await db.select().from(heartbeatRunEvents).where(and(
     eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id),
     eq(heartbeatRunEvents.sourceInstanceId, run.runnerInstanceId), eq(heartbeatRunEvents.eventType, "harness.diagnostic"),
-    sql`${heartbeatRunEvents.payload}->'prpEvent'->'payload'->>'code' = ${NATIVE_TOOL_RECEIPT_LIMIT_CODE}`,
+    or(
+      sql`${diagnostic}->>'code' = ${NATIVE_TOOL_RECEIPT_LIMIT_CODE}`,
+      and(
+        sql`${diagnostic}->>'code' = 'provider_interrupt_requested'`,
+        sql`${diagnostic}->>'reason' = ${NATIVE_TOOL_RECEIPT_LIMIT_CODE}`,
+      ),
+    ),
     sql`${heartbeatRunEvents.payload}->'prpEvent'->>'turnId' = ${turnId}`,
   )).limit(4);
   return rows.some(row => {
